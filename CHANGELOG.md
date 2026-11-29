@@ -13,7 +13,7 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
--
+- Fixed the invoice import reading the previous invoice payment as an advance when it was paid after the due date, which netted it against the purchases [PR#246](https://github.com/silvioubaldino/personal-finance/pull/246)
 
 ## Release - v1.24.0 - 27-11-2026
 
