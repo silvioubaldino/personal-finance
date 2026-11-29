@@ -429,6 +429,11 @@ func (m *MockStatementMovementRepository) FindByInstallmentGroupFromNumber(_ con
 	return args.Get(0).(domain.MovementList), args.Error(1)
 }
 
+func (m *MockStatementMovementRepository) FindInvoicePaymentByInvoiceID(_ context.Context, invoiceID uuid.UUID) (domain.Movement, error) {
+	args := m.Called(invoiceID)
+	return args.Get(0).(domain.Movement), args.Error(1)
+}
+
 func (m *MockStatementMovementRepository) UpdateAmount(_ context.Context, tx *gorm.DB, id uuid.UUID, amount float64) (domain.Movement, error) {
 	args := m.Called(tx, id, amount)
 	return args.Get(0).(domain.Movement), args.Error(1)

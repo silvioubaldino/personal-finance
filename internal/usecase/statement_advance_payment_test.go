@@ -18,7 +18,6 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 		input struct {
 			gatewayResult domain.StatementExtractResult
 			creditCardID  *uuid.UUID
-			card          *domain.CreditCard
 		}
 		expected struct {
 			reasons        []string
@@ -29,8 +28,14 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 		}
 	)
 
-	creditCardID := uuid.New()
-	mercadoPago := domain.CreditCard{ID: &creditCardID, ClosingDay: 29, DueDay: 4}
+	var (
+		creditCardID       = uuid.New()
+		previousInvoiceID  = uuid.New()
+		mercadoPago        = domain.CreditCard{ID: &creditCardID, ClosingDay: 29, DueDay: 4}
+		previousInvoiceDay = domain.BuildInvoice(mercadoPago, time.Date(2026, 1, 29, 0, 0, 0, 0, time.UTC)).PeriodStart.AddDate(0, 0, -1)
+		paidPrevious       = domain.Invoice{ID: &previousInvoiceID, CreditCardID: &creditCardID, IsPaid: true}
+		openPrevious       = domain.Invoice{ID: &previousInvoiceID, CreditCardID: &creditCardID, IsPaid: false}
+	)
 
 	str := func(s string) *string { return &s }
 	f64 := func(v float64) *float64 { return &v }
@@ -45,19 +50,59 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 		}
 	}
 
+	type mocks struct {
+		movRepo     *MockStatementMovementRepository
+		invoiceUC   *MockStatementInvoiceUseCase
+		invoiceRepo *MockInvoiceRepository
+		ccRepo      *MockStatementCreditCardRepository
+	}
+	withCard := func(m mocks) {
+		m.ccRepo.On("FindByID", creditCardID).Return(mercadoPago, nil)
+		m.movRepo.On("FindInstallmentCandidatesByCreditCard", creditCardID, 12).Return(domain.MovementList{}, nil).Maybe()
+	}
+	previousPaid := func(amount float64) func(m mocks) {
+		return func(m mocks) {
+			withCard(m)
+			m.invoiceRepo.On("FindByMonthAndCreditCard", previousInvoiceDay, creditCardID).Return(paidPrevious, nil)
+			m.movRepo.On("FindInvoicePaymentByInvoiceID", previousInvoiceID).Return(domain.Movement{Amount: -amount}, nil)
+		}
+	}
+
 	tests := map[string]struct {
-		input    input
-		expected expected
+		input     input
+		mockSetup func(m mocks)
+		expected  expected
 	}{
-		"should split previous invoice payment from advances by date using the credit card (Mercado Pago)": {
+		"should split the previous invoice payment from advances by the amount paid in the app (Mercado Pago)": {
 			input: input{
 				creditCardID: &creditCardID,
-				card:         &mercadoPago,
 				gatewayResult: domain.StatementExtractResult{
 					DocumentType: domain.DocInvoice, Confidence: 0.95,
 					InvoiceMeta: &domain.InvoiceMeta{TotalAmount: f64(-1304.90)},
 					Movements:   mercadoPagoItems(),
 				},
+			},
+			mockSetup: previousPaid(178.44),
+			expected: expected{
+				reasons:        []string{"", "", "invoice_payment", "advance_payment", "advance_payment"},
+				amounts:        []float64{-1000.00, -503.90, 178.44, 150.00, 49.00},
+				advanceWarning: "199.00",
+				paymentWarning: true,
+			},
+		},
+		"should use the remaining amount when the previous invoice is still open in the app": {
+			input: input{
+				creditCardID: &creditCardID,
+				gatewayResult: domain.StatementExtractResult{
+					DocumentType: domain.DocInvoice, Confidence: 0.95,
+					InvoiceMeta: &domain.InvoiceMeta{TotalAmount: f64(-1304.90)},
+					Movements:   mercadoPagoItems(),
+				},
+			},
+			mockSetup: func(m mocks) {
+				withCard(m)
+				m.invoiceRepo.On("FindByMonthAndCreditCard", previousInvoiceDay, creditCardID).Return(openPrevious, nil)
+				m.invoiceUC.On("FindByID", previousInvoiceID).Return(domain.Invoice{ID: &previousInvoiceID, RemainingAmount: -178.44}, nil)
 			},
 			expected: expected{
 				reasons:        []string{"", "", "invoice_payment", "advance_payment", "advance_payment"},
@@ -66,10 +111,28 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 				paymentWarning: true,
 			},
 		},
+		"should classify the previous invoice paid late as invoice_payment (Inter)": {
+			input: input{
+				creditCardID: &creditCardID,
+				gatewayResult: domain.StatementExtractResult{
+					DocumentType: domain.DocInvoice, Confidence: 0.95,
+					InvoiceMeta: &domain.InvoiceMeta{TotalAmount: f64(-1503.90)},
+					Movements: []domain.ExtractedMovement{
+						{Date: "2025-12-31", Description: "COMPRA A", Amount: -1503.90},
+						{Date: "2026-01-12", Description: "PAGAMENTO ON LINE", Amount: 6021.07},
+					},
+				},
+			},
+			mockSetup: previousPaid(6021.07),
+			expected: expected{
+				reasons:        []string{"", "invoice_payment"},
+				amounts:        []float64{-1503.90, 6021.07},
+				paymentWarning: true,
+			},
+		},
 		"should normalize payment lines to positive amounts": {
 			input: input{
 				creditCardID: &creditCardID,
-				card:         &mercadoPago,
 				gatewayResult: domain.StatementExtractResult{
 					DocumentType: domain.DocInvoice, Confidence: 0.95,
 					InvoiceMeta: &domain.InvoiceMeta{TotalAmount: f64(-1304.90)},
@@ -79,35 +142,24 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 					},
 				},
 			},
+			mockSetup: previousPaid(178.44),
 			expected: expected{
 				reasons:        []string{"", "advance_payment"},
 				amounts:        []float64{-1503.90, 199.00},
 				advanceWarning: "199.00",
 			},
 		},
-		"should fall back to invoice_meta dates when there is no credit card": {
+		"should treat every payment as invoice_payment when the previous invoice is not in the app": {
 			input: input{
-				gatewayResult: domain.StatementExtractResult{
-					DocumentType: domain.DocInvoice, Confidence: 0.95,
-					InvoiceMeta: &domain.InvoiceMeta{
-						TotalAmount: f64(-1304.90), ClosingDate: str("2026-01-29"), DueDate: str("2026-02-04"),
-					},
-					Movements: mercadoPagoItems(),
-				},
-			},
-			expected: expected{
-				reasons:        []string{"", "", "invoice_payment", "advance_payment", "advance_payment"},
-				amounts:        []float64{-1000.00, -503.90, 178.44, 150.00, 49.00},
-				advanceWarning: "199.00",
-				paymentWarning: true,
-			},
-		},
-		"should treat every payment as invoice_payment when there is no card and no invoice_meta dates": {
-			input: input{
+				creditCardID: &creditCardID,
 				gatewayResult: domain.StatementExtractResult{
 					DocumentType: domain.DocInvoice, Confidence: 0.95,
 					Movements: mercadoPagoItems(),
 				},
+			},
+			mockSetup: func(m mocks) {
+				withCard(m)
+				m.invoiceRepo.On("FindByMonthAndCreditCard", previousInvoiceDay, creditCardID).Return(domain.Invoice{}, assert.AnError)
 			},
 			expected: expected{
 				reasons:        []string{"", "", "invoice_payment", "invoice_payment", "invoice_payment"},
@@ -115,48 +167,26 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 				paymentWarning: true,
 			},
 		},
-		"should tie-break by total when the previous invoice was paid late": {
+		"should treat every payment as invoice_payment when there is no credit card": {
 			input: input{
-				creditCardID: &creditCardID,
-				card:         &mercadoPago,
 				gatewayResult: domain.StatementExtractResult{
 					DocumentType: domain.DocInvoice, Confidence: 0.95,
-					InvoiceMeta: &domain.InvoiceMeta{TotalAmount: f64(-1503.90)},
-					Movements: []domain.ExtractedMovement{
-						{Date: "2025-12-31", Description: "COMPRA A", Amount: -1503.90},
-						{Date: "2026-01-10", Description: "Pagamento da fatura de dezembro/2025", Amount: 178.44},
+					InvoiceMeta: &domain.InvoiceMeta{
+						ClosingDate: str("2026-01-29"), DueDate: str("2026-02-04"),
 					},
+					Movements: mercadoPagoItems(),
 				},
 			},
+			mockSetup: func(m mocks) {},
 			expected: expected{
-				reasons:        []string{"", "invoice_payment"},
-				amounts:        []float64{-1503.90, 178.44},
+				reasons:        []string{"", "", "invoice_payment", "invoice_payment", "invoice_payment"},
+				amounts:        []float64{-1000.00, -503.90, 178.44, 150.00, 49.00},
 				paymentWarning: true,
 			},
 		},
-		"should keep date classification when it reconciles with the total": {
+		"should still warn about total mismatch when the lines do not add up": {
 			input: input{
 				creditCardID: &creditCardID,
-				card:         &mercadoPago,
-				gatewayResult: domain.StatementExtractResult{
-					DocumentType: domain.DocInvoice, Confidence: 0.95,
-					InvoiceMeta: &domain.InvoiceMeta{TotalAmount: f64(-1304.90)},
-					Movements: []domain.ExtractedMovement{
-						{Date: "2025-12-31", Description: "COMPRA A", Amount: -1503.90},
-						{Date: "2026-01-11", Description: "Pagamento da fatura", Amount: 199.00},
-					},
-				},
-			},
-			expected: expected{
-				reasons:        []string{"", "advance_payment"},
-				amounts:        []float64{-1503.90, 199.00},
-				advanceWarning: "199.00",
-			},
-		},
-		"should still warn about total mismatch when neither classification reconciles": {
-			input: input{
-				creditCardID: &creditCardID,
-				card:         &mercadoPago,
 				gatewayResult: domain.StatementExtractResult{
 					DocumentType: domain.DocInvoice, Confidence: 0.95,
 					InvoiceMeta: &domain.InvoiceMeta{TotalAmount: f64(-9999.99)},
@@ -166,6 +196,7 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 					},
 				},
 			},
+			mockSetup: previousPaid(178.44),
 			expected: expected{
 				reasons:        []string{"", "advance_payment"},
 				amounts:        []float64{-1503.90, 199.00},
@@ -176,7 +207,6 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 		"should not flag an invoice without payment lines": {
 			input: input{
 				creditCardID: &creditCardID,
-				card:         &mercadoPago,
 				gatewayResult: domain.StatementExtractResult{
 					DocumentType: domain.DocInvoice, Confidence: 0.95,
 					InvoiceMeta: &domain.InvoiceMeta{TotalAmount: f64(-1503.90)},
@@ -185,7 +215,8 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 					},
 				},
 			},
-			expected: expected{reasons: []string{""}, amounts: []float64{-1503.90}},
+			mockSetup: withCard,
+			expected:  expected{reasons: []string{""}, amounts: []float64{-1503.90}},
 		},
 		"should leave a bank statement untouched": {
 			input: input{
@@ -196,7 +227,8 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 					},
 				},
 			},
-			expected: expected{reasons: []string{""}, amounts: []float64{-150.00}},
+			mockSetup: func(m mocks) {},
+			expected:  expected{reasons: []string{""}, amounts: []float64{-150.00}},
 		},
 	}
 
@@ -204,6 +236,7 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
+			// Arrange
 			var (
 				visionGw    = &MockStatementVisionGateway{}
 				classGw     = &MockStatementClassificationGateway{}
@@ -214,21 +247,21 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 				ccRepo      = &MockStatementCreditCardRepository{}
 				txManager   = &MockTransactionManager{}
 				uc          = newStatementUseCaseWithInvoice(visionGw, classGw, movRepo, catRepo, invoiceUC, invoiceRepo, ccRepo, txManager)
+				sourceType  = map[domain.DocumentType]string{domain.DocStatement: "statement", domain.DocInvoice: "invoice"}[tc.input.gatewayResult.DocumentType]
 			)
-			sourceType := "invoice"
-			if tc.input.gatewayResult.DocumentType == domain.DocStatement {
-				sourceType = "statement"
-			}
+			defer movRepo.AssertExpectations(t)
+			defer invoiceUC.AssertExpectations(t)
+			defer invoiceRepo.AssertExpectations(t)
+			defer ccRepo.AssertExpectations(t)
 			visionGw.On("ExtractMovements", rawBytes, "application/pdf", sourceType).Return(tc.input.gatewayResult, nil)
 			invoiceUC.On("FindUnpaid").Return([]domain.Invoice{}, nil).Maybe()
-			if tc.input.card != nil {
-				ccRepo.On("FindByID", creditCardID).Return(*tc.input.card, nil)
-				movRepo.On("FindInstallmentCandidatesByCreditCard", creditCardID, 12).Return(domain.MovementList{}, nil).Maybe()
-			}
+			tc.mockSetup(mocks{movRepo: movRepo, invoiceUC: invoiceUC, invoiceRepo: invoiceRepo, ccRepo: ccRepo})
 
+			// Act
 			result, err := uc.Extract(authedCtx(), rawBytes, "application/pdf", "", sourceType, tc.input.creditCardID)
 
-			assert.NoError(t, err)
+			// Assert
+			assert.ErrorIs(t, err, nil)
 			assert.Equal(t, tc.expected.reasons, exclusionReasonsOf(result))
 			amounts := make([]float64, len(result.Movements))
 			for i, m := range result.Movements {

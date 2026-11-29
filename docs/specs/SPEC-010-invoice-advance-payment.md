@@ -4,7 +4,7 @@ type: spec
 title: Adiantamento de fatura de cartão de crédito (parte da api)
 status: draft
 created: 2026-11-26
-updated: 2026-11-26
+updated: 2026-11-29
 owner: Silvio Ubaldino
 parents: [AYD-007@context]
 children: []
@@ -69,15 +69,31 @@ Cenário: adiantamento nunca é despesa nem realizado
   Então ele fica fora do realizado (planejamentos, análises, dashboard) e dos SQLs do agente
 
 Cenário: import da fatura separa pagamento da anterior e adiantamentos
-  Dado uma fatura (cartão fecha dia 29, vence dia 4) com linhas de pagamento em 30/12, 11/01 e 16/01
-  Quando o usuário extrai a fatura
-  Então 30/12 sai excluded com exclusion_reason invoice_payment
-  E 11/01 e 16/01 saem excluded com exclusion_reason advance_payment, com amount positivo
+  Dado um cartão cuja fatura anterior foi quitada no app por 178,44
+  E uma fatura com linhas de pagamento de 178,44, 150,00 e 49,00
+  Quando o usuário extrai a fatura informando o cartão
+  Então a linha de 178,44 sai excluded com exclusion_reason invoice_payment
+  E as de 150,00 e 49,00 saem excluded com exclusion_reason advance_payment, com amount positivo
   E o total confere (Σ itens + Σ advance_payment ≈ invoice_meta.total_amount) sem total_amount_mismatch
   E o warning advance_payment_detected traz detected "199.00"
 
-Cenário: fatura anterior paga com atraso (desempate pelo total)
-  Dado que a classificação por data não reconcilia com o total e "tudo invoice_payment" reconcilia
+Cenário: fatura anterior paga com atraso
+  Dado a fatura anterior quitada no app por 500,00
+  E a linha "PAGAMENTO ON LINE" de 500,00 datada depois do vencimento da anterior
+  Então a linha sai invoice_payment (a data não entra na classificação)
+
+Cenário: fatura anterior ainda aberta no app
+  Dado a fatura anterior aberta no app com restante de 500,00
+  E uma linha de pagamento de 500,00
+  Então a linha sai invoice_payment
+
+Cenário: quitação parcial da fatura anterior
+  Dado a fatura anterior quitada no app pagando 300,00 (restante levado à seguinte)
+  E linhas de pagamento de 300,00 e 150,00
+  Então a de 300,00 sai invoice_payment e a de 150,00 sai advance_payment
+
+Cenário: sem referência no app
+  Dado o extract sem credit_card_id, ou sem a fatura anterior registrada no app
   Então todas as linhas de pagamento saem invoice_payment
 
 Cenário: confirm-invoice nunca registra pagamento
@@ -126,7 +142,7 @@ Expostos (definidos em `AYD-007@context`, não redefinidos aqui):
 - `internal/domain/typepayment.go` — `TypePaymentInvoiceAdvancePayment`, `IsInvoicePayment()`,
   `InvoicePaymentTypes()` e `NonRealizedTypePayments()` (conjunto único usado em Go e nos SQLs).
 - `internal/domain/invoice.go` — derivados e `InvoiceAdvancePayment`.
-- `internal/domain/statement.go` — janela de datas do import da fatura, matcher linha × fatura.
+- `internal/domain/statement.go` — classificação das linhas de pagamento pelo valor pago da anterior, matcher linha × fatura.
 - `internal/usecase/invoice_advance_usecase.go`, `invoice_usecase.go`, `statement_usecase.go`.
 - `internal/infrastructure/repository` — `FindAdvancePaymentsByInvoiceIDs`, `FindUnpaid`; filtros por conjunto.
 - `internal/infrastructure/gateway/gemini_vision_gateway.go` — prompts (fatura, extrato, auto).
@@ -151,8 +167,10 @@ reaproveitado pelos filtros. Adiantamento = `Movement` `invoice_advance_payment`
 quitação continua `invoice_payment` (um por fatura), então `FindInvoicePaymentByInvoiceID` e
 `DeleteByInvoiceID` seguem certos sem mudança. Derivados da `Invoice` montados no usecase por uma
 consulta em lote (`FindAdvancePaymentsByInvoiceIDs`). Import da fatura: toda linha de pagamento é
-filtrada e classificada por data (janela vencimento da anterior → fechamento da alvo) com desempate
-pelo total. Import do extrato: matcher puro no domínio; o confirm executa pela mesma regra do
+filtrada e classificada pelo **valor efetivamente pago da fatura anterior no app** (quitação
+registrada via `FindInvoicePaymentByInvoiceID`, ou o restante se ainda aberta): a primeira linha com
+esse valor é `invoice_payment`, as demais `advance_payment`; sem cartão ou sem anterior no app, tudo
+`invoice_payment`. A data não entra. Import do extrato: matcher puro no domínio; o confirm executa pela mesma regra do
 `pay`/adiantamento via `Invoice.PayInvoice`/`AdvancePayment`.
 
 ### Passos
@@ -172,7 +190,7 @@ pelo total. Import do extrato: matcher puro no domínio; o confirm executa pela 
   Cenários Gherkin (`test/acceptance/features`) e a invariante "adiantamento nunca é despesa" no
   `SPEC-008` **ainda não escritos** — a suíte exige Docker.
 - **Unit/integração:** `invoice_advance_usecase_test.go`, `statement_advance_payment_test.go`,
-  `canonical_realized_test.go`, `domain/{typepayment,invoice_advance,statement_payment_window,statement_invoice_match}_test.go`,
+  `canonical_realized_test.go`, `domain/{typepayment,invoice_advance,statement_payment_classification,statement_invoice_match}_test.go`,
   `api/invoice_api_test.go`.
 
 ### Checklist
@@ -180,7 +198,7 @@ pelo total. Import do extrato: matcher puro no domínio; o confirm executa pela 
 - [x] `advance_paid_amount`, `remaining_amount`, `advance_payments[]` nas respostas de `Invoice`
 - [x] `POST/DELETE /v2/invoices/{id}/advance-payments` com os erros do AYD
 - [x] `pay` e `revert-pay` sobre o restante; revert-pay desfaz só a quitação
-- [x] Import da fatura: pagamentos filtrados, `advance_payment`, desempate pelo total, checksum, warning
+- [x] Import da fatura: pagamentos filtrados, `advance_payment` pelo valor pago da anterior no app, checksum, warning
 - [x] Import do extrato: `invoice_payment_match` e execução no `/confirm` (dedup por hash e por adiantamento)
 - [x] Swagger atualizado
 - [ ] Cenários Gherkin de aceite e invariante de adiantamento no SPEC-008 (requer Docker)
