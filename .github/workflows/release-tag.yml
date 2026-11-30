@@ -1,0 +1,52 @@
+name: release-tag
+
+# PR -> master: barra o merge se o CHANGELOG não estiver fechado para uma versão nova.
+# Push em master: cria a tag da versão do topo do CHANGELOG (se ainda não existir),
+# que dispara o build de prod no Cloud Run.
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+
+permissions:
+  contents: write
+
+jobs:
+  guard:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Changelog closed for a new version
+        run: |
+          pending=$(.github/scripts/changelog.sh unreleased-count)
+          if [[ "$pending" -gt 0 ]]; then
+            echo "::error file=CHANGELOG.md::$pending linha(s) em '## Unreleased'. Rode o workflow 'release' antes do merge."
+            exit 1
+          fi
+          v=$(.github/scripts/changelog.sh current)
+          if git ls-remote --exit-code --tags origin "refs/tags/$v" >/dev/null; then
+            echo "::error file=CHANGELOG.md::a versão do topo ($v) já tem tag. Rode o workflow 'release'."
+            exit 1
+          fi
+          echo "Merge vai criar a tag $v" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  tag:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag version from changelog
+        run: |
+          v=$(.github/scripts/changelog.sh current)
+          if git ls-remote --exit-code --tags origin "refs/tags/$v" >/dev/null; then
+            echo "::notice::tag $v já existe, nada a fazer"; exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$v" -m "Release $v"
+          git push origin "refs/tags/$v"
+          echo "Tag \`$v\` criada em $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
