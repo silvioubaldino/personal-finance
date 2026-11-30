@@ -11,7 +11,7 @@ cards:
       - {date: 2026-07-20, description: "SAMSUNG*LOJA", amount: -349.90, installment: [3, 10]}
       - {date: 2026-08-18, description: "DECATHLON", amount: -89.99, installment: [2, 4]}
       - {date: 2026-09-06, description: "UBER *TRIP HELP.U", amount: -16.75}
-      - {date: 2026-09-10, description: "PAGAMENTO ON LINE", amount: 1543.28}
+      - {date: 2026-09-10, description: "PAGAMENTO ON LINE", amount: 1119.22}
       - {date: 2026-09-12, description: "MERCADO PIRATININGA", amount: -176.04}
       - {date: 2026-09-15, description: "NETFLIX ENTRETENIMENTO", amount: -59.90}
       - {date: 2026-09-22, description: "POSTO SHELL AV BRASIL", amount: -198.00}

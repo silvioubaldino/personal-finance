@@ -306,49 +306,32 @@ func IsInvoicePaymentDescription(description string) bool {
 	return invoicePaymentTokens[strings.ToUpper(words[0])]
 }
 
-type InvoicePaymentWindow struct {
-	PreviousDueDate time.Time
-	PeriodEnd       time.Time
-}
-
-func (w InvoicePaymentWindow) IsZero() bool {
-	return w.PreviousDueDate.IsZero() || w.PeriodEnd.IsZero()
-}
-
-func (w InvoicePaymentWindow) Classify(date time.Time) string {
-	if w.IsZero() {
-		return ExclusionReasonInvoicePayment
+// ClassifyInvoicePaymentLines separa, entre as linhas de pagamento de uma fatura
+// importada, a quitação da fatura anterior dos adiantamentos desta (AYD-007).
+//
+// A régua é o valor **efetivamente pago** da fatura anterior, segundo os dados do
+// próprio app (a quitação registrada, ou o restante dela se ainda não foi quitada):
+// a primeira linha com esse valor é a quitação; as demais são adiantamentos. A data
+// não entra: o usuário paga com atraso, em fim de semana ou com retroativo, e o que
+// se quer é reproduzir o cartão dele, não validar o calendário.
+//
+// Sem referência (cartão não informado, fatura anterior inexistente no app), toda
+// linha vira quitação — o caso mais comum, e o usuário ajusta na revisão.
+func ClassifyInvoicePaymentLines(amounts []float64, previousPaid *float64) []string {
+	reasons := make([]string, len(amounts))
+	matched := false
+	for i, amount := range amounts {
+		switch {
+		case previousPaid == nil:
+			reasons[i] = ExclusionReasonInvoicePayment
+		case !matched && InvoiceTotalReconciles(amount, *previousPaid):
+			reasons[i] = ExclusionReasonInvoicePayment
+			matched = true
+		default:
+			reasons[i] = ExclusionReasonAdvancePayment
+		}
 	}
-	if date.After(w.PreviousDueDate) && !date.After(w.PeriodEnd) {
-		return ExclusionReasonAdvancePayment
-	}
-	return ExclusionReasonInvoicePayment
-}
-
-func InvoicePaymentWindowFromCreditCard(creditCard CreditCard, referenceDates []time.Time) (InvoicePaymentWindow, bool) {
-	periodEnd, ok := ResolveTargetInvoicePeriodEnd(creditCard, referenceDates)
-	if !ok {
-		return InvoicePaymentWindow{}, false
-	}
-
-	target := BuildInvoice(creditCard, periodEnd)
-	previous := BuildInvoice(creditCard, target.PeriodStart.AddDate(0, 0, -1))
-
-	return InvoicePaymentWindow{PreviousDueDate: previous.DueDate, PeriodEnd: target.PeriodEnd}, true
-}
-
-func InvoicePaymentWindowFromMeta(meta *InvoiceMeta) (InvoicePaymentWindow, bool) {
-	if meta == nil || meta.ClosingDate == nil || meta.DueDate == nil {
-		return InvoicePaymentWindow{}, false
-	}
-
-	closing, errClosing := time.Parse("2006-01-02", *meta.ClosingDate)
-	due, errDue := time.Parse("2006-01-02", *meta.DueDate)
-	if errClosing != nil || errDue != nil {
-		return InvoicePaymentWindow{}, false
-	}
-
-	return InvoicePaymentWindow{PreviousDueDate: due.AddDate(0, -1, 0), PeriodEnd: closing}, true
+	return reasons
 }
 
 func InvoiceTotalReconciles(sum, declared float64) bool {

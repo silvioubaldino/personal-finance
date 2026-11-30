@@ -42,6 +42,7 @@ type StatementInvoiceUseCase interface {
 // usecase (ver movement_usecase.go).
 type StatementInvoiceRepository interface {
 	UpdateAmount(ctx context.Context, tx *gorm.DB, id uuid.UUID, amount float64) (domain.Invoice, error)
+	FindByMonthAndCreditCard(ctx context.Context, date time.Time, creditCardID uuid.UUID) (domain.Invoice, error)
 }
 
 // StatementCreditCardRepository é a interface estreita do CreditCardRepository consumida pelo StatementUseCase.
@@ -73,6 +74,7 @@ type StatementMovementRepository interface {
 	FindInstallmentCandidatesByCreditCard(ctx context.Context, creditCardID uuid.UUID, totalInstallments int) (domain.MovementList, error)
 	FindByInstallmentGroupFromNumber(ctx context.Context, groupID uuid.UUID, fromNumber int) (domain.MovementList, error)
 	UpdateAmount(ctx context.Context, tx *gorm.DB, id uuid.UUID, amount float64) (domain.Movement, error)
+	FindInvoicePaymentByInvoiceID(ctx context.Context, invoiceID uuid.UUID) (domain.Movement, error)
 }
 
 type StatementCategoryRepository interface {
@@ -228,8 +230,7 @@ func (u *StatementUseCase) markItemsNotBelongingToInvoice(
 		return
 	}
 
-	paymentIdx := markInvoicePaymentLines(ctx, result.Movements, u.resolveInvoicePaymentWindow(ctx, result, creditCardID))
-	reconcileInvoicePaymentClassification(result, paymentIdx)
+	paymentIdx := markInvoicePaymentLines(ctx, result.Movements, u.previousInvoicePaidAmount(ctx, result, creditCardID))
 
 	var excluded int
 	var advanceTotal float64
@@ -258,28 +259,90 @@ func (u *StatementUseCase) markItemsNotBelongingToInvoice(
 	appendTotalMismatchWarning(ctx, result)
 }
 
-func (u *StatementUseCase) resolveInvoicePaymentWindow(
+// previousInvoicePaidAmount devolve, em módulo, quanto foi pago da fatura anterior à
+// fatura importada, segundo os dados do app: o valor da quitação registrada, ou o
+// restante dela se ainda não foi quitada. É a régua que separa a quitação da
+// anterior dos adiantamentos desta (AYD-007).
+//
+// Devolve nil quando não há referência — sem cartão, sem fatura anterior no app ou
+// com falha de leitura —, e aí toda linha de pagamento vira quitação. A leitura é
+// uma comodidade da revisão e não pode derrubar a extração ("falhar suave").
+func (u *StatementUseCase) previousInvoicePaidAmount(
 	ctx context.Context,
 	result *domain.StatementExtractResult,
 	creditCardID *uuid.UUID,
-) domain.InvoicePaymentWindow {
-	if creditCardID != nil && u.creditCardRepo != nil {
-		creditCard, err := u.creditCardRepo.FindByID(ctx, *creditCardID)
-		if err != nil {
-			log.WarnContext(ctx, "extract: janela de pagamentos pelo cartão indisponível",
-				log.String("credit_card_id", creditCardID.String()),
-				log.Err(err),
-			)
-		} else if window, ok := domain.InvoicePaymentWindowFromCreditCard(creditCard, purchaseReferenceDates(result.Movements)); ok {
-			return window
+) *float64 {
+	if creditCardID == nil || u.creditCardRepo == nil || u.invoiceRepo == nil || !hasInvoicePaymentLine(result.Movements) {
+		return nil
+	}
+
+	creditCard, err := u.creditCardRepo.FindByID(ctx, *creditCardID)
+	if err != nil {
+		log.WarnContext(ctx, "extract: cartão indisponível para classificar pagamentos de fatura",
+			log.String("credit_card_id", creditCardID.String()),
+			log.Err(err),
+		)
+		return nil
+	}
+
+	periodEnd, ok := domain.ResolveTargetInvoicePeriodEnd(creditCard, purchaseReferenceDates(result.Movements))
+	if !ok {
+		return nil
+	}
+	target := domain.BuildInvoice(creditCard, periodEnd)
+
+	previous, err := u.invoiceRepo.FindByMonthAndCreditCard(ctx, target.PeriodStart.AddDate(0, 0, -1), *creditCardID)
+	if err != nil || previous.ID == nil {
+		log.InfoContext(ctx, "extract: fatura anterior não encontrada no app, pagamentos viram quitação",
+			log.String("credit_card_id", creditCardID.String()),
+			log.Err(err),
+		)
+		return nil
+	}
+
+	paid, err := u.paidAmountOf(ctx, previous)
+	if err != nil {
+		log.WarnContext(ctx, "extract: valor pago da fatura anterior indisponível",
+			log.String("invoice_id", previous.ID.String()),
+			log.Err(err),
+		)
+		return nil
+	}
+
+	log.InfoContext(ctx, "extract: valor pago da fatura anterior",
+		log.String("invoice_id", previous.ID.String()),
+		log.Bool("is_paid", previous.IsPaid),
+		log.Float64("paid_amount", paid),
+	)
+	return &paid
+}
+
+func hasInvoicePaymentLine(movements []domain.ExtractedMovement) bool {
+	for _, m := range movements {
+		if domain.IsInvoicePaymentDescription(m.Description) {
+			return true
 		}
 	}
+	return false
+}
 
-	if window, ok := domain.InvoicePaymentWindowFromMeta(result.InvoiceMeta); ok {
-		return window
+// paidAmountOf devolve, em módulo, o valor efetivamente pago de uma fatura: a
+// quitação registrada quando ela está paga, ou o restante (total − adiantamentos)
+// quando ainda está aberta — o que o banco vai mostrar como pagamento dela.
+func (u *StatementUseCase) paidAmountOf(ctx context.Context, invoice domain.Invoice) (float64, error) {
+	if invoice.IsPaid {
+		payment, err := u.movementRepo.FindInvoicePaymentByInvoiceID(ctx, *invoice.ID)
+		if err != nil {
+			return 0, fmt.Errorf("find invoice payment: %w", err)
+		}
+		return math.Abs(payment.Amount), nil
 	}
 
-	return domain.InvoicePaymentWindow{}
+	detailed, err := u.invoiceUseCase.FindByID(ctx, *invoice.ID)
+	if err != nil {
+		return 0, fmt.Errorf("find invoice: %w", err)
+	}
+	return math.Abs(detailed.RemainingAmount), nil
 }
 
 func purchaseReferenceDates(movements []domain.ExtractedMovement) []time.Time {
@@ -300,60 +363,30 @@ func purchaseReferenceDates(movements []domain.ExtractedMovement) []time.Time {
 func markInvoicePaymentLines(
 	ctx context.Context,
 	movements []domain.ExtractedMovement,
-	window domain.InvoicePaymentWindow,
+	previousPaid *float64,
 ) []int {
 	var marked []int
+	var amounts []float64
 	for i := range movements {
 		if !domain.IsInvoicePaymentDescription(movements[i].Description) {
 			continue
 		}
-
-		reason := domain.ExclusionReasonInvoicePayment
-		if date, err := time.Parse("2006-01-02", movements[i].Date); err == nil {
-			reason = window.Classify(date)
-		}
-
 		movements[i].Amount = math.Abs(movements[i].Amount)
-		movements[i].Excluded = true
-		movements[i].ExclusionReason = reason
 		marked = append(marked, i)
+		amounts = append(amounts, movements[i].Amount)
+	}
+
+	reasons := domain.ClassifyInvoicePaymentLines(amounts, previousPaid)
+	for k, i := range marked {
+		movements[i].Excluded = true
+		movements[i].ExclusionReason = reasons[k]
 		log.InfoContext(ctx, "extract: item marcado como pagamento de fatura",
 			log.String("description", movements[i].Description),
 			log.Float64("amount", movements[i].Amount),
-			log.String("exclusion_reason", reason),
+			log.String("exclusion_reason", reasons[k]),
 		)
 	}
 	return marked
-}
-
-func reconcileInvoicePaymentClassification(result *domain.StatementExtractResult, paymentIdx []int) {
-	if result.InvoiceMeta == nil || result.InvoiceMeta.TotalAmount == nil || len(paymentIdx) == 0 {
-		return
-	}
-
-	var purchases, advances float64
-	for _, m := range result.Movements {
-		switch {
-		case m.ExclusionReason == domain.ExclusionReasonAdvancePayment:
-			advances += m.Amount
-		case !m.Excluded:
-			purchases += m.Amount
-		}
-	}
-
-	declared := *result.InvoiceMeta.TotalAmount
-	if advances == 0 || domain.InvoiceTotalReconciles(purchases+advances, declared) {
-		return
-	}
-	if !domain.InvoiceTotalReconciles(purchases, declared) {
-		return
-	}
-
-	for _, i := range paymentIdx {
-		if result.Movements[i].ExclusionReason == domain.ExclusionReasonAdvancePayment {
-			result.Movements[i].ExclusionReason = domain.ExclusionReasonInvoicePayment
-		}
-	}
 }
 
 // appendTotalMismatchWarning compara a soma dos itens que de fato pertencem à

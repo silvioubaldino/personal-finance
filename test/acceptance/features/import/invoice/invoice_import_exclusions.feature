@@ -32,6 +32,46 @@ Feature: Items that do not belong to the imported invoice
     Then the import created 1 and skipped 1
     And the invoice of card "Inter" due in "2026-08" has amount -187.36
 
+  Scenario: The previous invoice paid late is recognized by the amount paid in the app
+    Given a credit card purchase "NOTEBOOK" of 500.00 on "2026-06-20" on card "Inter" under category "Electronics"
+    And I paid the invoice of card "Inter" due in "2026-07" from wallet "Checking"
+    When I import an invoice into card "Inter" read as:
+      | date       | description         | amount  |
+      | 2026-07-13 | PAGAMENTO ON LINE   | 500.00  |
+      | 2026-07-12 | MERCADO PIRATININGA | -187.36 |
+    Then the extraction marks:
+      | description         | as              |
+      | PAGAMENTO ON LINE   | invoice payment |
+      | MERCADO PIRATININGA | new             |
+    And the import created 1 and skipped 1
+
+  Scenario: A payment different from what was paid of the previous invoice is an advance
+    Given a credit card purchase "NOTEBOOK" of 500.00 on "2026-06-20" on card "Inter" under category "Electronics"
+    And I paid the invoice of card "Inter" due in "2026-07" from wallet "Checking" paying 300.00
+    When I import an invoice into card "Inter" read as:
+      | date       | description         | amount  |
+      | 2026-07-10 | PAGAMENTO ON LINE   | 300.00  |
+      | 2026-07-20 | PAGAMENTO EFETUADO  | 150.00  |
+      | 2026-07-12 | MERCADO PIRATININGA | -187.36 |
+    Then the extraction marks:
+      | description         | as              |
+      | PAGAMENTO ON LINE   | invoice payment |
+      | PAGAMENTO EFETUADO  | advance payment |
+      | MERCADO PIRATININGA | new             |
+    And the import created 1 and skipped 2
+
+  Scenario: The open previous invoice is recognized by its remaining amount
+    Given a credit card purchase "NOTEBOOK" of 500.00 on "2026-06-20" on card "Inter" under category "Electronics"
+    When I import an invoice into card "Inter" read as:
+      | date       | description         | amount  |
+      | 2026-07-11 | PAGAMENTO ON LINE   | 500.00  |
+      | 2026-07-12 | MERCADO PIRATININGA | -187.36 |
+    Then the extraction marks:
+      | description         | as              |
+      | PAGAMENTO ON LINE   | invoice payment |
+      | MERCADO PIRATININGA | new             |
+    And the import created 1 and skipped 1
+
   Scenario: Merchants whose name starts like a payment are imported
     When I import an invoice into card "Inter" read as:
       | date       | description      | amount |
