@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"personal-finance/internal/domain"
 	"personal-finance/internal/infrastructure/repository"
@@ -27,6 +28,14 @@ func (u *Movement) UpdateAllNext(ctx context.Context, id uuid.UUID, newMovement 
 		existingMovement, findErr := u.movementRepo.FindByID(ctx, id)
 		if findErr != nil && !errors.Is(findErr, repository.ErrMovementNotFound) {
 			return findErr
+		}
+
+		if existingMovement.TypePayment == domain.TypePaymentInternalTransfer {
+			return ErrTransferMustUsePairEndpoint
+		}
+
+		if existingMovement.ID != nil && existingMovement.IsCreditCardMovement() && existingMovement.RecurrentID == nil {
+			return u.updateAllNextCreditCard(ctx, tx, id, &existingMovement, newMovement, &result)
 		}
 
 		recurrent, recErr := u.resolveRecurrent(ctx, &existingMovement, id)
@@ -116,6 +125,11 @@ func (u *Movement) updateAllNextRecurrent(
 		*result = newMovement
 	}
 
+	// 2.1 Paid occurrences after the updated month keep their data, moved to the new chain
+	if err := u.movePaidFollowingToChain(ctx, tx, *recurrent.ID, existingMovement.ID, *createdRecurrent.ID, *newMovement.Date); err != nil {
+		return err
+	}
+
 	// 3. Update subsequent physical credit card movements in the old chain
 	if existingMovement.IsCreditCardMovement() && !deletingOldChain && existingMovement.ID != nil {
 		if err := u.updateFollowingCreditCardMovementsInChain(ctx, tx, *recurrent.ID, *existingMovement.ID, *createdRecurrent.ID, existingMovement.Amount, newMovement.Amount); err != nil {
@@ -138,6 +152,37 @@ func (u *Movement) updateAllNextRecurrent(
 		_, err := u.recurrentRepo.Update(ctx, tx, recurrent.ID, updatedRecurrent)
 		if err != nil {
 			return fmt.Errorf("error updating recurrent end date: %w", err)
+		}
+	}
+
+	return nil
+}
+
+func (u *Movement) movePaidFollowingToChain(
+	ctx context.Context,
+	tx *gorm.DB,
+	oldRecurrentID uuid.UUID,
+	excludeMovementID *uuid.UUID,
+	newRecurrentID uuid.UUID,
+	from time.Time,
+) error {
+	movements, err := u.movementRepo.FindAllByRecurrentID(ctx, oldRecurrentID)
+	if err != nil {
+		return fmt.Errorf("error finding paid movements in chain: %w", err)
+	}
+
+	for i := range movements {
+		m := &movements[i]
+		if m.ID == nil || !m.IsPaid || m.IsCreditCardMovement() || !isInMonthOrAfter(m.Date, from) {
+			continue
+		}
+		if excludeMovementID != nil && *m.ID == *excludeMovementID {
+			continue
+		}
+
+		m.RecurrentID = &newRecurrentID
+		if _, err := u.movementRepo.Update(ctx, tx, *m.ID, *m); err != nil {
+			return fmt.Errorf("error moving paid movement to new chain: %w", err)
 		}
 	}
 
@@ -198,7 +243,11 @@ func (u *Movement) updateSingleMovement(
 	newMovement domain.Movement,
 	result *domain.Movement,
 ) error {
-	if existingMovement.IsPaid {
+	if existingMovement.IsCreditCardMovement() {
+		if err := u.ensureCreditCardPurchasesNotFrozen(ctx, existingMovement); err != nil {
+			return err
+		}
+	} else if existingMovement.IsPaid {
 		if err := u.handlePaid(ctx, tx, *existingMovement, newMovement); err != nil {
 			return err
 		}
@@ -210,4 +259,110 @@ func (u *Movement) updateSingleMovement(
 	}
 	*result = updated
 	return nil
+}
+
+// ensureCreditCardPurchasesNotFrozen rejeita (409) a alteração quando a compra, ou qualquer
+// parcela dela a partir da atual, pertence a uma fatura já paga.
+func (u *Movement) ensureCreditCardPurchasesNotFrozen(ctx context.Context, existingMovement *domain.Movement) error {
+	if existingMovement.IsPaid {
+		return errFrozenPurchase()
+	}
+
+	purchases := []domain.Movement{*existingMovement}
+	if existingMovement.IsInstallmentMovement() && existingMovement.CreditCardInfo.InstallmentGroupID != nil {
+		installments, err := u.movementRepo.FindByInstallmentGroupFromNumber(
+			ctx,
+			*existingMovement.CreditCardInfo.InstallmentGroupID,
+			*existingMovement.CreditCardInfo.InstallmentNumber,
+		)
+		if err != nil {
+			return fmt.Errorf("error finding installments: %w", err)
+		}
+		purchases = installments
+	}
+
+	for _, purchase := range purchases {
+		if purchase.CreditCardInfo == nil || purchase.CreditCardInfo.InvoiceID == nil {
+			continue
+		}
+
+		invoice, err := u.invoiceRepo.FindByID(ctx, *purchase.CreditCardInfo.InvoiceID)
+		if err != nil {
+			return fmt.Errorf("error finding invoice: %w", err)
+		}
+
+		if invoice.IsPaid {
+			return errFrozenPurchase()
+		}
+	}
+
+	return nil
+}
+
+// updateAllNextCreditCard cobre compra avulsa (equivale a "só esta") e parcelada
+// (reescreve a parcela atual e as seguintes, cada uma na sua fatura).
+func (u *Movement) updateAllNextCreditCard(
+	ctx context.Context,
+	tx *gorm.DB,
+	id uuid.UUID,
+	existingMovement *domain.Movement,
+	newMovement domain.Movement,
+	result *domain.Movement,
+) error {
+	if err := u.ensureCreditCardPurchasesNotFrozen(ctx, existingMovement); err != nil {
+		return err
+	}
+
+	installments := domain.MovementList{*existingMovement}
+	if existingMovement.IsInstallmentMovement() {
+		found, err := u.movementRepo.FindByInstallmentGroupFromNumber(
+			ctx,
+			*existingMovement.CreditCardInfo.InstallmentGroupID,
+			*existingMovement.CreditCardInfo.InstallmentNumber,
+		)
+		if err != nil {
+			return fmt.Errorf("error finding installments: %w", err)
+		}
+		installments = found
+	}
+
+	for _, installment := range installments {
+		current := installment
+		next := newMovement
+		if *current.ID != id {
+			next = propagateToNextInstallment(current, newMovement)
+		}
+
+		if err := u.handleCreditCardMovementUpdate(ctx, tx, &current, &next); err != nil {
+			return err
+		}
+
+		updated, err := u.movementRepo.Update(ctx, tx, *current.ID, next)
+		if err != nil {
+			return fmt.Errorf("error updating movement: %w", err)
+		}
+		if *current.ID == id {
+			*result = updated
+		}
+	}
+
+	return nil
+}
+
+// propagateToNextInstallment aplica à parcela seguinte só os campos que valem para toda
+// a série (a data e a carteira de cada parcela são preservadas).
+func propagateToNextInstallment(current, changes domain.Movement) domain.Movement {
+	next := current
+	next.CreditCardInfo = nil
+	if changes.Amount != 0 {
+		next.Amount = changes.Amount
+	}
+	if changes.Description != "" {
+		next.Description = changes.Description
+	}
+	if changes.CategoryID != nil {
+		next.CategoryID = changes.CategoryID
+		next.SubCategoryID = changes.SubCategoryID
+	}
+	return next
 }

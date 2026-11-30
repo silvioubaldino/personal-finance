@@ -13,6 +13,26 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+## Release - v1.25.0 - 29-11-2026
+
+- Fixed the invoice import reading the previous invoice payment as an advance when it was paid after the due date, which netted it against the purchases [PR#246](https://github.com/silvioubaldino/personal-finance/pull/246)
+
+## Release - v1.24.0 - 27-11-2026
+
+- Added credit card invoice advance payments: pay part of an invoice before settling it, with remaining amount on the invoice, import filtering payment lines and bank statement lines linked to the invoice instead of becoming expenses
+- Fixed deleting the first occurrence of a recurrent movement discarding later occurrences that were edited or already paid [PR#244](https://github.com/silvioubaldino/personal-finance/pull/244)
+- Fixed recurrence "and all next" delete not refunding, and update duplicating or overwriting, occurrences already paid [PR#241](https://github.com/silvioubaldino/personal-finance/pull/241)
+- Fixed "this and all next" update and delete on a transfer leg, which changed only one leg and broke the transfer pair; now rejected as invalid input [PR#243](https://github.com/silvioubaldino/personal-finance/pull/243)
+- Fixed credit card and invoice errors answering 500 or the wrong status: insufficient limit now 422, paying a paid or reverting an open invoice 409, invalid payment amount 400 [PR#242](https://github.com/silvioubaldino/personal-finance/pull/242)
+- Fixed editing a credit card purchase not moving it to the right invoice when its date changes, and "update and next" ignoring standalone purchases and following installments [PR#239](https://github.com/silvioubaldino/personal-finance/pull/239)
+- Purchases of a paid credit card invoice can no longer be changed or deleted in any route, answering 409 instead of 500 or silently applying [PR#240](https://github.com/silvioubaldino/personal-finance/pull/240)
+- Invoice import into an already paid invoice is now rejected as a whole, without saving any item [PR#237](https://github.com/silvioubaldino/personal-finance/pull/237)
+- Fixed import rejecting the whole document for one unreadable date and reimported statements duplicating lines linked to a recurrence [PR#238](https://github.com/silvioubaldino/personal-finance/pull/238)
+- Fixed invoice import placing installments dated by the original purchase in past invoices and not linking Inter-style installments to purchases registered by hand [PR#235](https://github.com/silvioubaldino/personal-finance/pull/235)
+- Fixed statement and invoice import dropping identical lines of the same day and duplicating items read with different punctuation [PR#234](https://github.com/silvioubaldino/personal-finance/pull/234)
+- Fixed invoice import saving no items and statement import not updating the wallet balance; added acceptance tests for statement and invoice import [PR#233](https://github.com/silvioubaldino/personal-finance/pull/233)
+- Added a Gherkin acceptance test suite (`make test-acceptance`) covering update/delete of movements, recurrent series, credit cards, invoices and transfers [PR#231](https://github.com/silvioubaldino/personal-finance/pull/231)
+- Added credit card invoice import: send a fatura (PDF or image) and confirm the extracted items into the invoice; the previous invoice's payment and installments from later invoices are left out, and installments already registered are linked instead of duplicated [PR#216](https://github.com/silvioubaldino/personal-finance/pull/216)
 
 ## Release - v1.23.0 - 27-08-2026
 

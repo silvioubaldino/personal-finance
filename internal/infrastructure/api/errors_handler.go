@@ -31,10 +31,30 @@ func HandleErr(c *gin.Context, ctx context.Context, err error) {
 
 func toAPIError(err error) errorResponse {
 	switch {
+	case domain.Is(err, usecase.ErrAdvanceInvoiceAlreadyPaid):
+		return newErrorResponseTyped(http.StatusConflict, "Invoice is already paid", "invoice_already_paid")
+
+	case domain.Is(err, usecase.ErrInvalidAdvancePaymentAmount):
+		return newErrorResponseTyped(http.StatusUnprocessableEntity, "Payment amount must be informed", "invalid_payment_amount")
+
+	case domain.Is(err, usecase.ErrAdvancePaymentSettlesInvoice):
+		return newErrorResponseTyped(http.StatusUnprocessableEntity,
+			"Advance payment must be lower than the remaining amount. Use pay to settle the invoice.",
+			"advance_payment_settles_invoice")
+
+	case domain.Is(err, usecase.ErrAdvancePaymentAfterDueDate):
+		return newErrorResponseTyped(http.StatusUnprocessableEntity,
+			"Advance payment date cannot be after the invoice due date",
+			"advance_payment_after_due_date")
+
+	case domain.Is(err, usecase.ErrAdvancePaymentNotFound):
+		return newErrorResponseTyped(http.StatusNotFound, "Advance payment not found", "advance_payment_not_found")
+
 	case domain.Is(err, domain.ErrNotFound),
 		domain.Is(err, repository.ErrMovementNotFound),
 		domain.Is(err, repository.ErrRecurrentMovementNotFound),
 		domain.Is(err, repository.ErrWalletNotFound),
+		domain.Is(err, repository.ErrInvoiceNotFound),
 		domain.Is(err, repository.ErrCategoryNotFound),
 		domain.Is(err, repository.ErrSubCategoryNotFound),
 		domain.Is(err, repository.ErrDeviceNotFound),
@@ -61,16 +81,22 @@ func toAPIError(err error) errorResponse {
 		return newErrorResponse(http.StatusBadRequest, "Invalid data provided")
 
 	case domain.Is(err, usecase.ErrInvalidFrequencyType),
-		domain.Is(err, usecase.ErrCreditCardNoDefaultWallet):
+		domain.Is(err, usecase.ErrCreditCardNoDefaultWallet),
+		domain.Is(err, usecase.ErrInvoiceWithoutWallet):
 		return newErrorResponse(http.StatusBadRequest, err.Error())
 
 	case domain.Is(err, domain.ErrUnauthorized),
 		domain.Is(err, usecase.ErrUnauthorized):
 		return newErrorResponse(http.StatusUnauthorized, "Authentication required")
 
+	// ErrInsufficientCreditLimit é o estouro do limite do próprio cartão (o "403,
+	// ErrCreditCardLimitReached" do AYD-004): sem este caso caía no 500 genérico.
+	// Não se confunde com ErrCreditCardLimitReached, que é o teto de cartões do
+	// plano do usuário.
 	case domain.Is(err, usecase.ErrForbidden),
 		domain.Is(err, usecase.ErrWalletLimitReached),
 		domain.Is(err, usecase.ErrCreditCardLimitReached),
+		domain.Is(err, usecase.ErrInsufficientCreditLimit),
 		domain.Is(err, usecase.ErrMovementLimitReached),
 		domain.Is(err, usecase.ErrRecurrenceLimitReached):
 		return newErrorResponse(http.StatusForbidden, err.Error())
@@ -82,6 +108,9 @@ func toAPIError(err error) errorResponse {
 		domain.Is(err, usecase.ErrInsufficientBalance):
 		return newErrorResponse(http.StatusUnprocessableEntity, "Insufficient wallet balance")
 
+	case domain.Is(err, domain.ErrCreditLimitInsufficient):
+		return newErrorResponse(http.StatusUnprocessableEntity, "Insufficient credit limit")
+
 	case domain.Is(err, usecase.ErrMovementAlreadyPaid),
 		domain.Is(err, usecase.ErrMovementNotPaid),
 		domain.Is(err, usecase.ErrTransferPairInconsistentPayment):
@@ -91,6 +120,12 @@ func toAPIError(err error) errorResponse {
 		return newErrorResponseTyped(http.StatusConflict,
 			"This category has subcategories associated with it. Delete the subcategories first.",
 			"category_has_subcategories")
+
+	case domain.Is(err, usecase.ErrInvoiceAlreadyPaid):
+		return newErrorResponse(http.StatusUnprocessableEntity, "Invoice is already paid")
+
+	case domain.Is(err, repository.ErrCreditCardNotFound):
+		return newErrorResponse(http.StatusNotFound, "Credit card not found")
 
 	case domain.Is(err, domain.ErrConflict),
 		domain.Is(err, repository.ErrDuplicateMovement),

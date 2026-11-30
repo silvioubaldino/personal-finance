@@ -128,6 +128,7 @@ func TestInvoice_FindOrCreateInvoiceForMovement(t *testing.T) {
 			mockWalletRepo := &MockWalletRepository{}
 			mockTxManager := &MockTransactionManager{}
 			mockMovementRepo := &MockMovementRepository{}
+			mockMovementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(domain.MovementList{}, nil).Maybe()
 
 			tc.mockSetup(mockInvoiceRepo, mockCreditCardRepo, mockWalletRepo, mockTxManager)
 
@@ -219,6 +220,7 @@ func TestInvoice_UpdateAmount(t *testing.T) {
 			mockWalletRepo := &MockWalletRepository{}
 			mockTxManager := &MockTransactionManager{}
 			mockMovementRepo := &MockMovementRepository{}
+			mockMovementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(domain.MovementList{}, nil).Maybe()
 
 			tc.mockSetup(mockInvoiceRepo, mockTxManager)
 
@@ -307,7 +309,7 @@ func TestInvoice_Pay(t *testing.T) {
 				mockInvoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
 			},
 			expectedInvoice: domain.Invoice{},
-			expectedError:   ErrInvoiceAlreadyPaid,
+			expectedError:   domain.ErrConflict,
 		},
 		"should fail when insufficient balance": {
 			invoiceID:   fixture.InvoiceID,
@@ -433,6 +435,7 @@ func TestInvoice_Pay(t *testing.T) {
 			mockWalletRepo := &MockWalletRepository{}
 			mockTxManager := &MockTransactionManager{}
 			mockMovementRepo := &MockMovementRepository{}
+			mockMovementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(domain.MovementList{}, nil).Maybe()
 
 			tc.mockSetup(mockInvoiceRepo, mockWalletRepo, mockMovementRepo, mockTxManager, mockCreditCardRepo)
 			useCase := NewInvoice(mockInvoiceRepo, mockCreditCardRepo, mockWalletRepo, mockMovementRepo, mockTxManager)
@@ -611,7 +614,7 @@ func TestInvoice_PayPartial(t *testing.T) {
 				mockWalletRepo.On("FindByID", &fixture.DefaultWalletID).Return(wallet, nil)
 			},
 			expectedInvoice: domain.Invoice{},
-			expectedError:   ErrInvalidPaymentAmount,
+			expectedError:   domain.ErrInvalidInput,
 		},
 		"should fail when amount is zero": {
 			invoiceID: fixture.InvoiceID,
@@ -635,7 +638,7 @@ func TestInvoice_PayPartial(t *testing.T) {
 				mockWalletRepo.On("FindByID", &fixture.DefaultWalletID).Return(wallet, nil)
 			},
 			expectedInvoice: domain.Invoice{},
-			expectedError:   ErrInvalidPaymentAmount,
+			expectedError:   domain.ErrInvalidInput,
 		},
 	}
 
@@ -646,6 +649,7 @@ func TestInvoice_PayPartial(t *testing.T) {
 			mockWalletRepo := &MockWalletRepository{}
 			mockTxManager := &MockTransactionManager{}
 			mockMovementRepo := &MockMovementRepository{}
+			mockMovementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(domain.MovementList{}, nil).Maybe()
 
 			tc.mockSetup(mockInvoiceRepo, mockWalletRepo, mockMovementRepo, mockTxManager, mockCreditCardRepo)
 			useCase := NewInvoice(mockInvoiceRepo, mockCreditCardRepo, mockWalletRepo, mockMovementRepo, mockTxManager)
@@ -716,6 +720,7 @@ func TestInvoice_FindByMonth(t *testing.T) {
 			mockWalletRepo := &MockWalletRepository{}
 			mockTxManager := &MockTransactionManager{}
 			mockMovementRepo := &MockMovementRepository{}
+			mockMovementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(domain.MovementList{}, nil).Maybe()
 
 			tc.mockSetup(mockInvoiceRepo)
 			useCase := NewInvoice(mockInvoiceRepo, mockCreditCardRepo, mockWalletRepo, mockMovementRepo, mockTxManager)
@@ -783,6 +788,7 @@ func TestInvoice_FindByID(t *testing.T) {
 			mockWalletRepo := &MockWalletRepository{}
 			mockTxManager := &MockTransactionManager{}
 			mockMovementRepo := &MockMovementRepository{}
+			mockMovementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(domain.MovementList{}, nil).Maybe()
 
 			tc.mockSetup(mockInvoiceRepo)
 			useCase := NewInvoice(mockInvoiceRepo, mockCreditCardRepo, mockWalletRepo, mockMovementRepo, mockTxManager)
@@ -927,6 +933,7 @@ func TestInvoice_FindDetailedInvoicesByPeriod(t *testing.T) {
 			mockWalletRepo := &MockWalletRepository{}
 			mockTxManager := &MockTransactionManager{}
 			mockMovementRepo := &MockMovementRepository{}
+			mockMovementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(domain.MovementList{}, nil).Maybe()
 
 			tc.mockSetup(mockInvoiceRepo, mockMovementRepo)
 
@@ -1001,7 +1008,7 @@ func TestInvoice_RevertPayment(t *testing.T) {
 				invoice := fixture.InvoiceMock(fixture.WithInvoiceIsPaid(false))
 				mockInvoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
 			},
-			expectedError: ErrInvoiceNotPaid,
+			expectedError: domain.ErrConflict,
 		},
 		"should fail when wallet not found": {
 			invoiceID: fixture.InvoiceID,
@@ -1104,6 +1111,7 @@ func TestInvoice_RevertPayment(t *testing.T) {
 			mockWalletRepo := &MockWalletRepository{}
 			mockTxManager := &MockTransactionManager{}
 			mockMovementRepo := &MockMovementRepository{}
+			mockMovementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(domain.MovementList{}, nil).Maybe()
 
 			tc.mockSetup(mockInvoiceRepo, mockWalletRepo, mockMovementRepo, mockTxManager, mockCreditCardRepo)
 			useCase := NewInvoice(mockInvoiceRepo, mockCreditCardRepo, mockWalletRepo, mockMovementRepo, mockTxManager)
@@ -1232,6 +1240,7 @@ func TestInvoice_RevertPartialPayment(t *testing.T) {
 			mockWalletRepo := &MockWalletRepository{}
 			mockTxManager := &MockTransactionManager{}
 			mockMovementRepo := &MockMovementRepository{}
+			mockMovementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(domain.MovementList{}, nil).Maybe()
 
 			tc.mockSetup(mockInvoiceRepo, mockWalletRepo, mockMovementRepo, mockTxManager, mockCreditCardRepo)
 			useCase := NewInvoice(mockInvoiceRepo, mockCreditCardRepo, mockWalletRepo, mockMovementRepo, mockTxManager)

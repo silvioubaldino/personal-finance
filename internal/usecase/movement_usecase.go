@@ -27,6 +27,7 @@ type (
 		Update(ctx context.Context, tx *gorm.DB, id uuid.UUID, movement domain.Movement) (domain.Movement, error)
 		Delete(ctx context.Context, tx *gorm.DB, id uuid.UUID) error
 		DeleteAllByRecurrentID(ctx context.Context, tx *gorm.DB, recurrentID uuid.UUID) error
+		ReassignRecurrentID(ctx context.Context, tx *gorm.DB, fromID, toID uuid.UUID) error
 		FindAllByRecurrentID(ctx context.Context, recurrentID uuid.UUID) (domain.MovementList, error)
 	}
 
@@ -127,7 +128,10 @@ func (u *Movement) validateCreditLimit(ctx context.Context, creditCardID *uuid.U
 	}
 
 	if !creditCard.HasSufficientLimit(amount) {
-		return ErrInsufficientCreditLimit
+		return domain.WrapCreditLimitInsufficient(
+			domain.New("amount exceeds the available credit limit"),
+			"validate credit limit",
+		)
 	}
 
 	return nil

@@ -206,6 +206,7 @@ func TestMovement_DeleteAllNext(t *testing.T) {
 				})).Return(recurrent, nil)
 
 				mockMovRepo.On("Delete", mock.Anything, fixture.MovementID).Return(nil)
+				mockMovRepo.On("FindAllByRecurrentID", *recurrent.ID).Return(domain.MovementList{}, nil)
 			},
 			expectedError: nil,
 		},
@@ -239,6 +240,7 @@ func TestMovement_DeleteAllNext(t *testing.T) {
 				// Single month: delete physical movement, clean up all recurrent movements, delete recurrent
 				mockMovRepo.On("Delete", mock.Anything, fixture.MovementID).Return(nil)
 				mockMovRepo.On("DeleteAllByRecurrentID", mock.Anything, *recurrent.ID).Return(nil)
+				mockMovRepo.On("FindAllByRecurrentID", *recurrent.ID).Return(domain.MovementList{}, nil)
 				mockRecurrentRepo.On("Delete", mock.Anything, recurrent.ID).Return(nil)
 			},
 			expectedError: nil,
@@ -261,6 +263,7 @@ func TestMovement_DeleteAllNext(t *testing.T) {
 				mockMovRepo.On("FindByID", fixture.RecurrentMovementID).Return(domain.Movement{}, repository.ErrMovementNotFound)
 				mockRecurrentRepo.On("FindByID", fixture.RecurrentMovementID).Return(recurrent, nil)
 				mockRecurrentRepo.On("Update", mock.Anything, recurrent.ID, mock.Anything).Return(recurrent, nil)
+				mockMovRepo.On("FindAllByRecurrentID", *recurrent.ID).Return(domain.MovementList{}, nil)
 			},
 			expectedError: nil,
 		},
@@ -363,6 +366,25 @@ func TestMovement_DeleteAllNext(t *testing.T) {
 			},
 			expectedError: ErrDateRequired,
 		},
+		"should reject deleting an internal transfer leg and all next": {
+			id:   fixture.MovementID.String(),
+			date: deleteDate,
+			mockSetup: func(mockMovRepo *MockMovementRepository, mockInvoiceRepo *MockInvoiceRepository, mockTxManager *MockTransactionManager, mockCreditCardRepo *MockCreditCardRepository, mockRecurrentRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository) {
+				transferLeg := fixture.MovementMock(
+					fixture.WithMovementIsPaid(true),
+				)
+				transferLeg.TypePayment = domain.TypePaymentInternalTransfer
+
+				mockTxManager.On("WithTransaction", mock.Anything).
+					Run(func(args mock.Arguments) {
+						fn := args.Get(0).(func(*gorm.DB) error)
+						_ = fn(nil)
+					}).Return(ErrTransferMustUsePairEndpoint)
+
+				mockMovRepo.On("FindByID", fixture.MovementID).Return(transferLeg, nil)
+			},
+			expectedError: ErrTransferMustUsePairEndpoint,
+		},
 	}
 
 	for name, tt := range tests {
@@ -399,4 +421,64 @@ func TestMovement_DeleteAllNext(t *testing.T) {
 			mockRecurrentRepo.AssertExpectations(t)
 		})
 	}
+}
+
+func TestMovement_DeleteAllNextCreditCard_LaterInvoicePaid(t *testing.T) {
+	// Arrange
+	groupID := uuid.New()
+	totalInstallments := 3
+	installmentNumber := 2
+	installment2InvoiceID := uuid.New()
+	installment3InvoiceID := uuid.New()
+
+	existingMovement := fixture.MovementMock(
+		fixture.AsMovementExpense(100.0),
+		fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
+		fixture.WithMovementCreditCardID(&fixture.CreditCardID),
+		fixture.WithMovementIsPaid(false),
+		fixture.WithMovementInstallmentGroupID(&groupID),
+	)
+	existingMovement.CreditCardInfo.InvoiceID = &installment2InvoiceID
+	existingMovement.CreditCardInfo.InstallmentNumber = &installmentNumber
+	existingMovement.CreditCardInfo.TotalInstallments = &totalInstallments
+
+	installment3 := fixture.MovementMock(
+		fixture.AsMovementExpense(100.0),
+		fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
+		fixture.WithMovementCreditCardID(&fixture.CreditCardID),
+		fixture.WithMovementIsPaid(false),
+		fixture.WithMovementInstallmentGroupID(&groupID),
+	)
+	installment3Number := 3
+	installment3.CreditCardInfo.InvoiceID = &installment3InvoiceID
+	installment3.CreditCardInfo.InstallmentNumber = &installment3Number
+	installment3.CreditCardInfo.TotalInstallments = &totalInstallments
+
+	mockMovRepo := &MockMovementRepository{}
+	mockInvoiceRepo := &MockInvoiceRepository{}
+	mockCreditCardRepo := &MockCreditCardRepository{}
+
+	mockMovRepo.On("FindByInstallmentGroupFromNumber", groupID, installmentNumber).
+		Return(domain.MovementList{existingMovement, installment3}, nil)
+	mockInvoiceRepo.On("FindByID", installment2InvoiceID).
+		Return(fixture.InvoiceMock(fixture.WithInvoiceIsPaid(false)), nil)
+	mockInvoiceRepo.On("FindByID", installment3InvoiceID).
+		Return(fixture.InvoiceMock(fixture.WithInvoiceIsPaid(true)), nil)
+
+	useCase := &Movement{
+		movementRepo:   mockMovRepo,
+		invoiceRepo:    mockInvoiceRepo,
+		creditCardRepo: mockCreditCardRepo,
+	}
+
+	// Act
+	err := useCase.deleteAllNextCreditCard(context.Background(), nil, fixture.MovementID, &existingMovement)
+
+	// Assert
+	assert.ErrorIs(t, err, domain.ErrConflict)
+	assert.NotErrorIs(t, err, ErrInvoiceAlreadyPaid)
+	// nothing is removed or re-accounted when the rejection happens
+	mockMovRepo.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything, mock.Anything)
+	mockInvoiceRepo.AssertNotCalled(t, "UpdateAmount", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	mockCreditCardRepo.AssertNotCalled(t, "UpdateLimitDelta", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }

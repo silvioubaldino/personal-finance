@@ -10,6 +10,11 @@
   automaticamente); cada PR soma uma linha ao `CHANGELOG.md` (raiz do repo, formato Keep a
   Changelog) — regras abaixo. PR não altera contrato — isso é PR no repo de contexto
   (`personal-finance-context`).
+- **Release:** Actions → `release` → *Run workflow* (bump `auto`/`patch`/`minor`/`major` ou
+  uma versão `x.y.z` explícita). Fecha o `## Unreleased` na `develop` (`auto`: só linhas
+  `Fixed` → patch, senão minor) e abre/atualiza o PR `Release x.y.z` `develop` → `master`. O
+  merge faz o `release-tag` criar a tag `x.y.z` (sem `v`), que dispara o build de prod no Cloud
+  Run. PR para `master` com linhas ainda em `## Unreleased` falha no check `guard`.
 - **Antes do PR:** `make all` (format + lint + test); se a SPEC depender do contexto
   compartilhado, rode `docs/scripts/sync-context.sh` para validar contra o contexto atual.
 
@@ -20,8 +25,9 @@ follow them without needing to open the top of that file:
 
 - **Order:** most recent on top; new entries go **above** the previous ones.
 - **Unreleased:** unreleased work accrues under `## Unreleased` (always the top block), with
-  no date/version. On release, `## Unreleased` becomes `## Release - vX.Y.Z - dd/MM/yyyy` and
-  a new empty `## Unreleased` is opened above it.
+  no date/version. On release, `## Unreleased` becomes `## Release - vX.Y.Z - dd-MM-yyyy` and
+  a new empty `## Unreleased` is opened above it — done by the `release` workflow, not by hand
+  (see "Release" above).
 - **One line per PR:** each PR adds a single line stating **what** was delivered — not how it
   was built, not why, and no docs-framework housekeeping (SPEC/PLAN/AYD). Reference the PR
   (e.g. `[PR#227](url)`). One PR = one line: if the PR already has a line, edit it instead of

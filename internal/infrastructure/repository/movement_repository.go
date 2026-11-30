@@ -170,9 +170,14 @@ func (r *MovementRepository) Update(ctx context.Context, tx *gorm.DB, id uuid.UU
 	movement.DateUpdate = now
 	dbMovement := FromMovementDomain(movement)
 
+	columns := []string{"description", "amount", "date", "wallet_id", "category_id", "sub_category_id", "type_payment", "recurrent_id", "date_update"}
+	if movement.CreditCardInfo != nil && movement.CreditCardInfo.InvoiceID != nil {
+		columns = append(columns, "invoice_id")
+	}
+
 	result := tx.Model(&MovementDB{}).
 		Where("id = ? AND user_id = ?", id, userID).
-		Select("description", "amount", "date", "wallet_id", "category_id", "sub_category_id", "type_payment", "recurrent_id", "date_update").
+		Select(columns).
 		Updates(dbMovement)
 
 	if err := result.Error; err != nil {
@@ -203,7 +208,6 @@ func (r *MovementRepository) FindByRecurrentIDAndMonth(ctx context.Context, recu
 	err := query.
 		Where(fmt.Sprintf("%s.recurrent_id = ? AND %s.date BETWEEN ? AND ?", tableName, tableName), recurrentID, firstDay, lastDay).
 		First(&dbModel).Error
-
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -226,16 +230,21 @@ func (r *MovementRepository) UpdateStatementLink(ctx context.Context, tx *gorm.D
 	userID := ctx.Value(authentication.UserID).(string)
 	now := time.Now()
 
+	fields := map[string]interface{}{
+		"description": movement.Description,
+		"amount":      movement.Amount,
+		"date":        movement.Date,
+		"wallet_id":   movement.WalletID,
+		"is_paid":     true,
+		"date_update": now,
+	}
+	if movement.IdempotencyHash != nil {
+		fields["idempotency_hash"] = *movement.IdempotencyHash
+	}
+
 	result := tx.Model(&MovementDB{}).
 		Where("id = ? AND user_id = ?", id, userID).
-		Updates(map[string]interface{}{
-			"description": movement.Description,
-			"amount":      movement.Amount,
-			"date":        movement.Date,
-			"wallet_id":   movement.WalletID,
-			"is_paid":     true,
-			"date_update": now,
-		})
+		Updates(fields)
 
 	if err := result.Error; err != nil {
 		return domain.Movement{}, fmt.Errorf("error updating movement statement link: %w: %s", ErrDatabaseError, err.Error())
@@ -252,6 +261,86 @@ func (r *MovementRepository) UpdateStatementLink(ctx context.Context, tx *gorm.D
 
 	movement.DateUpdate = now
 	return movement, nil
+}
+
+// FindInstallmentCandidatesByCreditCard devolve as parcelas já registradas no
+// cartão informado que têm o mesmo total de parcelas — o conjunto de candidatos
+// ao vínculo de série no import de fatura (AYD-004 §"Parcelas já registradas no
+// app"). Quem decide o vínculo é o matcher, comparando valor e raiz da descrição.
+//
+// O credit_card_id não mora em movements: vem da fatura à qual a parcela está
+// parenteada, daí o join com invoices. O recorte por installment_group_id NOT
+// NULL restringe às séries e casa com o índice parcial
+// idx_movements_installment_group (migration 027).
+func (r *MovementRepository) FindInstallmentCandidatesByCreditCard(
+	ctx context.Context,
+	creditCardID uuid.UUID,
+	totalInstallments int,
+) (domain.MovementList, error) {
+	var dbModel MovementDB
+	tableName := dbModel.TableName()
+
+	query := BuildBaseQuery(ctx, r.db, tableName)
+	query = r.appendPreloads(query)
+
+	var dbMovements []MovementDB
+	err := query.
+		Joins(fmt.Sprintf("JOIN invoices ON invoices.id = %s.invoice_id", tableName)).
+		Where("invoices.credit_card_id = ?", creditCardID).
+		Where(fmt.Sprintf("%s.installment_group_id IS NOT NULL", tableName)).
+		Where(fmt.Sprintf("%s.total_installments = ?", tableName), totalInstallments).
+		Order(fmt.Sprintf("%s.installment_number ASC", tableName)).
+		Find(&dbMovements).Error
+	if err != nil {
+		return domain.MovementList{}, fmt.Errorf("error finding installment candidates: %w: %s", ErrDatabaseError, err.Error())
+	}
+
+	movements := make(domain.MovementList, len(dbMovements))
+	for i, dbMovement := range dbMovements {
+		movements[i] = dbMovement.ToDomain()
+	}
+
+	return movements, nil
+}
+
+// UpdateAmount atualiza **apenas** o valor de um movimento.
+//
+// Estreito de propósito: o vínculo de parcela do import de fatura corrige quanto
+// o banco de fato cobrou naquela competência, e nada mais. UpdateStatementLink
+// não serve — ele sobrescreve descrição, data e carteira e ainda força
+// is_paid = true (AYD-004 §"Semântica do vínculo no confirm-invoice").
+func (r *MovementRepository) UpdateAmount(ctx context.Context, tx *gorm.DB, id uuid.UUID, amount float64) (domain.Movement, error) {
+	var isLocalTx bool
+	if tx == nil {
+		isLocalTx = true
+		tx = r.db.WithContext(ctx).Begin()
+		defer tx.Rollback()
+	}
+
+	userID := ctx.Value(authentication.UserID).(string)
+	now := time.Now()
+
+	result := tx.Model(&MovementDB{}).
+		Where("id = ? AND user_id = ?", id, userID).
+		Updates(map[string]interface{}{
+			"amount":      amount,
+			"date_update": now,
+		})
+
+	if err := result.Error; err != nil {
+		return domain.Movement{}, fmt.Errorf("error updating movement amount: %w: %s", ErrDatabaseError, err.Error())
+	}
+	if result.RowsAffected == 0 {
+		return domain.Movement{}, fmt.Errorf("error updating movement: %w", ErrMovementNotFound)
+	}
+
+	if isLocalTx {
+		if err := tx.Commit().Error; err != nil {
+			return domain.Movement{}, fmt.Errorf("error committing transaction: %w: %s", ErrDatabaseError, err.Error())
+		}
+	}
+
+	return domain.Movement{ID: &id, Amount: amount, DateUpdate: now}, nil
 }
 
 func (r *MovementRepository) FindByPairID(ctx context.Context, pairID uuid.UUID) (domain.MovementList, error) {
@@ -287,7 +376,7 @@ func (r *MovementRepository) FindByInvoiceID(ctx context.Context, invoiceID uuid
 	query = r.appendPreloads(query)
 
 	var dbMovements []MovementDB
-	err := query.Where(fmt.Sprintf("%s.invoice_id = ? AND %s.type_payment != ?", tableName, tableName), invoiceID, domain.TypePaymentInvoicePayment).
+	err := query.Where(fmt.Sprintf("%s.invoice_id = ? AND %s.type_payment NOT IN ?", tableName, tableName), invoiceID, domain.InvoicePaymentTypes()).
 		Find(&dbMovements).Error
 	if err != nil {
 		return domain.MovementList{}, fmt.Errorf("error finding movements by invoice id: %w: %s", ErrDatabaseError, err.Error())
@@ -316,7 +405,7 @@ func (r *MovementRepository) FindByInvoiceIDs(ctx context.Context, invoiceIDs []
 	query = r.appendPreloads(query)
 
 	var dbMovements []MovementDB
-	err := query.Where(fmt.Sprintf("%s.invoice_id IN ? AND %s.type_payment != ?", tableName, tableName), invoiceIDs, domain.TypePaymentInvoicePayment).
+	err := query.Where(fmt.Sprintf("%s.invoice_id IN ? AND %s.type_payment NOT IN ?", tableName, tableName), invoiceIDs, domain.InvoicePaymentTypes()).
 		Find(&dbMovements).Error
 	if err != nil {
 		return domain.MovementList{}, fmt.Errorf("error finding movements by invoice ids: %w: %s", ErrDatabaseError, err.Error())
@@ -400,10 +489,7 @@ func (r *MovementRepository) PayByInvoiceID(ctx context.Context, tx *gorm.DB, in
 	now := time.Now()
 
 	result := tx.Model(&MovementDB{}).
-		Where("invoice_id = ? AND user_id = ? AND type_payment NOT IN ?", invoiceID, userID, []domain.TypePayment{
-			domain.TypePaymentInvoicePayment,
-			domain.TypePaymentInvoiceRemainder,
-		}).
+		Where("invoice_id = ? AND user_id = ? AND type_payment NOT IN ?", invoiceID, userID, append(domain.InvoicePaymentTypes(), domain.TypePaymentInvoiceRemainder)).
 		Updates(map[string]interface{}{
 			"is_paid":     true,
 			"date_update": now,
@@ -440,6 +526,33 @@ func (r *MovementRepository) FindInvoicePaymentByInvoiceID(ctx context.Context, 
 	return dbModel.ToDomain(), nil
 }
 
+func (r *MovementRepository) FindAdvancePaymentsByInvoiceIDs(ctx context.Context, invoiceIDs []uuid.UUID) (domain.MovementList, error) {
+	if len(invoiceIDs) == 0 {
+		return domain.MovementList{}, nil
+	}
+
+	var dbModel MovementDB
+	tableName := dbModel.TableName()
+
+	query := BuildBaseQuery(ctx, r.db, tableName)
+
+	var dbMovements []MovementDB
+	err := query.
+		Where(fmt.Sprintf("%s.invoice_id IN ? AND %s.type_payment = ?", tableName, tableName), invoiceIDs, domain.TypePaymentInvoiceAdvancePayment).
+		Order(fmt.Sprintf("%s.date ASC, %s.date_create ASC", tableName, tableName)).
+		Find(&dbMovements).Error
+	if err != nil {
+		return domain.MovementList{}, fmt.Errorf("error finding advance payments by invoice ids: %w: %s", ErrDatabaseError, err.Error())
+	}
+
+	movements := make(domain.MovementList, len(dbMovements))
+	for i, dbMovement := range dbMovements {
+		movements[i] = dbMovement.ToDomain()
+	}
+
+	return movements, nil
+}
+
 func (r *MovementRepository) RevertPayByInvoiceID(ctx context.Context, tx *gorm.DB, invoiceID uuid.UUID) error {
 	var isLocalTx bool
 	if tx == nil {
@@ -452,10 +565,7 @@ func (r *MovementRepository) RevertPayByInvoiceID(ctx context.Context, tx *gorm.
 	now := time.Now()
 
 	result := tx.Model(&MovementDB{}).
-		Where("invoice_id = ? AND user_id = ? AND type_payment NOT IN ?", invoiceID, userID, []domain.TypePayment{
-			domain.TypePaymentInvoicePayment,
-			domain.TypePaymentInvoiceRemainder,
-		}).
+		Where("invoice_id = ? AND user_id = ? AND type_payment NOT IN ?", invoiceID, userID, append(domain.InvoicePaymentTypes(), domain.TypePaymentInvoiceRemainder)).
 		Updates(map[string]interface{}{
 			"is_paid":     false,
 			"date_update": now,
@@ -527,6 +637,23 @@ func (r *MovementRepository) DeleteAllByRecurrentID(ctx context.Context, tx *gor
 		Delete(&MovementDB{}).Error
 	if err != nil {
 		return fmt.Errorf("error deleting movements by recurrent: %w: %s", ErrDatabaseError, err.Error())
+	}
+
+	return nil
+}
+
+func (r *MovementRepository) ReassignRecurrentID(ctx context.Context, tx *gorm.DB, fromID, toID uuid.UUID) error {
+	db := r.db
+	if tx != nil {
+		db = tx
+	}
+
+	err := db.WithContext(ctx).
+		Model(&MovementDB{}).
+		Where("recurrent_id = ?", fromID).
+		Update("recurrent_id", toID).Error
+	if err != nil {
+		return fmt.Errorf("error reassigning movements recurrent: %w: %s", ErrDatabaseError, err.Error())
 	}
 
 	return nil
