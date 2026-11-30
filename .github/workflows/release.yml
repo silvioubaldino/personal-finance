@@ -1,0 +1,79 @@
+name: release
+
+# Botão "Run workflow": fecha o "## Unreleased" do CHANGELOG na develop com a próxima
+# versão e abre (ou atualiza) o PR develop -> master. O merge desse PR cria a tag
+# (workflow release-tag), que dispara o build de prod no Cloud Run.
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Bump (auto = só 'Fixed' -> patch, senão minor)"
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+      version:
+        description: "Versão explícita x.y.z (opcional, ignora o bump)"
+        type: string
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  RELEASE_BRANCH: develop
+  PROD_BRANCH: master
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_BRANCH }}
+          # PAT/App opcional: com ele o commit e o PR disparam os checks
+          # (eventos do GITHUB_TOKEN não disparam outros workflows).
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+
+      - name: Compute version
+        id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          v=$(.github/scripts/changelog.sh next "$BUMP" "$VERSION")
+          if git ls-remote --exit-code --tags origin "refs/tags/$v" >/dev/null; then
+            echo "::error::tag $v já existe"; exit 1
+          fi
+          echo "version=$v" >>"$GITHUB_OUTPUT"
+          echo "### Release $v" >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Close changelog
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          .github/scripts/changelog.sh close "$VERSION" "$(TZ=America/Sao_Paulo date +%d-%m-%Y)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Close $VERSION version"
+          git push origin "HEAD:$RELEASE_BRANCH"
+
+      - name: Open or update release PR
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          body=$(printf '%s\n\n%s\n' "$(.github/scripts/changelog.sh notes "$VERSION")" \
+            "Merge cria a tag \`$VERSION\` e dispara o deploy de prod.")
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=$PROD_BRANCH&head=${GITHUB_REPOSITORY_OWNER}:$RELEASE_BRANCH" --jq '.[0].number // empty')
+          if [[ -n "$pr" ]]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$pr" -f title="Release $VERSION" -f body="$body" --jq .html_url
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/pulls" -f title="Release $VERSION" -f body="$body" \
+              -f head="$RELEASE_BRANCH" -f base="$PROD_BRANCH" --jq .html_url
+          fi | tee -a "$GITHUB_STEP_SUMMARY"
