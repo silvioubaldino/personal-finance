@@ -31,6 +31,17 @@ func String(key, value string) Label {
 	return Label{key: key, value: value}
 }
 
+type suppressKey struct{}
+
+func WithoutBusiness(ctx context.Context) context.Context {
+	return context.WithValue(ctx, suppressKey{}, true)
+}
+
+func suppressed(ctx context.Context) bool {
+	v, _ := ctx.Value(suppressKey{}).(bool)
+	return v
+}
+
 // IncBusiness increments a named business KPI counter by value.
 //
 // The "biz_" prefix is enforced (prepended when missing) so the OTel Collector
@@ -38,6 +49,9 @@ func String(key, value string) Label {
 // filter, separately from operational metrics. Counters are created lazily and
 // cached by name.
 func IncBusiness(ctx context.Context, name string, value int64, labels ...Label) {
+	if suppressed(ctx) {
+		return
+	}
 	counter := businessCounter(name)
 	counter.Add(ctx, value, metric.WithAttributes(toAttributes(labels)...))
 }
