@@ -322,7 +322,7 @@ O golden file de `tools/list` trava descrições, annotations e schemas (contrat
 - [x] Golden file de `tools/list`
 - [x] Suíte de integração OAuth portada + unit das tools (handler/paginação/período/sanitizador) + e2e com as 12 tools no Postgres
 - [x] `CHANGELOG.md`
-- [ ] Swagger (o `docs/swagger.yaml` ainda não cobre os endpoints novos)
+- [x] Swagger (rotas `/v2/mcp/...`, `/admin/users/:id/mcp` e `/jobs/mcp-cleanup` documentadas junto da F2)
 - [ ] Deploy manual (produção, atrás da flag): Cloud Run `api-mcp`, mesma imagem, `MODE=mcp`, `RUN_MIGRATIONS=false`,
       max-instances 1, min 0, concorrência 80, timeout 60 s; `POSTGRES_HOST` com `-pooler`; envs
       `MCP_PUBLIC_BASE_URL`, `WEB_APP_URL`, `MCP_ALLOWED_REDIRECT_URIS`

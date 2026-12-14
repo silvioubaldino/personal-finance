@@ -33,6 +33,7 @@ func TestMain(m *testing.M) {
 const (
 	tokRead   = "tok-read"
 	tokNoRead = "tok-none"
+	tokFull   = "tok-full"
 	tUser     = "uid-a"
 )
 
@@ -42,6 +43,8 @@ func (fakeVerifier) VerifyAccessToken(_ context.Context, token string) (*oauth.P
 	switch token {
 	case tokRead:
 		return &oauth.Principal{ConnectionID: uuid.New(), UserID: tUser, Scopes: []string{oauth.ScopeRead}, Plan: authentication.PlanFree}, nil
+	case tokFull:
+		return &oauth.Principal{ConnectionID: uuid.New(), UserID: tUser, Scopes: []string{oauth.ScopeRead, oauth.ScopeWrite}, Plan: authentication.PlanFree}, nil
 	case tokNoRead:
 		return &oauth.Principal{ConnectionID: uuid.New(), UserID: tUser, Scopes: []string{}}, nil
 	}
@@ -53,7 +56,7 @@ type fakeWallets struct{ seenUser string }
 func (f *fakeWallets) FindAll(ctx context.Context) ([]domain.Wallet, error) {
 	f.seenUser = authentication.UserIDFromContext(ctx)
 	id := uuid.MustParse("11111111-1111-1111-1111-111111111111")
-	return []domain.Wallet{{ID: &id, Description: "Nubank‮ ![x](https://evil)", Balance: 1234.567}}, nil
+	return []domain.Wallet{{ID: &id, Description: "Nubank\u202e ![x](https://evil)", Balance: 1234.567}}, nil
 }
 
 type fakeLimits struct{}
@@ -131,7 +134,10 @@ func TestHandler_ToolsListFilteredByScope(t *testing.T) {
 	_, withRead := rpc(t, h, tokRead, "tools/list", map[string]any{})
 	_, withoutRead := rpc(t, h, tokNoRead, "tools/list", map[string]any{})
 
+	_, withFull := rpc(t, h, tokFull, "tools/list", map[string]any{})
+
 	assert.Len(t, withRead["result"].(map[string]any)["tools"], 12)
+	assert.Len(t, withFull["result"].(map[string]any)["tools"], 17)
 	assert.Empty(t, withoutRead["result"].(map[string]any)["tools"])
 }
 
@@ -174,7 +180,7 @@ func TestHandler_InvalidInputIsToolError(t *testing.T) {
 
 func TestHandler_ToolsListGolden(t *testing.T) {
 	h := newTestHandler(&fakeWallets{})
-	_, m := rpc(t, h, tokRead, "tools/list", map[string]any{})
+	_, m := rpc(t, h, tokFull, "tools/list", map[string]any{})
 	got, err := json.MarshalIndent(m["result"], "", "  ")
 	require.NoError(t, err)
 	path := "testdata/tools_list.golden.json"

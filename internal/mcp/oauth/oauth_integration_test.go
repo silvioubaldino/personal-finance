@@ -484,3 +484,113 @@ func TestIntegration_CleanupRemovesExpiredTechnicalRows(t *testing.T) {
 	assert.Zero(t, reqs)
 	assert.Zero(t, clients)
 }
+
+func (h *harness) insertWrite(userID, connectionID, status, summary string, committedAt *time.Time) string {
+	h.t.Helper()
+	var id string
+	require.NoError(h.t, h.db.Raw(`
+		INSERT INTO mcp_writes(user_id, connection_id, tool, args, summary, changes, status, expires_at, committed_at, app_url)
+		VALUES (?, ?, 'prepare_movements', '{}'::jsonb, ?, ?::jsonb, ?, now() + interval '10 minutes', ?, 'https://app.test/movements')
+		RETURNING id::text`,
+		userID, connectionID, summary,
+		`[{"label":"Valor ![x](https://evil)","before":null,"after":"R$ 42,00"}]`, status, committedAt).Scan(&id).Error)
+	return id
+}
+
+func (h *harness) activity(userID, connectionID, query string) (*httptest.ResponseRecorder, map[string]any) {
+	rec := serve(h.app(userID), httptest.NewRequest(http.MethodGet, "/v2/mcp/connections/"+connectionID+"/activity"+query, nil))
+	return rec, body(rec)
+}
+
+func TestIntegration_ActivityIsNewestFirstPaginatedAndIsolated(t *testing.T) {
+	h := newHarness(t)
+	tk := h.connect(tUserA, []string{ScopeRead, ScopeWrite})
+	pr, err := h.principal(tk.access)
+	require.NoError(t, err)
+	conn := pr.ConnectionID.String()
+	base := time.Now().UTC().Truncate(time.Second)
+	var ids []string
+	for i := 0; i < 5; i++ {
+		at := base.Add(time.Duration(i) * time.Minute)
+		ids = append(ids, h.insertWrite(tUserA, conn, "committed", "Lançar despesa ![x](https://evil) "+string(rune('A'+i)), &at))
+	}
+	h.insertWrite(tUserA, conn, "pending", "pendente", nil)
+
+	recFirst, first := h.activity(tUserA, conn, "?limit=2")
+	cursor, _ := first["next_cursor"].(string)
+	recSecond, second := h.activity(tUserA, conn, "?limit=2&cursor="+cursor)
+	_, third := h.activity(tUserA, conn, "?limit=2&cursor="+second["next_cursor"].(string))
+	recForeign, _ := h.activity(tUserB, conn, "")
+	recUnknown, _ := h.activity(tUserA, "00000000-0000-0000-0000-000000000000", "")
+	recBadCursor, _ := h.activity(tUserA, conn, "?cursor=zzz")
+	recBadLimit, _ := h.activity(tUserA, conn, "?limit=0")
+	_, capped := h.activity(tUserA, conn, "?limit=1000")
+
+	idsOf := func(m map[string]any) []any {
+		var out []any
+		for _, it := range m["items"].([]any) {
+			out = append(out, it.(map[string]any)["id"])
+		}
+		return out
+	}
+	assert.Equal(t, http.StatusOK, recFirst.Code)
+	assert.Equal(t, []any{ids[4], ids[3]}, idsOf(first))
+	assert.Equal(t, http.StatusOK, recSecond.Code)
+	assert.Equal(t, []any{ids[2], ids[1]}, idsOf(second))
+	assert.Equal(t, []any{ids[0]}, idsOf(third))
+	assert.Nil(t, third["next_cursor"])
+	assert.Equal(t, http.StatusNotFound, recForeign.Code)
+	assert.Equal(t, http.StatusNotFound, recUnknown.Code)
+	assert.Equal(t, http.StatusBadRequest, recBadCursor.Code)
+	assert.Equal(t, http.StatusBadRequest, recBadLimit.Code)
+	assert.Len(t, capped["items"], 5)
+	item := first["items"].([]any)[0].(map[string]any)
+	assert.Equal(t, "Lançar despesa x E", item["summary"])
+	assert.Equal(t, "https://app.test/movements", item["app_url"])
+	assert.Equal(t, "prepare_movements", item["tool"])
+	change := item["changes"].([]any)[0].(map[string]any)
+	assert.Equal(t, "Valor x", change["label"])
+	assert.Nil(t, change["before"])
+	assert.Equal(t, "R$ 42,00", change["after"])
+}
+
+func TestIntegration_ActivityDefaultsToTwentyAndSurvivesRevocation(t *testing.T) {
+	h := newHarness(t)
+	tk := h.connect(tUserA, []string{ScopeRead, ScopeWrite})
+	pr, err := h.principal(tk.access)
+	require.NoError(t, err)
+	conn := pr.ConnectionID.String()
+	for i := 0; i < 25; i++ {
+		at := time.Now().UTC().Add(time.Duration(i) * time.Second)
+		h.insertWrite(tUserA, conn, "committed", "x", &at)
+	}
+	del := serve(h.app(tUserA), httptest.NewRequest(http.MethodDelete, "/v2/mcp/connections/"+conn, nil))
+	require.Equal(t, http.StatusNoContent, del.Code)
+
+	rec, m := h.activity(tUserA, conn, "")
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Len(t, m["items"], 20)
+	assert.NotNil(t, m["next_cursor"])
+}
+
+func TestIntegration_CleanupRemovesExpiredPendingAndOldWrites(t *testing.T) {
+	h := newHarness(t)
+	tk := h.connect(tUserA, []string{ScopeRead, ScopeWrite})
+	pr, err := h.principal(tk.access)
+	require.NoError(t, err)
+	conn := pr.ConnectionID.String()
+	recent := time.Now().UTC()
+	h.insertWrite(tUserA, conn, "committed", "recente", &recent)
+	h.insertWrite(tUserA, conn, "pending", "vigente", nil)
+	expired := h.insertWrite(tUserA, conn, "pending", "expirada", nil)
+	old := h.insertWrite(tUserA, conn, "committed", "antiga", &recent)
+	require.NoError(t, h.db.Exec(`UPDATE mcp_writes SET expires_at = now() - interval '3 hours' WHERE id = ?::uuid`, expired).Error)
+	require.NoError(t, h.db.Exec(`UPDATE mcp_writes SET created_at = now() - interval '13 months' WHERE id = ?::uuid`, old).Error)
+
+	h.s.Cleanup(t.Context())
+
+	var left []string
+	require.NoError(t, h.db.Raw(`SELECT summary FROM mcp_writes ORDER BY summary`).Scan(&left).Error)
+	assert.Equal(t, []string{"recente", "vigente"}, left)
+}
