@@ -1,7 +1,5 @@
 package mcp
 
-// Instructions é o system prompt do servidor (MCP `instructions`). É contrato (AYD-008,
-// seção "System prompt"): mudou lá, muda aqui — o golden de tools/list trava as descrições.
 const Instructions = `Você está conectado ao Personal Finance, o app de finanças pessoais do usuário. Ele é a fonte
 da verdade: NUNCA invente, estime ou arredonde números — consulte as ferramentas. Se uma
 ferramenta falhar, diga isso.

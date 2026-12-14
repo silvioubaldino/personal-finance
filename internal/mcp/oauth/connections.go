@@ -18,7 +18,6 @@ type connectionRow struct {
 	LastUsedAt *time.Time  `gorm:"column:last_used_at"`
 }
 
-// listConnections: conexões do usuário, não revogadas e já ativadas (com token emitido).
 func (s *Server) listConnections(c *gin.Context) {
 	ctx := c.Request.Context()
 	var rows []connectionRow
@@ -49,7 +48,6 @@ func (s *Server) listConnections(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
-// deleteConnection revoga a conexão e os tokens. Conexão de outro usuário = 404.
 func (s *Server) deleteConnection(c *gin.Context) {
 	ctx := c.Request.Context()
 	id, err := uuid.Parse(c.Param("id"))
@@ -79,7 +77,6 @@ func (s *Server) deleteConnection(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// deleteAllConnections desconecta todas as IAs do usuário.
 func (s *Server) deleteAllConnections(c *gin.Context) {
 	ctx := c.Request.Context()
 	var ids []uuid.UUID
@@ -101,7 +98,6 @@ type betaRequest struct {
 	Enabled *bool `json:"enabled"`
 }
 
-// setBeta liga/desliga users.mcp_enabled (admin). Desligar também revoga as conexões.
 func (s *Server) setBeta(c *gin.Context) {
 	var req betaRequest
 	if err := c.ShouldBindJSON(&req); err != nil || req.Enabled == nil {

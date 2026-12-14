@@ -11,11 +11,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// ErrInvalidToken: token inexistente, expirado, revogado, de outro resource, conexão revogada
-// ou usuário fora do beta.
 var ErrInvalidToken = errors.New("invalid token")
 
-// Principal é quem chama o /mcp: a conexão e o usuário dono dela.
 type Principal struct {
 	ConnectionID uuid.UUID
 	ClientName   string
@@ -27,8 +24,6 @@ type Principal struct {
 
 func (p *Principal) HasScope(scope string) bool { return slices.Contains(p.Scopes, scope) }
 
-// VerifyAccessToken faz uma query só, sem cache (AYD-008 §1): token válido ⋈ conexão não
-// revogada ⋈ flag de beta ⋈ plano vigente. Revogar vale na chamada seguinte.
 func (s *Server) VerifyAccessToken(ctx context.Context, token string) (*Principal, error) {
 	if token == "" {
 		return nil, ErrInvalidToken

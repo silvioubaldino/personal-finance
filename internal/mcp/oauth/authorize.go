@@ -50,8 +50,6 @@ func withQuery(rawURL string, params map[string]string) string {
 	return u.String()
 }
 
-// authorize valida o pedido e manda o navegador para a tela de consentimento do web.
-// Camada 1 (client_id/redirect_uri inválidos) nunca redireciona; as demais voltam ao cliente.
 func (s *Server) authorize(c *gin.Context) {
 	q := c.Request.URL.Query()
 	invalidLink := func() { c.String(http.StatusBadRequest, "link de conexão inválido") }
@@ -94,7 +92,6 @@ func (s *Server) authorize(c *gin.Context) {
 		redirectError(c, redirectURI, state, "invalid_scope", "scope deve ser finance:read, finance:write ou offline_access")
 		return
 	}
-	// AYD-008 §1: resource obrigatório (RFC 8707), sempre o /mcp.
 	if q.Get("resource") != s.cfg.Resource() {
 		redirectError(c, redirectURI, state, "invalid_target", "resource ausente ou inválido")
 		return

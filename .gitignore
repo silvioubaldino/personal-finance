@@ -49,6 +49,7 @@ postgres
 
 *.json
 !test/acceptance/fixtures/**/*.json
+!internal/mcp/testdata/*.json
 
 .dockerignore
 

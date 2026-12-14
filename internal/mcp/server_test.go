@@ -48,7 +48,6 @@ func (fakeVerifier) VerifyAccessToken(_ context.Context, token string) (*oauth.P
 	return nil, oauth.ErrInvalidToken
 }
 
-// fakeWallets devolve as carteiras e guarda o usuário que veio no contexto.
 type fakeWallets struct{ seenUser string }
 
 func (f *fakeWallets) FindAll(ctx context.Context) ([]domain.Wallet, error) {
@@ -173,8 +172,6 @@ func TestHandler_InvalidInputIsToolError(t *testing.T) {
 	assert.Contains(t, res["content"].([]any)[0].(map[string]any)["text"], `"code":"invalid_input"`)
 }
 
-// O snapshot de tools/list é contrato (AYD-008): mudou descrição, schema ou annotation,
-// o teste falha até o golden ser regravado com `go test ./internal/mcp -run Golden -update`.
 func TestHandler_ToolsListGolden(t *testing.T) {
 	h := newTestHandler(&fakeWallets{})
 	_, m := rpc(t, h, tokRead, "tools/list", map[string]any{})

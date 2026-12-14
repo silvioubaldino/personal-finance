@@ -94,8 +94,6 @@ func run() error {
 	return nil
 }
 
-// isMCPMode: MODE=mcp sobe o serviço api-mcp (mesma imagem, AYD-008) — só discovery, OAuth,
-// /mcp e health. Pool menor por padrão (Neon pelo host -pooler); migrations seguem RUN_MIGRATIONS.
 func isMCPMode() bool { return os.Getenv("MODE") == "mcp" }
 
 func runMCP(logger log.Logger) error {

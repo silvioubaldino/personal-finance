@@ -24,7 +24,6 @@ type tokenResponse struct {
 	Scope        string `json:"scope"`
 }
 
-// grantError é o resultado de uma falha de grant dentro da transação (para poder fazer commit de efeitos como a revogação por reuso antes de responder).
 type grantError struct {
 	status int
 	code   string
@@ -60,7 +59,6 @@ func (s *Server) token(c *gin.Context) {
 		writeOAuthError(c, http.StatusUnauthorized, "invalid_client", "client_id desconhecido")
 		return
 	}
-	// AYD-008 §1: o token só vale para o /mcp; resource, se vier, tem que ser ele.
 	if res := f.Get("resource"); res != "" && res != s.cfg.Resource() {
 		writeOAuthError(c, http.StatusBadRequest, "invalid_target", "resource inválido")
 		return
@@ -74,7 +72,7 @@ func (s *Server) token(c *gin.Context) {
 		} else {
 			resp, gerr = s.refresh(tx, clientID, f.Get("refresh_token"), f.Get("scope"))
 		}
-		return nil // commit sempre: efeitos de revogação por reuso precisam persistir
+		return nil
 	})
 	if txErr != nil {
 		writeOAuthError(c, http.StatusInternalServerError, "server_error", "erro interno")
@@ -164,7 +162,6 @@ func (s *Server) exchangeCode(tx *gorm.DB, clientID, code, redirectURI, verifier
 	if !verifierRE.MatchString(verifier) || !pkceOK(verifier, row.CodeChallenge) {
 		return nil, invalidGrant("code_verifier não confere")
 	}
-	// Os escopos concedidos são os da conexão (o usuário pode ter reduzido o pedido no consentimento).
 	var conn struct {
 		Revoked bool        `gorm:"column:revoked"`
 		Scopes  StringArray `gorm:"column:scopes"`
@@ -214,7 +211,6 @@ func (s *Server) refresh(tx *gorm.DB, clientID, refreshToken, scope string) (*to
 	}
 	now := s.now()
 	if row.RotatedAt != nil {
-		// F1: qualquer reuso revoga a conexão (a tolerância de 30 s para refresh concorrente é F3).
 		_, _ = s.revokeConnection(tx.Statement.Context, tx, row.ConnectionID, "TOKEN_REUSE")
 		return nil, invalidGrant("refresh_token já utilizado")
 	}

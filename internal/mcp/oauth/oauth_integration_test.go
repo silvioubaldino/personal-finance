@@ -1,9 +1,5 @@
 package oauth
 
-// Suíte de integração portada do Rochatto (internal/oauth/oauth_integration_test.go),
-// adaptada para multiusuário, flag de beta e escopos finance:*. Precisa de um Postgres:
-// MCP_TEST_DATABASE_URL=postgres://... (as migrations rodam no início). Sem a variável, pula.
-
 import (
 	"bytes"
 	"context"
@@ -91,12 +87,11 @@ func newHarness(t *testing.T) *harness {
 	return h
 }
 
-// app devolve as rotas do app autenticadas como userID (no lugar do middleware Firebase).
 func (h *harness) app(userID string) *gin.Engine {
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		ctx := authentication.ContextWithAuth(c.Request.Context(), authentication.AuthContext{UserID: userID})
-		ctx = context.WithValue(ctx, authentication.UserID, userID) //nolint:staticcheck // chave usada pelo app
+		ctx = context.WithValue(ctx, authentication.UserID, userID) //nolint:staticcheck
 		c.Request = c.Request.WithContext(ctx)
 	})
 	h.s.RegisterApp(r)

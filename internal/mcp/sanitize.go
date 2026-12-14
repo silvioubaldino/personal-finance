@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 )
 
-// MaxDescription é o teto de texto livre vindo dos dados (AYD-008 §2).
 const MaxDescription = 200
 
 var (
@@ -15,9 +14,6 @@ var (
 	mdLink  = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
 )
 
-// Sanitize limpa texto não confiável vindo dos dados antes de entregá-lo ao modelo:
-// remove controles, bidi, zero-width e Unicode Tags; neutraliza imagem/link markdown;
-// trunca em max runas. A mesma limpeza vale na entrada das escritas (F2).
 func Sanitize(s string, max int) string {
 	s = mdImage.ReplaceAllString(s, "$1")
 	s = mdLink.ReplaceAllString(s, "$1")
@@ -44,11 +40,11 @@ func dropRune(r rune) bool {
 		return false
 	case unicode.IsControl(r):
 		return true
-	case r >= 0x200B && r <= 0x200F, // zero-width + LRM/RLM
-		r >= 0x202A && r <= 0x202E,   // bidi embeddings/overrides
-		r >= 0x2060 && r <= 0x2069,   // word joiner, invisible ops, bidi isolates
-		r == 0xFEFF,                  // BOM / ZWNBSP
-		r >= 0xE0000 && r <= 0xE007F: // Unicode Tags
+	case r >= 0x200B && r <= 0x200F,
+		r >= 0x202A && r <= 0x202E,
+		r >= 0x2060 && r <= 0x2069,
+		r == 0xFEFF,
+		r >= 0xE0000 && r <= 0xE007F:
 		return true
 	}
 	return false

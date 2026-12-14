@@ -1,5 +1,3 @@
-// Package mcp faz o wiring do servidor MCP (AYD-008): rotas do app (consentimento, conexões),
-// admin (beta), job de limpeza e o engine do serviço api-mcp (MODE=mcp).
 package mcp
 
 import (
@@ -19,8 +17,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Setup registra, na api normal, as rotas Firebase usadas pelo web/mobile e o beta no admin.
-// Precisa vir depois do middleware Firebase (as rotas leem o user_id do contexto).
 func Setup(r *gin.Engine, reg *registry.Registry) {
 	s := oauth.New(reg.GetDB(), oauth.Config{})
 	s.RegisterApp(r)
@@ -29,12 +25,10 @@ func Setup(r *gin.Engine, reg *registry.Registry) {
 	s.RegisterAdmin(admin)
 }
 
-// SetupJobs registra /jobs/mcp-cleanup (grupo já protegido por x-api-key).
 func SetupJobs(jobs gin.IRoutes, reg *registry.Registry) {
 	oauth.New(reg.GetDB(), oauth.Config{}).RegisterJobs(jobs)
 }
 
-// NewEngine monta o serviço api-mcp: só discovery + OAuth + /mcp + health, sem as rotas do app.
 func NewEngine(reg *registry.Registry, logger log.Logger) (*gin.Engine, error) {
 	cfg, err := oauth.LoadConfig(environment.IsProduction(), os.Getenv)
 	if err != nil {

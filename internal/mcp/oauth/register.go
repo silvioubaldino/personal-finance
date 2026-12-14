@@ -18,7 +18,6 @@ type registerRequest struct {
 	ResponseTypes           []string `json:"response_types"`
 }
 
-// register: DCR público (RFC 7591). Só aceita redirect_uri da allowlist.
 func (s *Server) register(c *gin.Context) {
 	var req registerRequest
 	if err := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, maxFormBytes)).Decode(&req); err != nil {
@@ -63,12 +62,17 @@ func (s *Server) register(c *gin.Context) {
 
 	ctx := c.Request.Context()
 	s.MaybeCleanup(ctx)
-	var n int64
-	if err := s.db.WithContext(ctx).Raw(`SELECT COUNT(*) FROM oauth_clients`).Scan(&n).Error; err != nil {
+	n, err := s.countOrphanClients(ctx)
+	if err == nil && n >= maxOrphanClients {
+		if err = s.deleteOrphanClients(ctx); err == nil {
+			n, err = s.countOrphanClients(ctx)
+		}
+	}
+	if err != nil {
 		writeOAuthError(c, http.StatusInternalServerError, "server_error", "erro interno")
 		return
 	}
-	if n >= maxClients {
+	if n >= maxOrphanClients {
 		writeOAuthError(c, http.StatusBadRequest, "invalid_client_metadata", "limite de clientes atingido")
 		return
 	}

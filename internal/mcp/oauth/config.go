@@ -1,5 +1,3 @@
-// Package oauth implementa o servidor de autorização OAuth 2.1 do servidor MCP (AYD-008),
-// portado do Rochatto (ADR-002@rochatto) e adaptado para multiusuário com identidade Firebase.
 package oauth
 
 import (
@@ -9,26 +7,20 @@ import (
 	"strings"
 )
 
-// DefaultRedirectURIs: callbacks do Claude e do ChatGPT (AYD-008 §1).
 const DefaultRedirectURIs = "https://claude.ai/api/mcp/auth_callback,https://chatgpt.com/connector_platform_oauth_redirect"
 
 type Config struct {
-	// PublicBaseURL é a origem https do serviço api-mcp (sem barra final).
 	PublicBaseURL       string
 	WebAppURL           string
 	AllowedRedirectURIs []string
 }
 
-// Resource é o identificador do recurso protegido (`resource` do OAuth).
 func (c Config) Resource() string { return c.PublicBaseURL + "/mcp" }
 
-// ResourceMetadataURL é o documento RFC 9728 anunciado no WWW-Authenticate.
 func (c Config) ResourceMetadataURL() string {
 	return c.PublicBaseURL + "/.well-known/oauth-protected-resource"
 }
 
-// LoadConfig lê MCP_PUBLIC_BASE_URL, WEB_APP_URL e MCP_ALLOWED_REDIRECT_URIS.
-// production=false aceita WEB_APP_URL em http (dev local).
 func LoadConfig(production bool, get func(string) string) (Config, error) {
 	var c Config
 	base := strings.TrimSpace(get("MCP_PUBLIC_BASE_URL"))
@@ -118,7 +110,6 @@ func validateRedirectURI(s string) error {
 	return nil
 }
 
-// redirectMatches compara exato; em loopback http ignora a porta (RFC 8252 §7.3).
 func redirectMatches(registered, given string) bool {
 	if registered == given {
 		return true

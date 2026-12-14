@@ -1,5 +1,3 @@
-// Package mcp monta o servidor MCP do Personal Finance (AYD-008): Streamable HTTP stateless,
-// respostas JSON, autenticado pelo token opaco do pacote oauth.
 package mcp
 
 import (
@@ -17,7 +15,6 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// TokenVerifier valida o Bearer do /mcp (implementado por *oauth.Server).
 type TokenVerifier interface {
 	VerifyAccessToken(ctx context.Context, token string) (*oauth.Principal, error)
 }
@@ -29,7 +26,7 @@ type Options struct {
 }
 
 const (
-	callsPerMinute = 120 // AYD-008 §5, por conexão
+	callsPerMinute = 120
 )
 
 type principalKey struct{}
@@ -43,14 +40,12 @@ func principalFrom(ctx context.Context) *oauth.Principal {
 	return p
 }
 
-// callGuard aplica a cota de tool calls por conexão (em memória: exata com 1 instância).
 type callGuard struct{ calls *rateLimiter }
 
 func (g *callGuard) allow(p *oauth.Principal, now time.Time) bool {
 	return g.calls.Allow(p.ConnectionID, now)
 }
 
-// NewServer monta o servidor MCP com as tools de leitura e devolve o mapa tool→escopo.
 func NewServer(d Deps) (*sdk.Server, toolScope) {
 	srv := sdk.NewServer(
 		&sdk.Implementation{Name: "personal-finance", Title: "Personal Finance", Version: CatalogVersion},
@@ -63,7 +58,6 @@ func NewServer(d Deps) (*sdk.Server, toolScope) {
 	guard := &callGuard{calls: newRateLimiter(callsPerMinute, time.Minute)}
 	registerReadTools(srv, scopes, guard, d)
 
-	// tools/list mostra só as tools que o escopo da conexão permite.
 	srv.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
 		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
 			res, err := next(ctx, method, req)
@@ -88,8 +82,6 @@ func NewServer(d Deps) (*sdk.Server, toolScope) {
 	return srv, scopes
 }
 
-// NewHandler devolve o http.Handler do /mcp.
-// Ordem: Origin (403) → método (405) → Bearer (401) → JSON-RPC (SDK).
 func NewHandler(o Options) http.Handler {
 	srv, _ := NewServer(o.Deps)
 	stream := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv },
@@ -135,9 +127,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Os usecases existentes leem o usuário do contexto: o dono da conexão vira o usuário da chamada.
 	ctx := authentication.ContextWithAuth(r.Context(), authentication.AuthContext{UserID: pr.UserID, Plan: pr.Plan, Role: authentication.RoleUser})
-	ctx = context.WithValue(ctx, authentication.UserID, pr.UserID) //nolint:staticcheck // chave string usada pelo app inteiro
+	ctx = context.WithValue(ctx, authentication.UserID, pr.UserID) //nolint:staticcheck
 	ctx = withPrincipal(ctx, pr)
 
 	info := &auth.TokenInfo{Scopes: pr.Scopes, Expiration: pr.ExpiresAt, UserID: pr.ConnectionID.String()}

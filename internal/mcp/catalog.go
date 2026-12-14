@@ -11,17 +11,14 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// CatalogVersion muda quando tools/list muda (golden em testdata/tools_list.golden.json).
 const CatalogVersion = "1.0.0"
 
-// toolScope guarda o escopo exigido por tool, para filtrar tools/list e barrar chamadas.
 type toolScope map[string]string
 
 var readOnly = &sdk.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: ptr(false)}
 
 func ptr[T any](v T) *T { return &v }
 
-// addRead registra uma tool de leitura (finance:read) com rate limit e log estruturado.
 func addRead[In, Out any](s *sdk.Server, scopes toolScope, guard *callGuard, name, title, desc string, h sdk.ToolHandlerFor[In, Out]) {
 	scopes[name] = oauth.ScopeRead
 	ann := *readOnly
@@ -45,7 +42,6 @@ func addRead[In, Out any](s *sdk.Server, scopes toolScope, guard *callGuard, nam
 			if err != nil {
 				outcome = "error"
 			}
-			// Leituras vão para log estruturado, sem argumentos (AYD-008, "Modelo de domínio").
 			log.InfoContext(ctx, "mcp tool call",
 				log.String("tool", name), log.String("connection_id", pr.ConnectionID.String()),
 				log.String("outcome", outcome), log.Int64("duration_ms", time.Since(start).Milliseconds()))
@@ -53,7 +49,6 @@ func addRead[In, Out any](s *sdk.Server, scopes toolScope, guard *callGuard, nam
 		})
 }
 
-// registerReadTools monta as tools de leitura do AYD-008 §3.
 func registerReadTools(s *sdk.Server, scopes toolScope, guard *callGuard, d Deps) {
 	addRead(s, scopes, guard, "get_context", "Contexto do usuário",
 		"Chame primeiro. Hoje (fuso America/Sao_Paulo), moeda, plano (free/plus), Limits e uso, carteira padrão.", d.getContext)

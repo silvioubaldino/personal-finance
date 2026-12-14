@@ -1,8 +1,5 @@
 package mcp
 
-// E2E do serviço api-mcp: engine real (MODE=mcp), fluxo OAuth completo e tools de leitura
-// rodando sobre os repositórios de verdade. Precisa de MCP_TEST_DATABASE_URL; sem ela, pula.
-
 import (
 	"bytes"
 	"context"
@@ -58,18 +55,15 @@ func TestIntegration_E2E_ConnectAndRead(t *testing.T) {
 	require.NoError(t, err)
 	app := appRoutes(db, eUser)
 
-	// 1. sem token: 401 apontando o resource metadata
 	rec := do(engine, rpcReq("", "tools/list", nil))
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
 	assert.Contains(t, rec.Header().Get("WWW-Authenticate"), eBase+"/.well-known/oauth-protected-resource")
 
-	// 2. DCR → authorize → consentimento no app → token
 	clientID := register(t, engine)
 	reqID := authorize(t, engine, clientID)
 	code := approve(t, app, reqID)
 	access := exchange(t, engine, clientID, code)
 
-	// 3. tools de leitura com os dados do usuário (e só dele)
 	_, list := call(t, engine, access, "tools/list", nil)
 	assert.Len(t, list["tools"], 12)
 
@@ -101,7 +95,6 @@ func TestIntegration_E2E_ConnectAndRead(t *testing.T) {
 	_, est := call(t, engine, access, "tools/call", map[string]any{"name": "get_estimates", "arguments": map[string]any{"month": 11, "year": 2026}})
 	assert.Nil(t, est["isError"], est)
 
-	// 4. desconectar no app → a próxima chamada já é recusada
 	var connID string
 	require.NoError(t, db.Raw(`SELECT id::text FROM oauth_connections WHERE user_id = ? AND revoked_at IS NULL`, eUser).Scan(&connID).Error)
 	del := do(app, httptest.NewRequest(http.MethodDelete, "/v2/mcp/connections/"+connID, nil))
@@ -124,7 +117,7 @@ func appRoutes(db *gorm.DB, userID string) *gin.Engine {
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		ctx := authentication.ContextWithAuth(c.Request.Context(), authentication.AuthContext{UserID: userID})
-		ctx = context.WithValue(ctx, authentication.UserID, userID) //nolint:staticcheck // chave usada pelo app
+		ctx = context.WithValue(ctx, authentication.UserID, userID) //nolint:staticcheck
 		c.Request = c.Request.WithContext(ctx)
 	})
 	oauth.New(db, oauth.Config{}).RegisterApp(r)

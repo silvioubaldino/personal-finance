@@ -34,8 +34,6 @@ func InitializeDatabase() *gorm.DB {
 	return gormDB
 }
 
-// MigrationsEnabled: RUN_MIGRATIONS=false desliga as migrations no boot. O serviço api-mcp
-// usa a mesma imagem da api e sobe com isso, para os dois não migrarem ao mesmo tempo.
 func MigrationsEnabled() bool {
 	v, err := strconv.ParseBool(strings.TrimSpace(os.Getenv("RUN_MIGRATIONS")))
 	if err != nil {
@@ -44,8 +42,6 @@ func MigrationsEnabled() bool {
 	return v
 }
 
-// configurePool aplica DB_MAX_OPEN_CONNS e DB_CONN_MAX_IDLE_TIME (duração Go, ex. "2m").
-// Vazios mantêm o padrão do database/sql.
 func configurePool(gormDB *gorm.DB) {
 	sqlDB, err := gormDB.DB()
 	if err != nil {

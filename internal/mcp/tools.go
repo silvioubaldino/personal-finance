@@ -16,8 +16,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// Dependências das tools: interfaces estreitas sobre os usecases/repositórios existentes.
-// O MCP é mais um cliente do domínio (AYD-008, "Princípio"): nenhuma regra de negócio própria.
 type (
 	WalletReader interface {
 		FindAll(ctx context.Context) ([]domain.Wallet, error)
@@ -52,7 +50,6 @@ type (
 	}
 )
 
-// Deps agrupa o que as tools de leitura usam. WebAppURL monta os app_url.
 type Deps struct {
 	WebAppURL   string
 	Wallets     WalletReader
@@ -71,7 +68,7 @@ type Deps struct {
 const (
 	defaultLimit  = 50
 	maxLimit      = 200
-	maxPeriodDays = 731 // 24 meses
+	maxPeriodDays = 731
 	dateLayout    = "2006-01-02"
 )
 
@@ -85,7 +82,6 @@ func mustLoadLocation(name string) *time.Location {
 	return loc
 }
 
-// ToolError é um erro de negócio da tool (AYD-008 §2): vira isError=true com error.code.
 type ToolError struct {
 	Code       string `json:"code"`
 	Message    string `json:"message"`
@@ -99,10 +95,8 @@ func (e *ToolError) Error() string {
 
 func invalidInput(msg string) error { return &ToolError{Code: "invalid_input", Message: msg} }
 
-// notFound não distingue entidade inexistente de entidade de outro usuário.
 func notFound() error { return &ToolError{Code: "not_found", Message: "não encontrado"} }
 
-// mapErr traduz erros do domínio em erros de tool; o resto sobe como falha genérica.
 func mapErr(err error) error {
 	var te *ToolError
 	switch {
@@ -128,7 +122,6 @@ func parseDate(field, s string) (time.Time, error) {
 	return t, nil
 }
 
-// periodOf valida from/to (inclusivos, fuso de São Paulo, ≤ 24 meses).
 func periodOf(from, to string) (domain.Period, error) {
 	f, err := parseDate("from", from)
 	if err != nil {
@@ -163,7 +156,6 @@ func parseOptionalID(field, s string) (*uuid.UUID, error) {
 	return &id, err
 }
 
-// page aplica limit/cursor (cursor = offset opaco em decimal).
 func page(total int, limit int, cursor string) (start, end int, next string, err error) {
 	if limit == 0 {
 		limit = defaultLimit

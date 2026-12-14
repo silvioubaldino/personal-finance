@@ -26,7 +26,6 @@ func (s *Server) revokeConnection(ctx context.Context, db *gorm.DB, id uuid.UUID
 	return true, nil
 }
 
-// revoke (RFC 7009): responde sempre 200; o client_id precisa ser o dono do token.
 func (s *Server) revoke(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxFormBytes)
 	if err := c.Request.ParseForm(); err == nil {

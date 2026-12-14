@@ -44,7 +44,6 @@ func clientDisplayName(n *string) string {
 	return *n
 }
 
-// betaEnabled lê a flag de beta do usuário (users.mcp_enabled). Usuário inexistente = false.
 func (s *Server) betaEnabled(ctx context.Context, db *gorm.DB, userID string) (bool, error) {
 	var enabled bool
 	err := db.WithContext(ctx).Raw(`SELECT COALESCE((SELECT mcp_enabled FROM users WHERE id = ?), false)`, userID).Scan(&enabled).Error
@@ -91,7 +90,6 @@ type decisionRequest struct {
 	Scopes  []string `json:"scopes"`
 }
 
-// grantedScopes: o usuário só reduz o pedido; aprovado, finance:read está sempre presente.
 func grantedScopes(requested, chosen []string) []string {
 	out := []string{ScopeRead}
 	for _, sc := range requested {
