@@ -246,8 +246,7 @@ Detalhes de F2 acordados para esta SPEC (dentro do contrato do AYD):
 - Valor total em parcelas: `per = round2(total / n)`; quando `per * n ≠ total` o summary mostra o total
   ajustado e há warning (o domínio usa o mesmo valor por parcela).
 - Carteira padrão = a única carteira do usuário; com mais de uma, `invalid_input`.
-- `app_url` do orçado: `WEB_APP_URL/planning?month=YYYY-MM`. **Premissa a validar com o web** (o caminho
-  `/planning` não está no AYD).
+- `app_url` do orçado: `WEB_APP_URL/estimate` (rota de planejamento do web).
 - Cotas: 120 tool calls/min por conexão (F1), 30 prepares/min por conexão (em memória) e 100 escritas
   confirmadas/dia por usuário (dia em America/Sao_Paulo, contado em `mcp_writes`) → `rate_limited`.
 - `domain.ErrConflict` do domínio (compra em fatura já paga) sai como `invalid_input`; `conflict` fica
@@ -360,6 +359,6 @@ deles, rejeitando por `conflict` se o resultado divergir da prévia.
 - [x] Integração (Postgres) + unit
 - [x] Swagger (atividade e rotas F1 faltantes)
 - [x] `CHANGELOG.md`
-- [ ] Validar `app_url` do orçado (`/planning?month=`) com o web
+- [x] `app_url` do orçado aponta para `/estimate` do web
 - [ ] Deploy manual (produção, atrás da flag): aplicar a migration 029 pela api normal e só depois
       atualizar o `api-mcp` para a imagem nova

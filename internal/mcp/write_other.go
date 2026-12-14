@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"strconv"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -298,7 +297,7 @@ func (e *writeEnv) runEstimate(ctx context.Context, a estimateArgs, before *esti
 		Before:    current,
 		After:     estimateSnap{Exists: true, ID: id, Amount: a.Amount},
 		EntityIDs: []uuid.UUID{id},
-		AppURL:    e.d.appURL("/planning?month=" + strconv.Itoa(a.Year) + "-" + fmt.Sprintf("%02d", a.Month)),
+		AppURL:    e.d.appURL("/estimate"),
 	}, nil
 }
 
