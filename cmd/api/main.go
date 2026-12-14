@@ -7,6 +7,8 @@ import (
 
 	"personal-finance/internal/app"
 	"personal-finance/internal/bootstrap/environment"
+	mcpboot "personal-finance/internal/bootstrap/mcp"
+	"personal-finance/internal/bootstrap/registry"
 	"personal-finance/internal/plataform/authentication"
 	"personal-finance/internal/plataform/database"
 	"personal-finance/pkg/log"
@@ -68,6 +70,10 @@ func run() error {
 		}()
 	}
 
+	if isMCPMode() {
+		return runMCP(logger)
+	}
+
 	db := database.InitializeDatabase()
 
 	r, err := app.New(app.Config{
@@ -84,6 +90,28 @@ func run() error {
 	if err := r.Run(); err != nil {
 		log.Error("error running web application", log.Err(err))
 		return fmt.Errorf("error running web application: %w", err)
+	}
+	return nil
+}
+
+// isMCPMode: MODE=mcp sobe o serviço api-mcp (mesma imagem, AYD-008) — só discovery, OAuth,
+// /mcp e health. Pool menor por padrão (Neon pelo host -pooler); migrations seguem RUN_MIGRATIONS.
+func isMCPMode() bool { return os.Getenv("MODE") == "mcp" }
+
+func runMCP(logger log.Logger) error {
+	for k, v := range map[string]string{"DB_MAX_OPEN_CONNS": "10", "DB_CONN_MAX_IDLE_TIME": "2m"} {
+		if os.Getenv(k) == "" {
+			_ = os.Setenv(k, v)
+		}
+	}
+	db := database.InitializeDatabase()
+	r, err := mcpboot.NewEngine(registry.NewRegistry(db), logger)
+	if err != nil {
+		return fmt.Errorf("error building mcp server: %w", err)
+	}
+	log.Info("mcp server started")
+	if err := r.Run(); err != nil {
+		return fmt.Errorf("error running mcp server: %w", err)
 	}
 	return nil
 }
