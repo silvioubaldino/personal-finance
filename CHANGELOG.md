@@ -13,7 +13,7 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
-- Added the AI assistant connection server (beta): users authorize Claude or ChatGPT through OAuth and the assistant reads their wallets, movements, invoices, summaries and estimates; connections are listed and revocable
+- Added the AI assistant connection server (beta): users authorize Claude or ChatGPT through OAuth and the assistant reads their wallets, movements, invoices, summaries and estimates; connections are listed and revocable [PR#249](https://github.com/silvioubaldino/personal-finance/pull/249)
 
 ## Release - v1.25.0 - 29-11-2026
 
