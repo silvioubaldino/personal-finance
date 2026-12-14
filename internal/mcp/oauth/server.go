@@ -58,6 +58,7 @@ func (s *Server) RegisterApp(r gin.IRoutes) {
 	r.GET("/v2/mcp/authorize/requests/:id", s.getAuthorizationRequest)
 	r.POST("/v2/mcp/authorize/requests/:id/decision", s.decide)
 	r.GET("/v2/mcp/connections", s.listConnections)
+	r.GET("/v2/mcp/connections/:id/activity", s.connectionActivity)
 	r.DELETE("/v2/mcp/connections/:id", s.deleteConnection)
 	r.DELETE("/v2/mcp/connections", s.deleteAllConnections)
 }
