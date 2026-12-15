@@ -109,7 +109,7 @@ func seed(t *testing.T, db *gorm.DB) {
 	require.NoError(t, db.Exec(`TRUNCATE oauth_clients, oauth_connections, oauth_authorization_requests, oauth_tokens CASCADE`).Error)
 	require.NoError(t, db.Exec(`DELETE FROM wallets WHERE user_id IN (?, ?)`, eUser, eOther).Error)
 	require.NoError(t, db.Exec(`DELETE FROM users WHERE id IN (?, ?)`, eUser, eOther).Error)
-	require.NoError(t, db.Exec(`INSERT INTO users(id, mcp_enabled) VALUES (?, true), (?, true)`, eUser, eOther).Error)
+	require.NoError(t, db.Exec(`INSERT INTO users(id) VALUES (?), (?)`, eUser, eOther).Error)
 	require.NoError(t, db.Exec(`INSERT INTO wallets(id, description, balance, user_id) VALUES (?, 'Conta E2E', 100, ?), (?, 'De outro', 5, ?)`,
 		uuid.New(), eUser, uuid.New(), eOther).Error)
 }

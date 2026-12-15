@@ -47,10 +47,8 @@ func (s *Server) VerifyAccessToken(ctx context.Context, token string) (*Principa
 		FROM oauth_tokens t
 		JOIN oauth_connections c ON c.id = t.connection_id
 		JOIN oauth_clients cl ON cl.client_id = c.client_id
-		JOIN users u ON u.id = c.user_id
 		WHERE t.token_hash = ? AND t.kind = 'ACCESS'
-		  AND t.revoked_at IS NULL AND t.expires_at > ? AND c.revoked_at IS NULL
-		  AND u.mcp_enabled`,
+		  AND t.revoked_at IS NULL AND t.expires_at > ? AND c.revoked_at IS NULL`,
 		now, hashToken(token), now).Scan(&row)
 	if res.Error != nil {
 		return nil, res.Error

@@ -53,9 +53,22 @@ func (g *callGuard) allowPrepare(p *oauth.Principal, now time.Time) bool {
 	return g.prepares.Allow(p.ConnectionID, now)
 }
 
+const serverDescription = "Leia, adicione e edite suas finanças do Personal Finance, sempre com sua confirmação antes de gravar."
+
+func serverInfo(webAppURL string) *sdk.Implementation {
+	return &sdk.Implementation{
+		Name:        "personal-finance",
+		Title:       "Personal Finance",
+		Description: serverDescription,
+		Version:     CatalogVersion,
+		WebsiteURL:  webAppURL + "/conecte-sua-ia",
+		Icons:       []sdk.Icon{{Source: webAppURL + "/icon.png", MIMEType: "image/png"}},
+	}
+}
+
 func NewServer(d Deps) (*sdk.Server, toolScope) {
 	srv := sdk.NewServer(
-		&sdk.Implementation{Name: "personal-finance", Title: "Personal Finance", Version: CatalogVersion},
+		serverInfo(d.WebAppURL),
 		&sdk.ServerOptions{
 			Instructions: Instructions,
 			Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{ListChanged: false}},

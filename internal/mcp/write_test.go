@@ -92,22 +92,21 @@ func TestParseMonth(t *testing.T) {
 func TestMapWriteErr(t *testing.T) {
 	d := Deps{WebAppURL: "https://app.test"}
 	tests := []struct {
-		name    string
-		err     error
-		code    string
-		upgrade string
+		name string
+		err  error
+		code string
 	}{
-		{"limite de movimentações", fmt.Errorf("x: %w", usecase.ErrMovementLimitReached), "limit_reached", "https://app.test/upgrade"},
-		{"limite de carteiras", usecase.ErrWalletLimitReached, "limit_reached", "https://app.test/upgrade"},
-		{"limite de cartões", usecase.ErrCreditCardLimitReached, "limit_reached", "https://app.test/upgrade"},
-		{"saldo insuficiente", domain.ErrWalletInsufficient, "invalid_input", ""},
-		{"limite do cartão", domain.ErrCreditLimitInsufficient, "invalid_input", ""},
-		{"conflito de domínio", domain.ErrConflict, "invalid_input", ""},
-		{"mesma carteira", usecase.ErrSameWalletTransfer, "invalid_input", ""},
-		{"carteira inexistente", repository.ErrWalletNotFound, "not_found", ""},
-		{"registro inexistente", gorm.ErrRecordNotFound, "not_found", ""},
-		{"erro desconhecido", errors.New("boom"), "internal_error", ""},
-		{"tool error preservado", &ToolError{Code: "conflict", Message: "m"}, "conflict", ""},
+		{"limite de movimentações", fmt.Errorf("x: %w", usecase.ErrMovementLimitReached), "limit_reached"},
+		{"limite de carteiras", usecase.ErrWalletLimitReached, "limit_reached"},
+		{"limite de cartões", usecase.ErrCreditCardLimitReached, "limit_reached"},
+		{"saldo insuficiente", domain.ErrWalletInsufficient, "invalid_input"},
+		{"limite do cartão", domain.ErrCreditLimitInsufficient, "invalid_input"},
+		{"conflito de domínio", domain.ErrConflict, "invalid_input"},
+		{"mesma carteira", usecase.ErrSameWalletTransfer, "invalid_input"},
+		{"carteira inexistente", repository.ErrWalletNotFound, "not_found"},
+		{"registro inexistente", gorm.ErrRecordNotFound, "not_found"},
+		{"erro desconhecido", errors.New("boom"), "internal_error"},
+		{"tool error preservado", &ToolError{Code: "conflict", Message: "m"}, "conflict"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -116,7 +115,8 @@ func TestMapWriteErr(t *testing.T) {
 			var te *ToolError
 			assert.True(t, errors.As(err, &te))
 			assert.Equal(t, tt.code, te.Code)
-			assert.Equal(t, tt.upgrade, te.UpgradeURL)
+			assert.NotContains(t, err.Error(), "upgrade")
+			assert.NotContains(t, err.Error(), "http")
 		})
 	}
 	assert.NoError(t, d.mapWriteErr(nil))

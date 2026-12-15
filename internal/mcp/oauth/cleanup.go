@@ -24,6 +24,7 @@ func (s *Server) MaybeCleanup(ctx context.Context) {
 
 func (s *Server) Cleanup(ctx context.Context) {
 	now := s.now()
+	yearAgo := now.AddDate(-1, 0, 0)
 	db := s.db.WithContext(ctx)
 	stmts := []struct {
 		sql  string
@@ -34,7 +35,9 @@ func (s *Server) Cleanup(ctx context.Context) {
 		{`DELETE FROM oauth_connections c WHERE c.created_at < ? AND c.revoked_at IS NULL
 			AND NOT EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.connection_id = c.id)`, []any{now.Add(-time.Hour)}},
 		{`DELETE FROM mcp_writes WHERE status IN ('pending', 'expired') AND expires_at < ?`, []any{now.Add(-time.Hour)}},
-		{`DELETE FROM mcp_writes WHERE created_at < ?`, []any{now.AddDate(-1, 0, 0)}},
+		{`DELETE FROM mcp_writes WHERE created_at < ?`, []any{yearAgo}},
+		{`DELETE FROM oauth_connections c WHERE c.revoked_at < ?
+			AND NOT EXISTS (SELECT 1 FROM mcp_writes w WHERE w.connection_id = c.id AND w.created_at >= ?)`, []any{yearAgo, yearAgo}},
 	}
 	for _, st := range stmts {
 		if err := db.Exec(st.sql, st.args...).Error; err != nil {

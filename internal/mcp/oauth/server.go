@@ -100,10 +100,6 @@ func (s *Server) RegisterApp(r gin.IRoutes) {
 	r.DELETE("/v2/mcp/connections", s.deleteAllConnections)
 }
 
-func (s *Server) RegisterAdmin(r gin.IRoutes) {
-	r.PUT("/users/:id/mcp", s.setBeta)
-}
-
 func (s *Server) RegisterJobs(r gin.IRoutes) {
 	r.POST("/mcp-cleanup", func(c *gin.Context) {
 		s.Cleanup(c.Request.Context())

@@ -35,7 +35,6 @@ const authRequestSelect = `
 
 const (
 	msgRequestGone = "pedido de conexão expirado; refaça pela sua IA"
-	msgNotInBeta   = "conectar uma IA ainda não está disponível para sua conta"
 	msgReauth      = "reauth_required"
 
 	notifyTimeout = 5 * time.Second
@@ -73,23 +72,8 @@ func clientDisplayName(n *string) string {
 	return name
 }
 
-func (s *Server) betaEnabled(ctx context.Context, db *gorm.DB, userID string) (bool, error) {
-	var enabled bool
-	err := db.WithContext(ctx).Raw(`SELECT COALESCE((SELECT mcp_enabled FROM users WHERE id = ?), false)`, userID).Scan(&enabled).Error
-	return enabled, err
-}
-
 func (s *Server) getAuthorizationRequest(c *gin.Context) {
 	ctx := c.Request.Context()
-	ok, err := s.betaEnabled(ctx, s.db, authentication.UserIDFromContext(ctx))
-	if err != nil {
-		writeAPIError(c, http.StatusInternalServerError, "erro interno")
-		return
-	}
-	if !ok {
-		writeAPIError(c, http.StatusForbidden, msgNotInBeta)
-		return
-	}
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		writeAPIError(c, http.StatusNotFound, msgRequestGone)
@@ -168,14 +152,6 @@ func (s *Server) decide(c *gin.Context) {
 				return err
 			}
 			redirectTo = withQuery(row.RedirectURI, map[string]string{"error": "access_denied", "state": row.State})
-			return nil
-		}
-		enabled, err := s.betaEnabled(ctx, tx, uid)
-		if err != nil {
-			return err
-		}
-		if !enabled {
-			httpStatus, msg = http.StatusForbidden, msgNotInBeta
 			return nil
 		}
 		if !s.recentLogin(ctx) {

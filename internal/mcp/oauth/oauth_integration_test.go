@@ -7,10 +7,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
-	"slices"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -64,7 +64,7 @@ func openTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, dbErr)
 	require.NoError(t, testDB.Exec(`TRUNCATE oauth_clients, oauth_connections, oauth_authorization_requests, oauth_tokens CASCADE`).Error)
 	require.NoError(t, testDB.Exec(`DELETE FROM users WHERE id IN (?, ?)`, tUserA, tUserB).Error)
-	require.NoError(t, testDB.Exec(`INSERT INTO users(id, mcp_enabled) VALUES (?, true), (?, true)`, tUserA, tUserB).Error)
+	require.NoError(t, testDB.Exec(`INSERT INTO users(id) VALUES (?), (?)`, tUserA, tUserB).Error)
 	return testDB
 }
 
@@ -355,12 +355,11 @@ func TestIntegration_ConsentRequest(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, rec.Code)
 	})
 
-	t.Run("usuário fora do beta → 403 no GET e na aprovação", func(t *testing.T) {
-		require.NoError(t, h.db.Exec(`UPDATE users SET mcp_enabled = false WHERE id = ?`, tUserB).Error)
+	t.Run("usuário que nunca teve o beta vê o pedido e aprova", func(t *testing.T) {
 		id := h.authorizeRequest(cid, nil)
 		rec := serve(h.app(tUserB), httptest.NewRequest(http.MethodGet, "/v2/mcp/authorize/requests/"+id, nil))
-		assert.Equal(t, http.StatusForbidden, rec.Code)
-		assert.Equal(t, http.StatusForbidden, h.decide(tUserB, id, true, []string{ScopeRead}).Code)
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, http.StatusOK, h.decide(tUserB, id, true, []string{ScopeRead}).Code)
 	})
 
 	t.Run("negar redireciona com access_denied e não decide de novo", func(t *testing.T) {
@@ -507,12 +506,11 @@ func TestIntegration_RevocationIsImmediate(t *testing.T) {
 		assert.ErrorIs(t, err, ErrInvalidToken)
 	})
 
-	t.Run("beta desligado", func(t *testing.T) {
+	t.Run("usuário que nunca teve o beta recebe token válido", func(t *testing.T) {
 		tk := h.connect(tUserA, []string{ScopeRead})
-		require.NoError(t, h.db.Exec(`UPDATE users SET mcp_enabled = false WHERE id = ?`, tUserA).Error)
-		defer h.db.Exec(`UPDATE users SET mcp_enabled = true WHERE id = ?`, tUserA)
-		_, err := h.principal(tk.access)
-		assert.ErrorIs(t, err, ErrInvalidToken)
+		pr, err := h.principal(tk.access)
+		require.NoError(t, err)
+		assert.Equal(t, tUserA, pr.UserID)
 	})
 
 	t.Run("desconectar todas", func(t *testing.T) {
@@ -688,6 +686,36 @@ func TestIntegration_CleanupRemovesExpiredPendingAndOldWrites(t *testing.T) {
 	assert.Equal(t, []string{"recente", "vigente"}, left)
 }
 
+func TestIntegration_CleanupRemovesConnectionsRevokedOverTwelveMonthsAgo(t *testing.T) {
+	h := newHarness(t)
+	now := h.clock
+	old := h.connectNamed(tUserA, "Velha")
+	oldWithOldWrite := h.connectNamed(tUserA, "Velha com escrita antiga")
+	oldWithRecentWrite := h.connectNamed(tUserA, "Velha com escrita recente")
+	recent := h.connectNamed(tUserA, "Recente")
+	active := h.connectNamed(tUserA, "Ativa")
+	for _, id := range []uuid.UUID{old, oldWithOldWrite, oldWithRecentWrite} {
+		h.revokeAt(id, now.AddDate(0, -13, 0))
+	}
+	h.revokeAt(recent, now.AddDate(0, -11, 0))
+	oldWrite := h.insertWrite(tUserA, oldWithOldWrite.String(), "committed", "antiga", &now)
+	recentWrite := h.insertWrite(tUserA, oldWithRecentWrite.String(), "committed", "recente", &now)
+	require.NoError(t, h.db.Exec(`UPDATE mcp_writes SET created_at = ? WHERE id = ?::uuid`, now.AddDate(0, -14, 0), oldWrite).Error)
+	require.NoError(t, h.db.Exec(`UPDATE mcp_writes SET created_at = ? WHERE id = ?::uuid`, now.AddDate(0, -11, 0), recentWrite).Error)
+
+	h.s.Cleanup(t.Context())
+
+	var left []uuid.UUID
+	require.NoError(t, h.db.Raw(`SELECT id FROM oauth_connections WHERE user_id = ?`, tUserA).Scan(&left).Error)
+	assert.ElementsMatch(t, []uuid.UUID{oldWithRecentWrite, recent, active}, left)
+	var orphanTokens int64
+	require.NoError(t, h.db.Raw(`SELECT COUNT(*) FROM oauth_tokens WHERE connection_id IN (?, ?)`, old, oldWithOldWrite).Scan(&orphanTokens).Error)
+	assert.Zero(t, orphanTokens)
+	var writes []string
+	require.NoError(t, h.db.Raw(`SELECT summary FROM mcp_writes ORDER BY summary`).Scan(&writes).Error)
+	assert.Equal(t, []string{"recente"}, writes)
+}
+
 func (h *harness) decideWithLoginAge(userID, reqID string, approve bool, age time.Duration) *httptest.ResponseRecorder {
 	previous := h.loginAge
 	h.loginAge = age
@@ -754,13 +782,13 @@ func TestIntegration_ApproveRequiresRecentLogin(t *testing.T) {
 		assert.Equal(t, "reauth_required", body(rec)["error"])
 	})
 
-	t.Run("usuário fora do beta recebe 403 e não reauth", func(t *testing.T) {
-		require.NoError(t, h.db.Exec(`UPDATE users SET mcp_enabled = false WHERE id = ?`, tUserB).Error)
+	t.Run("usuário que nunca teve o beta e login antigo recebe reauth", func(t *testing.T) {
 		id := h.authorizeRequest(cid, nil)
 
 		rec := h.decideWithLoginAge(tUserB, id, true, time.Hour)
 
-		assert.Equal(t, http.StatusForbidden, rec.Code)
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+		assert.Equal(t, "reauth_required", body(rec)["error"])
 	})
 }
 

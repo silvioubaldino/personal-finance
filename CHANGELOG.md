@@ -13,6 +13,7 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+- Opened the AI assistant connection to all users: removed the beta flag, added the public connect-info endpoint with the connector address and directory links, server metadata, explicit tool hints and no plan upgrade link on limits [PR#252](https://github.com/silvioubaldino/personal-finance/pull/252)
 - Hardened the AI assistant connection (beta): recent login required to approve, push when a new AI connects, disconnected connections with activity in the list, refresh tolerance, Origin/CORS checks, per-IP rate limits and a per-IP cap on unused client registrations [PR#251](https://github.com/silvioubaldino/personal-finance/pull/251)
 - Added write tools to the AI assistant connection (beta): the assistant can preview and, after the user confirms, create movements (including installments), edit a movement, transfer between wallets and set estimates; added the connection activity endpoint [PR#250](https://github.com/silvioubaldino/personal-finance/pull/250)
 - Added the AI assistant connection server (beta): users authorize Claude or ChatGPT through OAuth and the assistant reads their wallets, movements, invoices, summaries and estimates; connections are listed and revocable [PR#249](https://github.com/silvioubaldino/personal-finance/pull/249)
