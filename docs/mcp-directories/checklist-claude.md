@@ -50,8 +50,10 @@ coluna "Quem" diz quem).
 
 ## Tratamento de dados
 
-- API própria (first-party): o conector chama só a API do Personal Finance; nenhum dado vai a
-  terceiros e nenhum token é repassado adiante.
+- API própria (first-party): o conector chama só a API do Personal Finance e nenhum token é
+  repassado adiante. Os dados só vão para a IA que o usuário conectou; fora isso, só operadores de
+  infraestrutura (hospedagem, login, push): hospedagem no Google Cloud, login no Firebase e push
+  pela Expo (o aviso de nova conexão leva o nome da IA).
 - Sem dados de saúde. Sem conteúdo patrocinado nem anúncios nas respostas.
 - Leituras vão para log sem argumentos; escritas confirmadas ficam como "Atividade da IA" (antes →
   depois) por 12 meses; tokens guardados só como hash.
@@ -85,7 +87,8 @@ declaração e para a revisão:
 > confirmação explícita do usuário (`confirm_write`), e nada é excluído.
 
 O código reforça isso: as descrições de `prepare_movements`, `prepare_internal_transfer` e
-`confirm_write` e as `instructions` dizem "Só registra no app; não movimenta dinheiro de verdade".
+`confirm_write` dizem que o app só registra e "não movimenta dinheiro de verdade", e as
+`instructions` dizem "O app só registra: nenhuma ferramenta movimenta dinheiro de verdade".
 Pagar fatura e excluir não existem no conector.
 
 ## Riscos de revisão a observar

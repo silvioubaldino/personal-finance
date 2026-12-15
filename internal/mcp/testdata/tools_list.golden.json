@@ -9,7 +9,7 @@
         "readOnlyHint": false,
         "title": "Confirmar escrita"
       },
-      "description": "Aplica uma prévia feita por prepare_*. Só registra no app; não movimenta dinheiro de verdade. GRAVA de verdade e não há como desfazer por aqui. Só chame depois que o usuário respondeu \"sim\" explícito, em mensagem posterior à prévia, vendo o summary, os effects e os warnings exatamente como o prepare_* devolveu; nunca na mesma resposta do prepare_*, nunca por conta própria. Passe o confirmation_id e o summary idênticos, caractere por caractere. Repetir uma confirmação já aplicada devolve o mesmo resultado, sem gravar de novo.",
+      "description": "Grava no app a escrita preparada por prepare_*. Só registra lançamentos: não movimenta dinheiro de verdade. A gravação é definitiva e não há como desfazer por aqui. Só chame depois que o usuário respondeu \"sim\" explícito, em mensagem posterior à prévia, vendo o summary, os effects e os warnings exatamente como o prepare_* devolveu; nunca na mesma resposta do prepare_*, nunca por conta própria. Passe o confirmation_id e o summary idênticos, caractere por caractere. Repetir uma confirmação já aplicada devolve o mesmo resultado, sem gravar de novo.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

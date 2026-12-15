@@ -67,7 +67,9 @@ controles do usuário.
   markdown de imagem/link).
 - As saídas não trazem CPF, e-mail, número de cartão nem credenciais (cartão sai só com nome,
   limite, fechamento, vencimento e fatura); as `instructions` dizem para a IA não pedir isso.
-- Nenhum dado vai a terceiros; o servidor não tem canal de saída.
+- Os dados só vão para a IA que o usuário conectou; fora isso, só operadores de infraestrutura
+  (hospedagem, login, push): hospedagem no Google Cloud, login no Firebase e push pela Expo (o
+  aviso de nova conexão leva o nome da IA).
 
 ## Sem promoção de plano
 

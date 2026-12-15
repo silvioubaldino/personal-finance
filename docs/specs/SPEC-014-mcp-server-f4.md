@@ -178,8 +178,19 @@ de `initialize` travam o que sai.
 - `MCP_DIRECTORY_URL_CLAUDE` e `MCP_DIRECTORY_URL_CHATGPT` — novas, opcionais, no serviço `api`;
   configurar quando houver listagem aprovada (sem elas o diretório vem `null`).
 
-Subir `api` e `api-mcp` na F4 juntos (a api antiga ainda recusaria quem não tem a flag no
-consentimento). Conferir `GET /v2/mcp/connect-info` em produção depois do deploy.
+Ordem do deploy:
+
+1. **Web F4 antes da api, ou junto.** O `serverInfo` do `api-mcp` aponta `websiteUrl` para
+   `WEB_APP_URL/conecte-sua-ia` e o ícone para `WEB_APP_URL/icon.png`; essas páginas precisam
+   existir quando o servidor novo começar a anunciá-las.
+2. **`MCP_PUBLIC_BASE_URL` no serviço `api` antes de web/mobile F4 irem ao ar.** Sem ela o
+   `GET /v2/mcp/connect-info` responde `503` e as telas novas não têm o que mostrar.
+3. **`api-mcp` F4 primeiro, depois `api` F4.** Com a `api` na frente, o consentimento passa a
+   aprovar quem não tem a flag, e o `api-mcp` antigo (que ainda filtra por `mcp_enabled`) recusa o
+   token, o que deixa o cliente num loop de reautorização. O `api-mcp` novo convive com a `api`
+   antiga sem problema (quem consente ainda tem a flag).
+
+Conferir `GET /v2/mcp/connect-info` em produção depois do deploy.
 
 ### Passos
 
@@ -190,8 +201,10 @@ consentimento). Conferir `GET /v2/mcp/connect-info` em produção depois do depl
 4. Annotations explícitas (`destructiveHint: false` em leitura e `prepare_*`).
 5. `limit_reached` sem `upgrade_url`.
 6. `instructions` com as duas mudanças do AYD (diff contra o bloco do AYD).
-7. Descrições de `prepare_movements`, `prepare_internal_transfer` e `confirm_write` com "Só registra no
-   app; não movimenta dinheiro de verdade."; golden atualizado.
+7. Descrições de `prepare_movements` e `prepare_internal_transfer` com "Só registra no app; não
+   movimenta dinheiro de verdade." e de `confirm_write` com "Grava no app a escrita preparada por
+   prepare_*. Só registra lançamentos: não movimenta dinheiro de verdade. A gravação é definitiva…";
+   golden atualizado.
 8. Kit dos diretórios em `docs/mcp-directories/`.
 9. Testes, swagger, changelog.
 
@@ -233,9 +246,13 @@ consentimento). Conferir `GET /v2/mcp/connect-info` em produção depois do depl
 - [x] Kit `docs/mcp-directories/` (README, listagem, prompts, checklists, conta de teste)
 - [x] Swagger (`connect-info`; sem a rota admin e sem o `403` do beta)
 - [x] `CHANGELOG.md`
+- [x] `/jobs/mcp-cleanup` apaga conexões desconectadas há mais de 12 meses (com tokens), desde que
+      não tenham escrita com menos de 12 meses
 - [x] Testes unitários e de integração em Postgres rodam e passam
-      (`go test -race ./internal/mcp/... ./internal/bootstrap/mcp/...` com `MCP_TEST_DATABASE_URL`);
-      a suíte de aceite (`make test-acceptance`) não rodou aqui
-- [ ] Deploy manual: env do MCP na api normal; `api` e `api-mcp` na F4 juntos; conferir `connect-info`
+      (`go test -race ./internal/mcp/... ./internal/bootstrap/mcp/...` com `MCP_TEST_DATABASE_URL`)
+- [x] Suíte de aceite rodou e passa (`ACCEPTANCE_DATABASE_URL=... go test -tags acceptance
+      ./test/acceptance/...`: 169 cenários / 1455 passos); CI `acceptance` verde
+- [ ] Deploy manual na ordem da seção Deploy: web F4; `MCP_PUBLIC_BASE_URL` na api normal; `api-mcp`
+      F4 e depois `api` F4; conferir `connect-info`
 - [ ] Migration que remove `users.mcp_enabled` (PR próprio, depois do deploy da F4)
 - [ ] Submissão nos diretórios (owner; ver `docs/mcp-directories/`)

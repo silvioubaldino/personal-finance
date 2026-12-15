@@ -686,6 +686,36 @@ func TestIntegration_CleanupRemovesExpiredPendingAndOldWrites(t *testing.T) {
 	assert.Equal(t, []string{"recente", "vigente"}, left)
 }
 
+func TestIntegration_CleanupRemovesConnectionsRevokedOverTwelveMonthsAgo(t *testing.T) {
+	h := newHarness(t)
+	now := h.clock
+	old := h.connectNamed(tUserA, "Velha")
+	oldWithOldWrite := h.connectNamed(tUserA, "Velha com escrita antiga")
+	oldWithRecentWrite := h.connectNamed(tUserA, "Velha com escrita recente")
+	recent := h.connectNamed(tUserA, "Recente")
+	active := h.connectNamed(tUserA, "Ativa")
+	for _, id := range []uuid.UUID{old, oldWithOldWrite, oldWithRecentWrite} {
+		h.revokeAt(id, now.AddDate(0, -13, 0))
+	}
+	h.revokeAt(recent, now.AddDate(0, -11, 0))
+	oldWrite := h.insertWrite(tUserA, oldWithOldWrite.String(), "committed", "antiga", &now)
+	recentWrite := h.insertWrite(tUserA, oldWithRecentWrite.String(), "committed", "recente", &now)
+	require.NoError(t, h.db.Exec(`UPDATE mcp_writes SET created_at = ? WHERE id = ?::uuid`, now.AddDate(0, -14, 0), oldWrite).Error)
+	require.NoError(t, h.db.Exec(`UPDATE mcp_writes SET created_at = ? WHERE id = ?::uuid`, now.AddDate(0, -11, 0), recentWrite).Error)
+
+	h.s.Cleanup(t.Context())
+
+	var left []uuid.UUID
+	require.NoError(t, h.db.Raw(`SELECT id FROM oauth_connections WHERE user_id = ?`, tUserA).Scan(&left).Error)
+	assert.ElementsMatch(t, []uuid.UUID{oldWithRecentWrite, recent, active}, left)
+	var orphanTokens int64
+	require.NoError(t, h.db.Raw(`SELECT COUNT(*) FROM oauth_tokens WHERE connection_id IN (?, ?)`, old, oldWithOldWrite).Scan(&orphanTokens).Error)
+	assert.Zero(t, orphanTokens)
+	var writes []string
+	require.NoError(t, h.db.Raw(`SELECT summary FROM mcp_writes ORDER BY summary`).Scan(&writes).Error)
+	assert.Equal(t, []string{"recente"}, writes)
+}
+
 func (h *harness) decideWithLoginAge(userID, reqID string, approve bool, age time.Duration) *httptest.ResponseRecorder {
 	previous := h.loginAge
 	h.loginAge = age
