@@ -18,18 +18,18 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-func InitializeDatabase() *gorm.DB {
+func InitializeDatabase() (*gorm.DB, error) {
 	dataSourceName := BuildConnectionString()
 
 	if MigrationsEnabled() {
 		if err := RunMigrations(dataSourceName, GetMigrationsPath()); err != nil {
-			fmt.Printf("warning: could not run migrations: %v\n", err)
+			return nil, fmt.Errorf("could not run migrations: %w", err)
 		}
 	}
 
 	gormDB := OpenGORMConnection(dataSourceName)
 	configurePool(gormDB)
-	return gormDB
+	return gormDB, nil
 }
 
 func MigrationsEnabled() bool {

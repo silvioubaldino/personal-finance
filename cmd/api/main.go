@@ -75,7 +75,10 @@ func run() error {
 		return runMCP(logger)
 	}
 
-	db := database.InitializeDatabase()
+	db, err := database.InitializeDatabase()
+	if err != nil {
+		return fmt.Errorf("error initializing database: %w", err)
+	}
 
 	r, err := app.New(app.Config{
 		DB:            db,
@@ -103,7 +106,10 @@ func runMCP(logger log.Logger) error {
 			_ = os.Setenv(k, v)
 		}
 	}
-	db := database.InitializeDatabase()
+	db, err := database.InitializeDatabase()
+	if err != nil {
+		return fmt.Errorf("error initializing database: %w", err)
+	}
 	r, err := mcpboot.NewEngine(registry.NewRegistry(db), logger)
 	if err != nil {
 		return fmt.Errorf("error building mcp server: %w", err)
