@@ -6,13 +6,13 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func discoveryHeaders(c *gin.Context) {
+func discoveryResponseHeaders(c *gin.Context) {
 	c.Header("Cache-Control", "public, max-age=3600")
 	c.Header("Access-Control-Allow-Origin", "*")
 }
 
 func (s *Server) protectedResource(c *gin.Context) {
-	discoveryHeaders(c)
+	discoveryResponseHeaders(c)
 	c.JSON(http.StatusOK, gin.H{
 		"resource":                 s.cfg.Resource(),
 		"authorization_servers":    []string{s.cfg.PublicBaseURL},
@@ -23,7 +23,7 @@ func (s *Server) protectedResource(c *gin.Context) {
 }
 
 func (s *Server) authorizationServer(c *gin.Context) {
-	discoveryHeaders(c)
+	discoveryResponseHeaders(c)
 	base := s.cfg.PublicBaseURL
 	c.JSON(http.StatusOK, gin.H{
 		"issuer":                                     base,

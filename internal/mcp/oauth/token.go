@@ -210,7 +210,8 @@ func (s *Server) refresh(tx *gorm.DB, clientID, refreshToken, scope string) (*to
 		return nil, invalidGrant("refresh_token inválido")
 	}
 	now := s.now()
-	if row.RotatedAt != nil {
+	rotated := row.RotatedAt != nil
+	if rotated && now.Sub(*row.RotatedAt) > refreshReuseTolerance {
 		_, _ = s.revokeConnection(tx.Statement.Context, tx, row.ConnectionID, "TOKEN_REUSE")
 		return nil, invalidGrant("refresh_token já utilizado")
 	}
@@ -233,8 +234,10 @@ func (s *Server) refresh(tx *gorm.DB, clientID, refreshToken, scope string) (*to
 			tokenScopes = req
 		}
 	}
-	if err := tx.Exec(`UPDATE oauth_tokens SET rotated_at = ? WHERE id = ?`, now, row.ID).Error; err != nil {
-		return nil, serverFail()
+	if !rotated {
+		if err := tx.Exec(`UPDATE oauth_tokens SET rotated_at = ? WHERE id = ?`, now, row.ID).Error; err != nil {
+			return nil, serverFail()
+		}
 	}
 	resp, err := s.issueTokens(tx, row.ConnectionID, scopes, tokenScopes)
 	if err != nil {

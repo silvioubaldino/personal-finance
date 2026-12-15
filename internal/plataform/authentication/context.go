@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"strconv"
+	"time"
 )
 
 type Plan string
@@ -37,6 +38,7 @@ type AuthContext struct {
 	MPSubscriptionID   string
 	SubscriptionSource SubscriptionSource
 	Provisioned        bool
+	AuthTime           time.Time
 }
 
 type authContextKey struct{}

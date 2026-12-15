@@ -32,6 +32,11 @@ linter:
 	@echo "=> Executing golangci-lint$(if $(FLAGS), with flags: $(FLAGS))"
 	@golangci-lint run ./... $(FLAGS)
 
+.PHONY: vulncheck
+vulncheck:
+	@echo "=> Executing govulncheck"
+	@govulncheck ./...
+
 .PHONY: test
 test:
 	@echo "=> Running tests"

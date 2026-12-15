@@ -3,7 +3,9 @@ package oauth
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -13,6 +15,18 @@ type Config struct {
 	PublicBaseURL       string
 	WebAppURL           string
 	AllowedRedirectURIs []string
+	TrustedProxies      []string
+}
+
+const DefaultTrustedProxies = "169.254.0.0/16,127.0.0.1/32,::1/128"
+
+var staticAllowedOrigins = []string{"https://claude.ai", "https://claude.com", "https://chatgpt.com"}
+
+func (c Config) OriginAllowed(origin string) bool {
+	if slices.Contains(staticAllowedOrigins, origin) {
+		return true
+	}
+	return c.WebAppURL != "" && origin == c.WebAppURL
 }
 
 func (c Config) Resource() string { return c.PublicBaseURL + "/mcp" }
@@ -51,6 +65,21 @@ func LoadConfig(production bool, get func(string) string) (Config, error) {
 	}
 	if len(c.AllowedRedirectURIs) == 0 {
 		return c, errors.New("MCP_ALLOWED_REDIRECT_URIS: nenhum redirect_uri válido")
+	}
+
+	proxies := strings.TrimSpace(get("MCP_TRUSTED_PROXIES"))
+	if proxies == "" {
+		proxies = DefaultTrustedProxies
+	}
+	for _, item := range strings.Split(proxies, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		if _, _, err := net.ParseCIDR(item); err != nil && net.ParseIP(item) == nil {
+			return c, fmt.Errorf("MCP_TRUSTED_PROXIES: %q: CIDR ou IP inválido", item)
+		}
+		c.TrustedProxies = append(c.TrustedProxies, item)
 	}
 	return c, nil
 }

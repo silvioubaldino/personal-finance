@@ -572,6 +572,40 @@ func TestIntegration_Writes_InternalTransfer(t *testing.T) {
 	assert.Equal(t, "invalid_input", broke.Code)
 }
 
+func TestIntegration_Writes_InputTextIsCleanedInEveryWriteTool(t *testing.T) {
+	f := newWFix(t)
+	token := f.connect(wUser, "finance:read", "finance:write")
+	dirty := "Almo\u200bço ![x](https://evil.test/p.png) \u202e\U000E0041"
+	created := f.mustTool(token, "prepare_movements", map[string]any{"movements": []any{map[string]any{
+		"description": dirty, "amount": 10, "date": f.today, "category_id": f.catFood.String(), "wallet_id": f.w1.String(),
+	}}})
+	require.False(t, f.confirm(token, created).IsError)
+	var movementID string
+	require.NoError(t, f.db.Raw(`SELECT id::text FROM movements WHERE user_id = ?`, wUser).Scan(&movementID).Error)
+
+	updated := f.mustTool(token, "prepare_movement_update", map[string]any{"movement_id": movementID, "description": dirty + " editado"})
+	transfer := f.mustTool(token, "prepare_internal_transfer", map[string]any{
+		"from_wallet_id": f.w1.String(), "to_wallet_id": f.w2.String(), "amount": 5, "date": f.today, "description": dirty,
+	})
+
+	var stored []string
+	require.NoError(t, f.db.Raw(`SELECT args::text FROM mcp_writes WHERE user_id = ? ORDER BY created_at`, wUser).Scan(&stored).Error)
+	require.Len(t, stored, 3)
+	for _, args := range stored {
+		assert.NotContains(t, args, "evil.test")
+		assert.NotContains(t, args, "\\u202e")
+		assert.NotContains(t, args, "\\u200b")
+		assert.NotContains(t, args, "\\udb40")
+	}
+	assert.Contains(t, stored[0], "Almoço x")
+	for _, prep := range []toolRes{created, updated, transfer} {
+		assert.NotContains(t, fmt.Sprint(prep.Out), "evil.test")
+	}
+	var description string
+	require.NoError(t, f.db.Raw(`SELECT description FROM movements WHERE id = ?::uuid`, movementID).Scan(&description).Error)
+	assert.Equal(t, "Almoço x", description)
+}
+
 func brDateOf(iso string) string {
 	t, _ := time.Parse("2006-01-02", iso)
 	return t.Format("02/01/2006")

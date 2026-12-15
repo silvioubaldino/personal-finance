@@ -16,18 +16,28 @@ type connectionRow struct {
 	Scopes     StringArray `gorm:"column:scopes"`
 	CreatedAt  time.Time   `gorm:"column:created_at"`
 	LastUsedAt *time.Time  `gorm:"column:last_used_at"`
+	RevokedAt  *time.Time  `gorm:"column:revoked_at"`
 }
 
 func (s *Server) listConnections(c *gin.Context) {
 	ctx := c.Request.Context()
 	var rows []connectionRow
+	now := s.now()
 	if err := s.db.WithContext(ctx).Raw(`
-		SELECT c.id, cl.client_name, c.scopes, c.created_at, c.last_used_at
+		SELECT c.id, cl.client_name, c.scopes, c.created_at, c.last_used_at, c.revoked_at
 		FROM oauth_connections c JOIN oauth_clients cl ON cl.client_id = c.client_id
-		WHERE c.user_id = ? AND c.revoked_at IS NULL
-		  AND EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.connection_id = c.id)
-		ORDER BY c.last_used_at DESC NULLS LAST, c.created_at DESC`,
-		authentication.UserIDFromContext(ctx)).Scan(&rows).Error; err != nil {
+		WHERE c.user_id = ?
+		  AND (
+		    (c.revoked_at IS NULL AND EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.connection_id = c.id))
+		    OR (c.revoked_at IS NOT NULL AND c.revoked_at >= ?
+		        AND EXISTS (SELECT 1 FROM mcp_writes w WHERE w.connection_id = c.id AND w.user_id = c.user_id AND w.status = 'committed'))
+		  )
+		ORDER BY (c.revoked_at IS NOT NULL),
+		         CASE WHEN c.revoked_at IS NULL THEN c.last_used_at END DESC NULLS LAST,
+		         CASE WHEN c.revoked_at IS NULL THEN c.created_at END DESC,
+		         c.revoked_at DESC,
+		         c.id`,
+		authentication.UserIDFromContext(ctx), now.AddDate(0, -listRevokedWindowMonths, 0)).Scan(&rows).Error; err != nil {
 		writeAPIError(c, http.StatusInternalServerError, "erro interno")
 		return
 	}
@@ -37,12 +47,17 @@ func (s *Server) listConnections(c *gin.Context) {
 		if r.LastUsedAt != nil {
 			last = r.LastUsedAt.UTC().Format(time.RFC3339)
 		}
+		var revoked any
+		if r.RevokedAt != nil {
+			revoked = r.RevokedAt.UTC().Format(time.RFC3339)
+		}
 		out = append(out, gin.H{
 			"id":           r.ID,
 			"client_name":  clientDisplayName(r.ClientName),
 			"scopes":       []string(r.Scopes),
 			"created_at":   r.CreatedAt.UTC().Format(time.RFC3339),
 			"last_used_at": last,
+			"revoked_at":   revoked,
 		})
 	}
 	c.JSON(http.StatusOK, out)

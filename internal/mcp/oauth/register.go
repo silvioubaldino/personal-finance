@@ -4,8 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
-	"strings"
 	"unicode/utf8"
+
+	"personal-finance/internal/mcp/safetext"
 
 	"github.com/gin-gonic/gin"
 )
@@ -34,8 +35,8 @@ func (s *Server) register(c *gin.Context) {
 			return
 		}
 	}
-	req.ClientName = strings.TrimSpace(req.ClientName)
-	if utf8.RuneCountInString(req.ClientName) > 100 {
+	req.ClientName = safetext.Clean(req.ClientName, 0)
+	if utf8.RuneCountInString(req.ClientName) > maxClientNameRunes {
 		writeOAuthError(c, http.StatusBadRequest, "invalid_client_metadata", "client_name deve ter até 100 caracteres")
 		return
 	}

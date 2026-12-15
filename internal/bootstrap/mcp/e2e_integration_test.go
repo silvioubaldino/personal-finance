@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"personal-finance/internal/bootstrap/registry"
 	"personal-finance/internal/mcp/oauth"
@@ -116,7 +117,7 @@ func seed(t *testing.T, db *gorm.DB) {
 func appRoutes(db *gorm.DB, userID string) *gin.Engine {
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
-		ctx := authentication.ContextWithAuth(c.Request.Context(), authentication.AuthContext{UserID: userID})
+		ctx := authentication.ContextWithAuth(c.Request.Context(), authentication.AuthContext{UserID: userID, AuthTime: time.Now()})
 		ctx = context.WithValue(ctx, authentication.UserID, userID) //nolint:staticcheck
 		c.Request = c.Request.WithContext(ctx)
 	})
@@ -214,4 +215,49 @@ func call(t *testing.T, h http.Handler, token, method string, params any) (int, 
 	res, ok := m["result"].(map[string]any)
 	require.True(t, ok, rec.Body.String())
 	return rec.Code, res
+}
+
+func TestIntegration_E2E_EngineHardening(t *testing.T) {
+	dsn := os.Getenv("MCP_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("MCP_TEST_DATABASE_URL não definida")
+	}
+	log.SetGlobalLogger(log.New(log.WithLevel("error")))
+	gin.SetMode(gin.TestMode)
+	require.NoError(t, database.RunMigrations(dsn, "file://../../../db/migrations/"))
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	require.NoError(t, err)
+	t.Setenv("MCP_PUBLIC_BASE_URL", eBase)
+	t.Setenv("WEB_APP_URL", eWeb)
+	engine, err := NewEngine(registry.NewRegistry(db), log.New(log.WithLevel("error")))
+	require.NoError(t, err)
+
+	serve := func(method, path, origin, xff string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader("grant_type=x"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.RemoteAddr = "169.254.8.129:5000"
+		req.Header.Set("X-Forwarded-For", xff)
+		req.Header.Set("Origin", origin)
+		return do(engine, req)
+	}
+
+	for _, path := range []string{"/oauth/token", "/oauth/register", "/oauth/revoke", "/mcp"} {
+		rec := serve(http.MethodPost, path, "https://evil.example", "203.0.113.50")
+		assert.Equal(t, http.StatusForbidden, rec.Code, path)
+		assert.Empty(t, rec.Header().Get("Access-Control-Allow-Origin"), path)
+	}
+	ok := serve(http.MethodPost, "/oauth/token", "https://claude.ai", "203.0.113.50")
+	assert.Equal(t, http.StatusBadRequest, ok.Code)
+	assert.Equal(t, "https://claude.ai", ok.Header().Get("Access-Control-Allow-Origin"))
+	assert.Empty(t, ok.Header().Get("Access-Control-Allow-Credentials"))
+
+	for i := 0; i < 120; i++ {
+		serve(http.MethodPost, "/oauth/token", "", "198.51.100."+strings.Repeat("1", i%3+1)+", 203.0.113.60")
+	}
+	limited := serve(http.MethodPost, "/oauth/token", "", "198.51.100.77, 203.0.113.60")
+	other := serve(http.MethodPost, "/oauth/token", "", "203.0.113.61")
+
+	assert.Equal(t, http.StatusTooManyRequests, limited.Code)
+	assert.NotEmpty(t, limited.Header().Get("Retry-After"))
+	assert.Equal(t, http.StatusBadRequest, other.Code)
 }

@@ -94,21 +94,21 @@ func NewHandler(o Options) http.Handler {
 	srv, scopes := NewServer(o.Deps)
 	stream := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv },
 		&sdk.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
-	h := &handler{cfg: o.Config, verifier: o.Verifier, stream: stream, scopes: scopes}
-	h.allowedOrigins = map[string]bool{"https://claude.ai": true, "https://claude.com": true, "https://chatgpt.com": true}
-	if o.Config.WebAppURL != "" {
-		h.allowedOrigins[o.Config.WebAppURL] = true
-	}
-	return h
+	return &handler{cfg: o.Config, verifier: o.Verifier, stream: stream, scopes: scopes}
 }
 
 type handler struct {
-	cfg            oauth.Config
-	verifier       TokenVerifier
-	stream         http.Handler
-	allowedOrigins map[string]bool
-	scopes         toolScope
+	cfg      oauth.Config
+	verifier TokenVerifier
+	stream   http.Handler
+	scopes   toolScope
 }
+
+const (
+	corsMethods = "POST, OPTIONS"
+	corsHeaders = "Authorization, Content-Type, Accept, Mcp-Protocol-Version, Mcp-Session-Id"
+	corsExpose  = "WWW-Authenticate, Mcp-Session-Id"
+)
 
 const maxRPCBody = 1 << 20
 
@@ -167,8 +167,19 @@ func (h *handler) insufficientScope(w http.ResponseWriter) {
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if origin := r.Header.Get("Origin"); origin != "" && !h.allowedOrigins[origin] {
+	origin := r.Header.Get("Origin")
+	if origin != "" && !h.cfg.OriginAllowed(origin) {
 		writeJSONError(w, http.StatusForbidden, "origin não permitida")
+		return
+	}
+	h.cfg.ApplyCORS(w.Header(), origin, "", "", corsExpose)
+	if r.Method == http.MethodOptions {
+		if origin != "" {
+			w.Header().Set("Access-Control-Allow-Methods", corsMethods)
+			w.Header().Set("Access-Control-Allow-Headers", corsHeaders)
+			w.Header().Set("Access-Control-Max-Age", "600")
+		}
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	if r.Method != http.MethodPost {
