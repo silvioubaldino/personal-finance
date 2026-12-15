@@ -19,7 +19,8 @@ import (
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Printf("error running app: %v", err)
+		log.Error("error running app", log.Err(err))
+		os.Exit(1)
 	}
 }
 

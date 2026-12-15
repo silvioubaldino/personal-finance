@@ -13,6 +13,7 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+- Fixed the server exiting with success when it fails to start; the error is now logged and the process exits with code 1 [PR#257](https://github.com/silvioubaldino/personal-finance/pull/257)
 - Fixed the AI assistant reading only counts from the read tools: their text now carries the result data [PR#256](https://github.com/silvioubaldino/personal-finance/pull/256)
 
 ## Release - v1.26.1 - 15-12-2026
