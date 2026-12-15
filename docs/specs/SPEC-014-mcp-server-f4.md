@@ -94,7 +94,8 @@ Cenário: o app só registra
 Cenário: material dos diretórios
   Então docs/mcp-directories/ traz o índice, os textos da listagem (pt-BR e en-US), prompts de exemplo com
     resultado esperado, o checklist do Claude, o checklist do ChatGPT e o roteiro da conta de teste
-  E nenhum arquivo traz credencial real, preço, promoção ou upgrade
+  E nenhum arquivo traz credencial real
+  E os textos da listagem (listing.md e example-prompts.md) não trazem preço, promoção nem upgrade
 ```
 
 ## Contratos consumidos/expostos
@@ -114,10 +115,13 @@ Consumidos: `MCP_PUBLIC_BASE_URL` e `WEB_APP_URL` (já existentes), mais as nova
 Detalhes de F4 acordados para esta SPEC (dentro do contrato do AYD):
 
 - **Onde o `connect-info` roda:** na api normal (a que web e mobile chamam), registrado em
-  `SetupPublicComponents`, antes do middleware do Firebase. A api normal passa a carregar a config
-  do MCP (`oauth.LoadConfig`) só para essa rota; se a config faltar ou for inválida, a api sobe
-  assim mesmo, loga o erro e a rota responde `503` (o web mostra "Tentar novamente"). O `api-mcp`
-  não expõe a rota.
+  `SetupPublicComponents`, antes do middleware do Firebase. A rota só depende de
+  `MCP_PUBLIC_BASE_URL` (para o `mcp_url`) e das duas `MCP_DIRECTORY_URL_*`
+  (`oauth.LoadConnectInfoConfig`); as demais variáveis do MCP (`WEB_APP_URL`,
+  `MCP_TRUSTED_PROXIES`, `MCP_ALLOWED_REDIRECT_URIS`...) não a afetam. Se `MCP_PUBLIC_BASE_URL`
+  faltar ou for inválida, a api sobe assim mesmo, loga em `warn` e a rota responde `503` (o web
+  mostra "Tentar novamente"). O servidor MCP continua usando `oauth.LoadConfig` completo. O
+  `api-mcp` não expõe a rota.
 - **CORS:** o CORS global da api normal (`AllowAllOrigins`) já cobre a chamada do navegador; é um
   GET simples, sem header de autenticação.
 - **Validação dos diretórios:** só `https` com host e sem `user:senha@`; espaços nas pontas são
@@ -134,7 +138,8 @@ Detalhes de F4 acordados para esta SPEC (dentro do contrato do AYD):
 Sem migration.
 
 - `internal/mcp/oauth/` — `consent.go` e `verifier.go` (sem a flag), `connections.go` e `server.go`
-  (sem `setBeta`/`RegisterAdmin`), `config.go` (`MCP_DIRECTORY_URL_*`), `connectinfo.go` (novo).
+  (sem `setBeta`/`RegisterAdmin`), `config.go` (`MCP_DIRECTORY_URL_*`, `LoadConnectInfoConfig`,
+  `ErrInvalidConfig`), `connectinfo.go` (novo).
 - `internal/bootstrap/mcp/setup.go` — sem a rota admin; `SetupPublic` para o `connect-info`;
   `internal/bootstrap/setup.go` chama `SetupPublic` em `SetupPublicComponents`.
 - `internal/mcp/server.go` (`serverInfo`), `catalog.go` (annotations de leitura, versão),
@@ -166,11 +171,15 @@ handler do `oauth.Server` registrado só na api normal, com a config do MCP carr
 annotations, descrições e `instructions` são texto de contrato: o golden de `tools/list` e um teste
 de `initialize` travam o que sai.
 
-**Deploy:** sem migration. Antes de publicar a imagem na api normal, configurar nela
-`MCP_PUBLIC_BASE_URL` e `WEB_APP_URL` (as mesmas do `api-mcp`) e, quando houver listagem aprovada,
-`MCP_DIRECTORY_URL_CLAUDE`/`MCP_DIRECTORY_URL_CHATGPT`. Subir `api` e `api-mcp` na F4 juntos (a api
-antiga ainda recusaria quem não tem a flag no consentimento). Conferir `GET /v2/mcp/connect-info` em
-produção depois do deploy.
+**Deploy:** sem migration. Variáveis de ambiente:
+
+- `MCP_PUBLIC_BASE_URL` — já existia no `api-mcp`; agora também no serviço `api` (a mesma do
+  `api-mcp`), antes de publicar a imagem. Sem ela o `connect-info` responde `503`.
+- `MCP_DIRECTORY_URL_CLAUDE` e `MCP_DIRECTORY_URL_CHATGPT` — novas, opcionais, no serviço `api`;
+  configurar quando houver listagem aprovada (sem elas o diretório vem `null`).
+
+Subir `api` e `api-mcp` na F4 juntos (a api antiga ainda recusaria quem não tem a flag no
+consentimento). Conferir `GET /v2/mcp/connect-info` em produção depois do deploy.
 
 ### Passos
 
@@ -193,13 +202,18 @@ produção depois do deploy.
 ### Testes (ver `docs/conventions/testing.md`)
 
 - **Aceite:** integração em Postgres real (`MCP_TEST_DATABASE_URL`):
-  `internal/mcp/oauth/oauth_integration_test.go` (usuários de teste com `mcp_enabled = false`; pedido e
-  aprovação com a flag desligada; token válido com a flag desligada; login antigo → `reauth_required`)
-  e `internal/bootstrap/mcp/` (E2E de conectar e ler com `mcp_enabled = false`; `limit_reached` sem
-  link nem URL).
+  `internal/mcp/oauth/oauth_integration_test.go` (usuários de teste criados sem tocar em
+  `users.mcp_enabled`, como quem nunca teve o beta, para a migration que remove a coluna não mudar
+  os testes; pedido e aprovação; token válido; login antigo → `reauth_required`) e
+  `internal/bootstrap/mcp/` (E2E de conectar e ler com esse usuário; `limit_reached` sem link nem
+  URL).
 - **Unit:** `connect-info` (com diretórios, `null` explícito, `503` sem config), `LoadConfig` dos
   diretórios (válido, vazio, só espaços, `http`, relativo, sem host, malformado, com credenciais),
-  rota admin → 404 e `connect-info` sem login pelo `SetupPublic`, `initialize` (`serverInfo` e
+  `LoadConnectInfoConfig` (ignora as demais variáveis do MCP; `MCP_PUBLIC_BASE_URL` ausente ou
+  inválida → erro), rota admin → 404, `connect-info` pelo `SetupPublic` (200 com variáveis do
+  servidor MCP inválidas; `503` e log `warn` sem `MCP_PUBLIC_BASE_URL` válida), fiação real de
+  `internal/app` (`connect-info` responde sem login e `/v2/mcp/connections` exige login com um
+  middleware de auth que sempre rejeita), `initialize` (`serverInfo` e
   `instructions`), annotations explícitas e "não movimenta dinheiro" nas três descrições,
   `mapWriteErr` sem upgrade.
 - Golden de `tools/list`: `destructiveHint` nas 16 tools de leitura/prévia e as três descrições novas.
@@ -219,8 +233,9 @@ produção depois do deploy.
 - [x] Kit `docs/mcp-directories/` (README, listagem, prompts, checklists, conta de teste)
 - [x] Swagger (`connect-info`; sem a rota admin e sem o `403` do beta)
 - [x] `CHANGELOG.md`
-- [ ] Rodar `make all` e a integração com Postgres (não rodaram no ambiente de desenvolvimento: sem os
-      módulos Go no cache offline)
+- [x] Testes unitários e de integração em Postgres rodam e passam
+      (`go test -race ./internal/mcp/... ./internal/bootstrap/mcp/...` com `MCP_TEST_DATABASE_URL`);
+      a suíte de aceite (`make test-acceptance`) não rodou aqui
 - [ ] Deploy manual: env do MCP na api normal; `api` e `api-mcp` na F4 juntos; conferir `connect-info`
 - [ ] Migration que remove `users.mcp_enabled` (PR próprio, depois do deploy da F4)
 - [ ] Submissão nos diretórios (owner; ver `docs/mcp-directories/`)

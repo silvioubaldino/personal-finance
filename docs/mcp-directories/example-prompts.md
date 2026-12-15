@@ -5,7 +5,7 @@ resultado esperado. Os nomes (carteira "Conta Corrente", cartão "Cartão Teste"
 "Alimentação", "Salário"...) são os da conta de teste; ajuste se o roteiro mudar.
 
 Ao conectar, marque **também** a permissão de registrar (`finance:write`) no consentimento; sem
-ela, as ferramentas de escrita não aparecem e os prompts 6 a 9 não funcionam.
+ela, as ferramentas de escrita não aparecem e os prompts 6 a 10 não funcionam.
 
 Os diretórios pedem os prompts em inglês além do português: a versão en-US de cada um vai entre
 parênteses.
@@ -27,7 +27,7 @@ saídas e resultado em `R$ 1.234,56`, os mesmos números do painel do app. Não 
 > (How much did I spend per category in the last 3 months?)
 
 Esperado: `get_spending_by_category` com o período dos últimos 3 meses (datas `YYYY-MM-DD`);
-resposta com cada categoria e subcategoria e o total, avisando o período usado.
+resposta com cada categoria e o total, avisando o período usado.
 
 ### 3. Planejamento do mês
 

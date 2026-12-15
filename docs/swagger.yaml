@@ -2759,7 +2759,7 @@ paths:
     get:
       tags: [MCP]
       summary: Endereço do conector e atalhos dos diretórios de IA
-      description: Público, sem login. Usado por "Conecte sua IA" no web e no mobile. `mcp_url` é o `resource` do OAuth (`MCP_PUBLIC_BASE_URL` + `/mcp`). Cada diretório vem de `MCP_DIRECTORY_URL_CLAUDE` / `MCP_DIRECTORY_URL_CHATGPT`; vazio, ausente ou não https vira `null`. Responde com `Cache-Control public, max-age=300`.
+      description: Público, sem login. Usado por "Conecte sua IA" no web e no mobile. `mcp_url` é o `resource` do OAuth (`MCP_PUBLIC_BASE_URL` + `/mcp`). Cada diretório vem de `MCP_DIRECTORY_URL_CLAUDE` / `MCP_DIRECTORY_URL_CHATGPT` e vira `null` quando a variável está vazia, ausente, não é https, não tem host ou tem credenciais (`user:senha@`). Responde com `Cache-Control public, max-age=300`. Só depende de `MCP_PUBLIC_BASE_URL` e das duas variáveis de diretório; sem `MCP_PUBLIC_BASE_URL` válida responde 503.
       security: []
       responses:
         "200":
@@ -2791,8 +2791,13 @@ paths:
                         type: string
                         format: uri
                         nullable: true
+              example:
+                mcp_url: https://mcp.example.com/mcp
+                directories:
+                  claude: https://claude.ai/directory/personal-finance
+                  chatgpt: null
         "503":
-          description: Configuração do MCP ausente ou inválida neste ambiente
+          description: "`MCP_PUBLIC_BASE_URL` ausente ou inválida neste ambiente"
 
   /v2/mcp/authorize/requests/{id}:
     get:

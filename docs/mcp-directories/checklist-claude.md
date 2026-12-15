@@ -12,6 +12,7 @@ coluna "Quem" diz quem).
 | [x] | Servidor remoto em https | código | `api-mcp` no Cloud Run, `<MCP_URL>` |
 | [ ] | Domínio definitivo do `api-mcp` (Q3) | owner | O endereço vira a identidade do conector; trocar depois quebra conexões |
 | [x] | OAuth com o cliente do Claude: DCR, PKCE S256, `resource` | código | Callback `https://claude.ai/api/mcp/auth_callback` na allowlist padrão |
+| [ ] | Confirmar se o cliente do diretório do Claude usa também um callback OAuth em `claude.com` além de `https://claude.ai/api/mcp/auth_callback` | owner | Antes de submeter; hoje a allowlist padrão (`MCP_ALLOWED_REDIRECT_URIS`) só tem o de `claude.ai`. Se usar, incluir o de `claude.com` |
 | [x] | Toda tool com `title` e `readOnlyHint`/`destructiveHint` explícitos | código | Golden `internal/mcp/testdata/tools_list.golden.json` |
 | [x] | `serverInfo` com nome, título, descrição, site e ícone | código | `initialize` |
 | [x] | Erros com código e mensagem úteis (não genéricos) | código | `invalid_input`, `not_found`, `limit_reached`, `confirmation_not_found`, `summary_mismatch`, `conflict`, `rate_limited` |

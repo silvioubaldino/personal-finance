@@ -7,10 +7,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
-	"slices"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -64,7 +64,7 @@ func openTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, dbErr)
 	require.NoError(t, testDB.Exec(`TRUNCATE oauth_clients, oauth_connections, oauth_authorization_requests, oauth_tokens CASCADE`).Error)
 	require.NoError(t, testDB.Exec(`DELETE FROM users WHERE id IN (?, ?)`, tUserA, tUserB).Error)
-	require.NoError(t, testDB.Exec(`INSERT INTO users(id, mcp_enabled) VALUES (?, false), (?, false)`, tUserA, tUserB).Error)
+	require.NoError(t, testDB.Exec(`INSERT INTO users(id) VALUES (?), (?)`, tUserA, tUserB).Error)
 	return testDB
 }
 
@@ -355,8 +355,7 @@ func TestIntegration_ConsentRequest(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, rec.Code)
 	})
 
-	t.Run("usuário com mcp_enabled false vê o pedido e aprova", func(t *testing.T) {
-		require.NoError(t, h.db.Exec(`UPDATE users SET mcp_enabled = false WHERE id = ?`, tUserB).Error)
+	t.Run("usuário que nunca teve o beta vê o pedido e aprova", func(t *testing.T) {
 		id := h.authorizeRequest(cid, nil)
 		rec := serve(h.app(tUserB), httptest.NewRequest(http.MethodGet, "/v2/mcp/authorize/requests/"+id, nil))
 		assert.Equal(t, http.StatusOK, rec.Code)
@@ -507,9 +506,8 @@ func TestIntegration_RevocationIsImmediate(t *testing.T) {
 		assert.ErrorIs(t, err, ErrInvalidToken)
 	})
 
-	t.Run("mcp_enabled não é mais lido no token", func(t *testing.T) {
+	t.Run("usuário que nunca teve o beta recebe token válido", func(t *testing.T) {
 		tk := h.connect(tUserA, []string{ScopeRead})
-		require.NoError(t, h.db.Exec(`UPDATE users SET mcp_enabled = false WHERE id = ?`, tUserA).Error)
 		pr, err := h.principal(tk.access)
 		require.NoError(t, err)
 		assert.Equal(t, tUserA, pr.UserID)
@@ -754,8 +752,7 @@ func TestIntegration_ApproveRequiresRecentLogin(t *testing.T) {
 		assert.Equal(t, "reauth_required", body(rec)["error"])
 	})
 
-	t.Run("usuário com mcp_enabled false e login antigo recebe reauth", func(t *testing.T) {
-		require.NoError(t, h.db.Exec(`UPDATE users SET mcp_enabled = false WHERE id = ?`, tUserB).Error)
+	t.Run("usuário que nunca teve o beta e login antigo recebe reauth", func(t *testing.T) {
 		id := h.authorizeRequest(cid, nil)
 
 		rec := h.decideWithLoginAge(tUserB, id, true, time.Hour)

@@ -25,10 +25,9 @@ func Setup(r *gin.Engine, reg *registry.Registry) {
 }
 
 func SetupPublic(r gin.IRoutes, reg *registry.Registry) {
-	cfg, err := oauth.LoadConfig(environment.IsProduction(), os.Getenv)
+	cfg, err := oauth.LoadConnectInfoConfig(os.Getenv)
 	if err != nil {
-		log.Error("mcp connect-info config", log.Err(err))
-		cfg = oauth.Config{}
+		log.Warn("mcp connect-info config", log.Err(err))
 	}
 	oauth.New(reg.GetDB(), cfg).RegisterConnectInfo(r)
 }

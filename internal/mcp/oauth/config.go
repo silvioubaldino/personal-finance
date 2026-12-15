@@ -41,17 +41,35 @@ func (c Config) ResourceMetadataURL() string {
 	return c.PublicBaseURL + "/.well-known/oauth-protected-resource"
 }
 
-func LoadConfig(production bool, get func(string) string) (Config, error) {
+var ErrInvalidConfig = errors.New("configuração do MCP inválida")
+
+func LoadConnectInfoConfig(get func(string) string) (Config, error) {
 	var c Config
 	base := strings.TrimSpace(get("MCP_PUBLIC_BASE_URL"))
 	if err := validatePublicBaseURL(base); err != nil {
-		return c, fmt.Errorf("MCP_PUBLIC_BASE_URL: %w", err)
+		return c, fmt.Errorf("%w: MCP_PUBLIC_BASE_URL: %w", ErrInvalidConfig, err)
 	}
 	c.PublicBaseURL = base
+	c.DirectoryURLClaude = directoryURL(get("MCP_DIRECTORY_URL_CLAUDE"))
+	c.DirectoryURLChatGPT = directoryURL(get("MCP_DIRECTORY_URL_CHATGPT"))
+	return c, nil
+}
 
+func LoadConfig(production bool, get func(string) string) (Config, error) {
+	c, err := LoadConnectInfoConfig(get)
+	if err != nil {
+		return c, err
+	}
+	if err := loadServerConfig(&c, production, get); err != nil {
+		return c, fmt.Errorf("%w: %w", ErrInvalidConfig, err)
+	}
+	return c, nil
+}
+
+func loadServerConfig(c *Config, production bool, get func(string) string) error {
 	web := strings.TrimSpace(get("WEB_APP_URL"))
 	if err := validateWebAppURL(production, web); err != nil {
-		return c, fmt.Errorf("WEB_APP_URL: %w", err)
+		return fmt.Errorf("WEB_APP_URL: %w", err)
 	}
 	c.WebAppURL = web
 
@@ -65,19 +83,19 @@ func LoadConfig(production bool, get func(string) string) (Config, error) {
 			continue
 		}
 		if err := validateRedirectURI(item); err != nil {
-			return c, fmt.Errorf("MCP_ALLOWED_REDIRECT_URIS: %q: %w", item, err)
+			return fmt.Errorf("MCP_ALLOWED_REDIRECT_URIS: %q: %w", item, err)
 		}
 		c.AllowedRedirectURIs = append(c.AllowedRedirectURIs, item)
 	}
 	if len(c.AllowedRedirectURIs) == 0 {
-		return c, errors.New("MCP_ALLOWED_REDIRECT_URIS: nenhum redirect_uri válido")
+		return errors.New("MCP_ALLOWED_REDIRECT_URIS: nenhum redirect_uri válido")
 	}
 
 	c.DCROrphansPerIP = DefaultDCROrphansPerIP
 	if raw := strings.TrimSpace(get("MCP_DCR_ORPHANS_PER_IP")); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 {
-			return c, errors.New("MCP_DCR_ORPHANS_PER_IP: deve ser um inteiro maior que zero")
+			return errors.New("MCP_DCR_ORPHANS_PER_IP: deve ser um inteiro maior que zero")
 		}
 		c.DCROrphansPerIP = n
 	}
@@ -92,14 +110,11 @@ func LoadConfig(production bool, get func(string) string) (Config, error) {
 			continue
 		}
 		if _, _, err := net.ParseCIDR(item); err != nil && net.ParseIP(item) == nil {
-			return c, fmt.Errorf("MCP_TRUSTED_PROXIES: %q: CIDR ou IP inválido", item)
+			return fmt.Errorf("MCP_TRUSTED_PROXIES: %q: CIDR ou IP inválido", item)
 		}
 		c.TrustedProxies = append(c.TrustedProxies, item)
 	}
-
-	c.DirectoryURLClaude = directoryURL(get("MCP_DIRECTORY_URL_CLAUDE"))
-	c.DirectoryURLChatGPT = directoryURL(get("MCP_DIRECTORY_URL_CHATGPT"))
-	return c, nil
+	return nil
 }
 
 func directoryURL(raw string) string {

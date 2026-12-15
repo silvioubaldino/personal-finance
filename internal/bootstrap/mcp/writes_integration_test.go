@@ -89,7 +89,7 @@ func (f *wfix) seed() {
 	f.exec(`DELETE FROM categories WHERE user_id IN ?`, users)
 	f.exec(`DELETE FROM wallets WHERE user_id IN ?`, users)
 	f.exec(`DELETE FROM users WHERE id IN ?`, users)
-	f.exec(`INSERT INTO users(id, mcp_enabled) VALUES (?, false), (?, false), (?, false)`, wUser, wSolo, wFoe)
+	f.exec(`INSERT INTO users(id) VALUES (?), (?), (?)`, wUser, wSolo, wFoe)
 	f.exec(`INSERT INTO wallets(id, description, balance, user_id) VALUES (?, 'Nubank', 1000, ?), (?, 'Itaú', 200, ?), (?, 'Única', 50, ?), (?, 'Do outro', 10, ?)`,
 		f.w1, wUser, f.w2, wUser, f.solo, wSolo, f.foeWallet, wFoe)
 	f.exec(`INSERT INTO categories(id, description, is_income, user_id) VALUES (?, 'Alimentação', false, ?), (?, 'Salário', true, ?), (?, 'Alheia', false, ?)`,

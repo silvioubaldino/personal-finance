@@ -195,43 +195,115 @@ func TestHandler_ToolsListGolden(t *testing.T) {
 }
 
 func TestHandler_InitializeServerInfo(t *testing.T) {
-	h := newTestHandler(&fakeWallets{})
+	type (
+		input struct {
+			params map[string]any
+		}
+		expected struct {
+			serverInfo   map[string]any
+			instructions string
+		}
+	)
 
-	_, m := rpc(t, h, tokRead, "initialize", map[string]any{
-		"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
-		"clientInfo": map[string]any{"name": "test", "version": "1"},
-	})
+	tests := map[string]struct {
+		// input
+		input input
+		// expected
+		expected expected
+	}{
+		"should declare the full server info and the instructions on initialize": {
+			input: input{params: map[string]any{
+				"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+				"clientInfo": map[string]any{"name": "test", "version": "1"},
+			}},
+			expected: expected{
+				serverInfo: map[string]any{
+					"name":        "personal-finance",
+					"title":       "Personal Finance",
+					"version":     CatalogVersion,
+					"description": serverDescription,
+					"websiteUrl":  "https://app.test/conecte-sua-ia",
+					"icons":       []any{map[string]any{"src": "https://app.test/icon.png", "mimeType": "image/png"}},
+				},
+				instructions: Instructions,
+			},
+		},
+	}
 
-	res := m["result"].(map[string]any)
-	info := res["serverInfo"].(map[string]any)
-	assert.Equal(t, "personal-finance", info["name"])
-	assert.Equal(t, "Personal Finance", info["title"])
-	assert.Equal(t, CatalogVersion, info["version"])
-	assert.Equal(t, serverDescription, info["description"])
-	assert.Equal(t, "https://app.test/conecte-sua-ia", info["websiteUrl"])
-	assert.Equal(t, []any{map[string]any{"src": "https://app.test/icon.png", "mimeType": "image/png"}}, info["icons"])
-	assert.Equal(t, Instructions, res["instructions"])
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			h := newTestHandler(&fakeWallets{})
+
+			// Act
+			_, m := rpc(t, h, tokRead, "initialize", tc.input.params)
+
+			// Assert
+			res, _ := m["result"].(map[string]any)
+			assert.Equal(t, tc.expected.serverInfo, res["serverInfo"])
+			assert.Equal(t, tc.expected.instructions, res["instructions"])
+		})
+	}
 }
 
 func TestHandler_ToolsDeclareExplicitHints(t *testing.T) {
+	type expected struct {
+		readOnly            bool
+		destructive         bool
+		openWorld           bool
+		mentionsOnlyRecords bool
+	}
+
+	read := expected{readOnly: true}
+	tests := map[string]struct {
+		// expected
+		expected expected
+	}{
+		"get_context":              {expected: read},
+		"get_estimates":            {expected: read},
+		"get_financial_summary":    {expected: read},
+		"get_invoice":              {expected: read},
+		"get_movement":             {expected: read},
+		"get_spending_by_category": {expected: read},
+		"list_categories":          {expected: read},
+		"list_credit_cards":        {expected: read},
+		"list_invoices":            {expected: read},
+		"list_movements":           {expected: read},
+		"list_recurrent_movements": {expected: read},
+		"list_wallets":             {expected: read},
+		toolPrepareEstimate:        {expected: read},
+		toolPrepareMovementUpdate:  {expected: read},
+		toolPrepareMovements:       {expected: expected{readOnly: true, mentionsOnlyRecords: true}},
+		toolPrepareTransfer:        {expected: expected{readOnly: true, mentionsOnlyRecords: true}},
+		toolConfirmWrite:           {expected: expected{destructive: true, mentionsOnlyRecords: true}},
+	}
+
 	h := newTestHandler(&fakeWallets{})
-
 	_, m := rpc(t, h, tokFull, "tools/list", map[string]any{})
-
 	tools := m["result"].(map[string]any)["tools"].([]any)
-	require.Len(t, tools, 17)
+	byName := make(map[string]map[string]any, len(tools))
 	for _, raw := range tools {
 		tool := raw.(map[string]any)
-		name := tool["name"].(string)
-		ann := tool["annotations"].(map[string]any)
-		writes := name == toolConfirmWrite
-		assert.Equal(t, !writes, ann["readOnlyHint"], name)
-		assert.Equal(t, writes, ann["destructiveHint"], name)
-		assert.Equal(t, false, ann["openWorldHint"], name)
-		switch name {
-		case toolPrepareMovements, toolPrepareTransfer, toolConfirmWrite:
-			assert.Contains(t, tool["description"], "não movimenta dinheiro de verdade", name)
-		}
+		byName[tool["name"].(string)] = tool
+	}
+	require.Len(t, tools, 17)
+	require.Len(t, tests, 17)
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			tool := byName[name]
+
+			// Act
+			ann, _ := tool["annotations"].(map[string]any)
+			description, _ := tool["description"].(string)
+
+			// Assert
+			assert.Equal(t, tc.expected.readOnly, ann["readOnlyHint"])
+			assert.Equal(t, tc.expected.destructive, ann["destructiveHint"])
+			assert.Equal(t, tc.expected.openWorld, ann["openWorldHint"])
+			assert.Equal(t, tc.expected.mentionsOnlyRecords, strings.Contains(description, "não movimenta dinheiro de verdade"))
+		})
 	}
 }
 
