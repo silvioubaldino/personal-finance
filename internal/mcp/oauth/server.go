@@ -79,7 +79,7 @@ func (s *Server) RegisterPublic(r gin.IRoutes) {
 	}{
 		{"/oauth/register", s.register, s.ipLimit(s.limits.register, false)},
 		{"/oauth/token", s.token, s.ipLimit(s.limits.token, false)},
-		{"/oauth/revoke", s.revoke, nil},
+		{"/oauth/revoke", s.revoke, s.ipLimit(s.limits.revoke, false)},
 	}
 	for _, e := range endpoints {
 		guards := []gin.HandlerFunc{s.originGuard(), s.corsGuard("POST, OPTIONS", formCORSHeaders)}

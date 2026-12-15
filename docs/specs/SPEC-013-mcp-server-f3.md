@@ -113,7 +113,7 @@ Cenário: CORS por endpoint
   E /oauth/authorize não tem CORS
 
 Cenário: rate limit por IP
-  Quando um mesmo IP passa de 30/min em /oauth/authorize, 60/min em /oauth/register ou 120/min em /oauth/token
+  Quando um mesmo IP passa de 30/min em /oauth/authorize, 60/min em /oauth/register, 120/min em /oauth/token ou 60/min em /oauth/revoke
   Então a api responde 429 com Retry-After
   E outro IP não é afetado
   E o IP vem do X-Forwarded-For pelo proxy confiável do Gin: um X-Forwarded-For forjado pelo cliente não
@@ -176,7 +176,7 @@ Detalhes de F3 acordados para esta SPEC (dentro do contrato do AYD):
   sair da janela. Clientes antigos sem IP não contam. O teto global de 500 continua.
 - **Rate limit por IP:** janela deslizante em memória (`internal/mcp/ratelimit`, o mesmo do limite por
   conexão, agora genérico). `Retry-After` em segundos até a entrada mais antiga sair da janela.
-  `/oauth/revoke` fica só com `Origin`/CORS (o AYD não lista limite para ele).
+  `/oauth/revoke` também tem limite por IP (60/min, decisão do dono, ainda fora do AYD), além de `Origin`/CORS.
 
 ## Modelo de dados / componentes afetados
 
@@ -267,7 +267,7 @@ abrir a F4.
 - [x] `Origin` → 403 em `/mcp` e `/oauth/token|register|revoke`
 - [x] CORS por endpoint (discovery `*`; token/register/revoke e `/mcp` só allowlist; authorize sem CORS)
 - [x] Limite de clientes órfãos por IP no DCR (`MCP_DCR_ORPHANS_PER_IP`, migration 030)
-- [x] Rate limit por IP (30/60/120 por minuto), `429` + `Retry-After`, proxy confiável no Gin
+- [x] Rate limit por IP (30/60/120 por minuto; revoke 60), `429` + `Retry-After`, proxy confiável no Gin
 - [x] Job `govulncheck` no CI (`.github/workflows/govulncheck.yml`, `make vulncheck`)
 - [x] Revisão de segurança dedicada; achados altos corrigidos; baixos listados
 - [x] Integração (Postgres) + unit
@@ -317,7 +317,7 @@ testes novos. Nenhum achado de severidade alta ficou aberto.
 | # | Sev. | Pendência | Sugestão |
 |---|---|---|---|
 | P1 | Média | **Resolvido.** Teto global de 500 clientes órfãos: um IP enchia o teto em ~9 min e bloqueava novos registros por até 1 h | Limite de 20 órfãos por IP na janela do teto (`MCP_DCR_ORPHANS_PER_IP`); o teto global fica como defesa contra muitos IPs |
-| P2 | Baixa | `/oauth/revoke` não tem limite por IP (o AYD só lista authorize/register/token). Exige token de 256 bits para ter efeito, mas cada chamada faz uma consulta | Incluir no AYD (ex.: 120/min) se a revisão de abuso pedir |
+| P2 | Baixa | **Resolvido.** `/oauth/revoke` sem limite por IP | Limite de 60/min por IP, mesmo limitador dos demais |
 | P3 | Baixa | Conexões revogadas não são apagadas (só as escritas, aos 12 meses); a lista as esconde depois da janela, mas as linhas ficam | Estender `/jobs/mcp-cleanup` para apagar revogadas há > 12 meses |
 | P4 | Baixa | A linhagem de refresh pode bifurcar dentro dos 30 s (dois pares válidos), como o contrato prevê; um token roubado e usado nessa janela não é detectado | Aceito pelo AYD; observar métricas de `TOKEN_REUSE` |
 | P5 | Baixa | Limitadores em memória valem por instância (exatos com `max-instances` 1) e o mapa de chaves não tem teto duro (varredura a cada 1 s acima de 1024 chaves) | Revisar se o teto de instâncias subir |

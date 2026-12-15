@@ -15,6 +15,7 @@ const (
 	authorizePerMinute = 30
 	registerPerMinute  = 60
 	tokenPerMinute     = 120
+	revokePerMinute    = 60
 
 	corsMaxAge            = "600"
 	formCORSHeaders       = "Content-Type"
@@ -22,7 +23,7 @@ const (
 )
 
 type ipLimiters struct {
-	authorize, register, token *ratelimit.Limiter[string]
+	authorize, register, token, revoke *ratelimit.Limiter[string]
 }
 
 func newIPLimiters() ipLimiters {
@@ -30,6 +31,7 @@ func newIPLimiters() ipLimiters {
 		authorize: ratelimit.New[string](authorizePerMinute, time.Minute),
 		register:  ratelimit.New[string](registerPerMinute, time.Minute),
 		token:     ratelimit.New[string](tokenPerMinute, time.Minute),
+		revoke:    ratelimit.New[string](revokePerMinute, time.Minute),
 	}
 }
 

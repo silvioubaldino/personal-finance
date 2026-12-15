@@ -149,6 +149,10 @@ func TestServer_IPRateLimit(t *testing.T) {
 			input:    input{method: http.MethodPost, path: "/oauth/token", body: "grant_type=x", limit: 120, xff: "203.0.113.7", otherIP: "203.0.113.8"},
 			expected: expected{blockedStatus: http.StatusTooManyRequests, otherStatus: http.StatusBadRequest},
 		},
+		"should limit revoke to 60 per minute per IP": {
+			input:    input{method: http.MethodPost, path: "/oauth/revoke", body: "token=x", limit: 60, xff: "203.0.113.7", otherIP: "203.0.113.8"},
+			expected: expected{blockedStatus: http.StatusTooManyRequests, otherStatus: http.StatusOK},
+		},
 		"should not let a spoofed leftmost X-Forwarded-For entry dodge the limit": {
 			input:    input{method: http.MethodPost, path: "/oauth/token", body: "grant_type=x", limit: 120, xff: "198.51.100.99, 203.0.113.7", otherIP: "203.0.113.8"},
 			expected: expected{blockedStatus: http.StatusTooManyRequests, otherStatus: http.StatusBadRequest},
