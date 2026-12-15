@@ -87,9 +87,8 @@ func mustLoadLocation(name string) *time.Location {
 }
 
 type ToolError struct {
-	Code       string `json:"code"`
-	Message    string `json:"message"`
-	UpgradeURL string `json:"upgrade_url,omitempty"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 func (e *ToolError) Error() string {

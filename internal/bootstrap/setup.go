@@ -48,6 +48,7 @@ func SetupPublicComponents(r *gin.Engine, db *gorm.DB, auth authentication.Authe
 	reg.SetAuthenticator(auth)
 	couponUseCase := coupon.NewUseCase(reg)
 	subscription.Setup(r, reg, couponUseCase)
+	mcpboot.SetupPublic(r, reg)
 }
 
 type Option func(*options)

@@ -141,3 +141,51 @@ func TestLoadConfig_DCROrphansPerIP(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadConfig_DirectoryURLs(t *testing.T) {
+	type (
+		input struct {
+			value string
+		}
+		expected struct {
+			url string
+		}
+	)
+
+	tests := map[string]struct {
+		// input
+		input input
+		// expected
+		expected expected
+	}{
+		"should accept an absolute https URL":   {input: input{value: "https://claude.ai/directory/personal-finance"}, expected: expected{url: "https://claude.ai/directory/personal-finance"}},
+		"should trim surrounding spaces":        {input: input{value: "  https://chatgpt.com/apps/pf  "}, expected: expected{url: "https://chatgpt.com/apps/pf"}},
+		"should be empty when absent":           {input: input{value: ""}, expected: expected{url: ""}},
+		"should be empty when only spaces":      {input: input{value: "   "}, expected: expected{url: ""}},
+		"should drop a non-https URL":           {input: input{value: "http://claude.ai/directory/pf"}, expected: expected{url: ""}},
+		"should drop a relative URL":            {input: input{value: "/directory/pf"}, expected: expected{url: ""}},
+		"should drop an https URL without host": {input: input{value: "https://"}, expected: expected{url: ""}},
+		"should drop a malformed URL":           {input: input{value: "https://exa mple.com/%zz"}, expected: expected{url: ""}},
+		"should drop a URL with credentials":    {input: input{value: "https://user:pass@claude.ai/pf"}, expected: expected{url: ""}},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			env := map[string]string{
+				"MCP_PUBLIC_BASE_URL":       "https://mcp.test",
+				"WEB_APP_URL":               "https://app.test",
+				"MCP_DIRECTORY_URL_CLAUDE":  tc.input.value,
+				"MCP_DIRECTORY_URL_CHATGPT": tc.input.value,
+			}
+
+			// Act
+			cfg, err := oauth.LoadConfig(true, func(k string) string { return env[k] })
+
+			// Assert
+			assert.NoError(t, err)
+			assert.Equal(t, tc.expected.url, cfg.DirectoryURLClaude)
+			assert.Equal(t, tc.expected.url, cfg.DirectoryURLChatGPT)
+		})
+	}
+}

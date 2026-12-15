@@ -11,11 +11,11 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const CatalogVersion = "1.1.0"
+const CatalogVersion = "1.2.0"
 
 type toolScope map[string]string
 
-var readOnly = &sdk.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: ptr(false)}
+var readOnly = &sdk.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: ptr(false), IdempotentHint: true, OpenWorldHint: ptr(false)}
 
 func ptr[T any](v T) *T { return &v }
 

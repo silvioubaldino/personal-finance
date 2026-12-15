@@ -100,13 +100,13 @@ func (d Deps) mapWriteErr(err error) error {
 	case errors.As(err, &te):
 		return err
 	case errors.Is(err, usecase.ErrWalletLimitReached):
-		return d.limitReached("limite de carteiras do plano free atingido")
+		return limitReached("limite de carteiras do plano free atingido")
 	case errors.Is(err, usecase.ErrCreditCardLimitReached):
-		return d.limitReached("limite de cartões do plano free atingido")
+		return limitReached("limite de cartões do plano free atingido")
 	case errors.Is(err, usecase.ErrMovementLimitReached):
-		return d.limitReached("limite de movimentações do mês no plano free atingido")
+		return limitReached("limite de movimentações do mês no plano free atingido")
 	case errors.Is(err, usecase.ErrRecurrenceLimitReached):
-		return d.limitReached("limite de recorrências do mês no plano free atingido")
+		return limitReached("limite de recorrências do mês no plano free atingido")
 	case errors.Is(err, usecase.ErrInsufficientBalance), errors.Is(err, domain.ErrWalletInsufficient):
 		return invalidInput("saldo insuficiente na carteira")
 	case errors.Is(err, usecase.ErrInsufficientCreditLimit), errors.Is(err, domain.ErrCreditLimitInsufficient):
@@ -130,8 +130,8 @@ func (d Deps) mapWriteErr(err error) error {
 	}
 }
 
-func (d Deps) limitReached(msg string) error {
-	return &ToolError{Code: "limit_reached", Message: msg, UpgradeURL: d.appURL("/upgrade")}
+func limitReached(msg string) error {
+	return &ToolError{Code: "limit_reached", Message: msg}
 }
 
 func indexed(field string, i int, err error) error {

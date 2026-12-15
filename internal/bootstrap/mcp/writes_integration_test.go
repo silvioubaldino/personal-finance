@@ -89,7 +89,7 @@ func (f *wfix) seed() {
 	f.exec(`DELETE FROM categories WHERE user_id IN ?`, users)
 	f.exec(`DELETE FROM wallets WHERE user_id IN ?`, users)
 	f.exec(`DELETE FROM users WHERE id IN ?`, users)
-	f.exec(`INSERT INTO users(id, mcp_enabled) VALUES (?, true), (?, true), (?, true)`, wUser, wSolo, wFoe)
+	f.exec(`INSERT INTO users(id, mcp_enabled) VALUES (?, false), (?, false), (?, false)`, wUser, wSolo, wFoe)
 	f.exec(`INSERT INTO wallets(id, description, balance, user_id) VALUES (?, 'Nubank', 1000, ?), (?, 'Itaú', 200, ?), (?, 'Única', 50, ?), (?, 'Do outro', 10, ?)`,
 		f.w1, wUser, f.w2, wUser, f.solo, wSolo, f.foeWallet, wFoe)
 	f.exec(`INSERT INTO categories(id, description, is_income, user_id) VALUES (?, 'Alimentação', false, ?), (?, 'Salário', true, ?), (?, 'Alheia', false, ?)`,
@@ -115,7 +115,7 @@ type toolRes struct {
 	IsError bool
 	Code    string
 	Message string
-	Upgrade string
+	Raw     string
 	Out     map[string]any
 }
 
@@ -126,15 +126,15 @@ func (f *wfix) tool(token, name string, args map[string]any) toolRes {
 	if res["isError"] == true {
 		tr.IsError = true
 		text := res["content"].([]any)[0].(map[string]any)["text"].(string)
+		tr.Raw = text
 		var env struct {
 			Error struct {
-				Code       string `json:"code"`
-				Message    string `json:"message"`
-				UpgradeURL string `json:"upgrade_url"`
+				Code    string `json:"code"`
+				Message string `json:"message"`
 			} `json:"error"`
 		}
 		if err := json.Unmarshal([]byte(text), &env); err == nil {
-			tr.Code, tr.Message, tr.Upgrade = env.Error.Code, env.Error.Message, env.Error.UpgradeURL
+			tr.Code, tr.Message = env.Error.Code, env.Error.Message
 		} else {
 			tr.Message = text
 		}
@@ -657,7 +657,8 @@ func TestIntegration_Writes_FreePlanLimitReached(t *testing.T) {
 
 	assert.True(t, res.IsError)
 	assert.Equal(t, "limit_reached", res.Code)
-	assert.Equal(t, eWeb+"/upgrade", res.Upgrade)
+	assert.NotContains(t, res.Raw, "upgrade")
+	assert.NotContains(t, res.Raw, eWeb)
 	assert.Contains(t, res.Message, "movements[1]")
 	assert.Equal(t, int64(0), f.movements(wUser))
 	single := f.prepareLunch(token, 1)

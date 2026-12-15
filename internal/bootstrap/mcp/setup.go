@@ -10,7 +10,6 @@ import (
 	"personal-finance/internal/infrastructure/push"
 	mcpserver "personal-finance/internal/mcp"
 	"personal-finance/internal/mcp/oauth"
-	"personal-finance/internal/plataform/authentication"
 	"personal-finance/internal/plataform/health"
 	"personal-finance/internal/usecase"
 	"personal-finance/pkg/log"
@@ -22,11 +21,16 @@ import (
 
 func Setup(r *gin.Engine, reg *registry.Registry) {
 	connection := usecase.NewMcpConnection(reg.GetDeviceRepository(), push.NewExpoClient())
-	s := oauth.New(reg.GetDB(), oauth.Config{}).WithNotifier(connection)
-	s.RegisterApp(r)
-	admin := r.Group("/admin")
-	admin.Use(authentication.AdminAuth())
-	s.RegisterAdmin(admin)
+	oauth.New(reg.GetDB(), oauth.Config{}).WithNotifier(connection).RegisterApp(r)
+}
+
+func SetupPublic(r gin.IRoutes, reg *registry.Registry) {
+	cfg, err := oauth.LoadConfig(environment.IsProduction(), os.Getenv)
+	if err != nil {
+		log.Error("mcp connect-info config", log.Err(err))
+		cfg = oauth.Config{}
+	}
+	oauth.New(reg.GetDB(), cfg).RegisterConnectInfo(r)
 }
 
 func SetupJobs(jobs gin.IRoutes, reg *registry.Registry) {

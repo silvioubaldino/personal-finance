@@ -108,27 +108,3 @@ func (s *Server) deleteAllConnections(c *gin.Context) {
 	}
 	c.Status(http.StatusNoContent)
 }
-
-type betaRequest struct {
-	Enabled *bool `json:"enabled"`
-}
-
-func (s *Server) setBeta(c *gin.Context) {
-	var req betaRequest
-	if err := c.ShouldBindJSON(&req); err != nil || req.Enabled == nil {
-		writeAPIError(c, http.StatusBadRequest, "enabled é obrigatório")
-		return
-	}
-	ctx := c.Request.Context()
-	userID := c.Param("id")
-	res := s.db.WithContext(ctx).Exec(`UPDATE users SET mcp_enabled = ? WHERE id = ?`, *req.Enabled, userID)
-	if res.Error != nil {
-		writeAPIError(c, http.StatusInternalServerError, "erro interno")
-		return
-	}
-	if res.RowsAffected == 0 {
-		writeAPIError(c, http.StatusNotFound, "usuário não encontrado")
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"user_id": userID, "mcp_enabled": *req.Enabled})
-}

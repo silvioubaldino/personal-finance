@@ -18,6 +18,8 @@ type Config struct {
 	AllowedRedirectURIs []string
 	TrustedProxies      []string
 	DCROrphansPerIP     int
+	DirectoryURLClaude  string
+	DirectoryURLChatGPT string
 }
 
 const DefaultDCROrphansPerIP = 20
@@ -94,7 +96,19 @@ func LoadConfig(production bool, get func(string) string) (Config, error) {
 		}
 		c.TrustedProxies = append(c.TrustedProxies, item)
 	}
+
+	c.DirectoryURLClaude = directoryURL(get("MCP_DIRECTORY_URL_CLAUDE"))
+	c.DirectoryURLChatGPT = directoryURL(get("MCP_DIRECTORY_URL_CHATGPT"))
 	return c, nil
+}
+
+func directoryURL(raw string) string {
+	s := strings.TrimSpace(raw)
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return ""
+	}
+	return s
 }
 
 func validatePublicBaseURL(s string) error {

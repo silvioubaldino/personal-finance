@@ -2755,11 +2755,50 @@ paths:
   # MCP
   # ─────────────────────────────────────────
 
+  /v2/mcp/connect-info:
+    get:
+      tags: [MCP]
+      summary: Endereço do conector e atalhos dos diretórios de IA
+      description: Público, sem login. Usado por "Conecte sua IA" no web e no mobile. `mcp_url` é o `resource` do OAuth (`MCP_PUBLIC_BASE_URL` + `/mcp`). Cada diretório vem de `MCP_DIRECTORY_URL_CLAUDE` / `MCP_DIRECTORY_URL_CHATGPT`; vazio, ausente ou não https vira `null`. Responde com `Cache-Control public, max-age=300`.
+      security: []
+      responses:
+        "200":
+          description: Endereço do conector e diretórios
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: public, max-age=300
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mcp_url, directories]
+                properties:
+                  mcp_url:
+                    type: string
+                    format: uri
+                    example: https://mcp.example.com/mcp
+                  directories:
+                    type: object
+                    required: [claude, chatgpt]
+                    properties:
+                      claude:
+                        type: string
+                        format: uri
+                        nullable: true
+                      chatgpt:
+                        type: string
+                        format: uri
+                        nullable: true
+        "503":
+          description: Configuração do MCP ausente ou inválida neste ambiente
+
   /v2/mcp/authorize/requests/{id}:
     get:
       tags: [MCP]
       summary: Detalhes de um pedido de autorização OAuth pendente
-      description: Usado pela tela de consentimento. 403 se o usuário não está no beta do MCP; 404 se o pedido expirou ou já foi decidido.
+      description: Usado pela tela de consentimento. 404 se o pedido expirou ou já foi decidido.
       parameters:
         - name: id
           in: path
@@ -2792,8 +2831,6 @@ paths:
                     format: date-time
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "404":
           description: Pedido inexistente, expirado ou já decidido
 
@@ -2838,8 +2875,6 @@ paths:
                   error:
                     type: string
                     example: reauth_required
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "404":
           description: Pedido inexistente ou expirado
         "409":
@@ -2989,44 +3024,6 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           description: Conexão inexistente ou de outro usuário
-
-  /admin/users/{id}/mcp:
-    put:
-      tags: [Admin Users]
-      summary: Habilitar ou desabilitar o MCP (beta) de um usuário
-      description: Requer Firebase token com role `admin`.
-      parameters:
-        - $ref: "#/components/parameters/UserIDPath"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [enabled]
-              properties:
-                enabled:
-                  type: boolean
-      responses:
-        "200":
-          description: Flag atualizada
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  user_id:
-                    type: string
-                  mcp_enabled:
-                    type: boolean
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          description: Usuário não encontrado
 
   /jobs/mcp-cleanup:
     post:

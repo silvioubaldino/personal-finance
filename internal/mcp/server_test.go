@@ -194,6 +194,47 @@ func TestHandler_ToolsListGolden(t *testing.T) {
 	assert.JSONEq(t, string(want), string(got))
 }
 
+func TestHandler_InitializeServerInfo(t *testing.T) {
+	h := newTestHandler(&fakeWallets{})
+
+	_, m := rpc(t, h, tokRead, "initialize", map[string]any{
+		"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "test", "version": "1"},
+	})
+
+	res := m["result"].(map[string]any)
+	info := res["serverInfo"].(map[string]any)
+	assert.Equal(t, "personal-finance", info["name"])
+	assert.Equal(t, "Personal Finance", info["title"])
+	assert.Equal(t, CatalogVersion, info["version"])
+	assert.Equal(t, serverDescription, info["description"])
+	assert.Equal(t, "https://app.test/conecte-sua-ia", info["websiteUrl"])
+	assert.Equal(t, []any{map[string]any{"src": "https://app.test/icon.png", "mimeType": "image/png"}}, info["icons"])
+	assert.Equal(t, Instructions, res["instructions"])
+}
+
+func TestHandler_ToolsDeclareExplicitHints(t *testing.T) {
+	h := newTestHandler(&fakeWallets{})
+
+	_, m := rpc(t, h, tokFull, "tools/list", map[string]any{})
+
+	tools := m["result"].(map[string]any)["tools"].([]any)
+	require.Len(t, tools, 17)
+	for _, raw := range tools {
+		tool := raw.(map[string]any)
+		name := tool["name"].(string)
+		ann := tool["annotations"].(map[string]any)
+		writes := name == toolConfirmWrite
+		assert.Equal(t, !writes, ann["readOnlyHint"], name)
+		assert.Equal(t, writes, ann["destructiveHint"], name)
+		assert.Equal(t, false, ann["openWorldHint"], name)
+		switch name {
+		case toolPrepareMovements, toolPrepareTransfer, toolConfirmWrite:
+			assert.Contains(t, tool["description"], "não movimenta dinheiro de verdade", name)
+		}
+	}
+}
+
 func TestPage(t *testing.T) {
 	tests := []struct {
 		name         string
