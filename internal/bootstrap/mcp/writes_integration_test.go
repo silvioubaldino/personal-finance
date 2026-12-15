@@ -117,6 +117,7 @@ type toolRes struct {
 	Message string
 	Raw     string
 	Out     map[string]any
+	Texts   []string
 }
 
 func (f *wfix) tool(token, name string, args map[string]any) toolRes {
@@ -141,6 +142,9 @@ func (f *wfix) tool(token, name string, args map[string]any) toolRes {
 		return tr
 	}
 	tr.Out, _ = res["structuredContent"].(map[string]any)
+	for _, c := range res["content"].([]any) {
+		tr.Texts = append(tr.Texts, c.(map[string]any)["text"].(string))
+	}
 	return tr
 }
 
@@ -231,6 +235,32 @@ func TestIntegration_Writes_PrepareDoesNotPersistAndConfirmCommitsOnce(t *testin
 	assert.Len(t, first.Out["entity_ids"], 1)
 	assert.Equal(t, eWeb+"/dashboard", first.Out["app_url"])
 	assert.Equal(t, int64(1), f.count(`SELECT COUNT(*) FROM mcp_writes WHERE status = 'committed' AND committed_at IS NOT NULL AND after IS NOT NULL`))
+}
+
+func TestIntegration_Writes_ContentCarriesTheResultForTextOnlyClients(t *testing.T) {
+	f := newWFix(t)
+	token := f.connect(wUser, "finance:read", "finance:write")
+
+	prep := f.prepareLunch(token, 42)
+
+	require.Len(t, prep.Texts, 2)
+	assert.True(t, strings.HasPrefix(prep.Texts[0], prep.Out["summary"].(string)))
+	var prepJSON map[string]any
+	require.NoError(t, json.Unmarshal([]byte(prep.Texts[1]), &prepJSON))
+	assert.Equal(t, prep.Out, prepJSON)
+	assert.NotEmpty(t, prepJSON["confirmation_id"])
+
+	confirmed := f.mustTool(token, "confirm_write", map[string]any{
+		"confirmation_id": prepJSON["confirmation_id"], "summary": prepJSON["summary"],
+	})
+
+	require.Len(t, confirmed.Texts, 2)
+	assert.Equal(t, "Escrita aplicada: "+prepJSON["summary"].(string), confirmed.Texts[0])
+	var confirmJSON map[string]any
+	require.NoError(t, json.Unmarshal([]byte(confirmed.Texts[1]), &confirmJSON))
+	assert.Equal(t, confirmed.Out, confirmJSON)
+	assert.Equal(t, "committed", confirmJSON["status"])
+	assert.Equal(t, int64(1), f.movements(wUser))
 }
 
 func TestIntegration_Writes_ConfirmGuards(t *testing.T) {

@@ -13,6 +13,7 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+- Fixed the AI assistant being unable to confirm writes because the write tools' text lacked the confirmation id [PR#260](https://github.com/silvioubaldino/personal-finance/pull/260)
 - Removed the unused AI assistant beta flag column from users [PR#259](https://github.com/silvioubaldino/personal-finance/pull/259)
 - Fixed the server exiting with success when it fails to start; the error is now logged and the process exits with code 1 [PR#257](https://github.com/silvioubaldino/personal-finance/pull/257)
 - Fixed the AI assistant reading only counts from the read tools: their text now carries the result data [PR#256](https://github.com/silvioubaldino/personal-finance/pull/256)
