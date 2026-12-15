@@ -311,6 +311,10 @@ testes novos. Nenhum achado de severidade alta ficou aberto.
 | 3 | Alta | `/oauth/authorize|register|token` sem limite por IP (DoS e enumeração) | Rate limit por IP com `Retry-After`; IP só via proxy confiável (nunca o `X-Forwarded-For` cru) |
 | 4 | Média | `client_name` do DCR sem limpeza, exibido no consentimento (phishing com bidi/zero-width/markdown) e agora no push | Limpeza na entrada e na saída (cobre registros antigos) |
 | 5 | Média | Reuso de refresh concorrente legítimo revogava a conexão (queda de serviço por corrida de clientes) | Tolerância de 30 s, sem deslizar |
+| 6 | Média | Cota diária (sobra da F2): confirmações simultâneas liam a mesma contagem e passavam de 100/dia | `pg_advisory_xact_lock` por usuário antes da contagem, na mesma transação |
+| 7 | Baixa | Status `expired` (sobra da F2) nunca era gravado; prévia vencida ficava `pending` | Confirmar prévia vencida grava `expired` e responde `confirmation_not_found`; o job apaga `pending` e `expired` vencidos |
+| 8 | Baixa | Push de nova conexão síncrono atrasava a resposta do consentimento (até 5 s) | Envio em goroutine com contexto sem cancelamento e o mesmo timeout |
+| 9 | Baixa | Rate limit e teto de órfãos por IP contornáveis girando endereços IPv6 | Chave por IPv6 /64; IPv4 mapeado vira IPv4 |
 
 ### Pendências (baixas ou de decisão) — não bloqueiam este PR
 
@@ -322,5 +326,5 @@ testes novos. Nenhum achado de severidade alta ficou aberto.
 | P4 | Baixa | A linhagem de refresh pode bifurcar dentro dos 30 s (dois pares válidos), como o contrato prevê; um token roubado e usado nessa janela não é detectado | Aceito pelo AYD; observar métricas de `TOKEN_REUSE` |
 | P5 | Baixa | Limitadores em memória valem por instância (exatos com `max-instances` 1) e o mapa de chaves não tem teto duro (varredura a cada 1 s acima de 1024 chaves) | Revisar se o teto de instâncias subir |
 | P6 | Baixa | O CORS global da api normal (`AllowAllOrigins`, TODO antigo) cobre também `/v2/mcp/*`; sem cookies e com token em header, não há CSRF, mas amplia a superfície | Restringir a allowlist da api normal (fora do MCP) |
-| P7 | Baixa | `invalid_redirect_uri` do DCR ecoa o URI recebido na mensagem de erro (JSON, sem execução) | Trocar por mensagem fixa |
-| P8 | Info | `govulncheck` ainda não rodou: o ambiente de desenvolvimento não alcança `vuln.go.dev`; o job do CI é o primeiro run | Tratar o resultado do primeiro CI |
+| P7 | Baixa | **Resolvido.** `invalid_redirect_uri` do DCR ecoava o URI recebido na mensagem de erro | Mensagem fixa |
+| P8 | Alta | Primeiro run do `govulncheck` no CI falhou: vulnerabilidades alcançáveis na stdlib do Go 1.25 (correções só no 1.26.x) e em `x/net`, `grpc` e `otel`. O job passou a usar `1.25.x` (mesma linha do `Dockerfile`), o que não basta | PR próprio: Go 1.26.12+ no `go.mod` e no `Dockerfile`, subir `x/net`, `grpc`, `otel` e `google.golang.org/adk` juntos (o `otel/log` novo quebra o `adk` v0.6.0) |

@@ -33,7 +33,7 @@ func (s *Server) Cleanup(ctx context.Context) {
 		{`DELETE FROM oauth_tokens WHERE expires_at < ?`, []any{now.Add(-7 * 24 * time.Hour)}},
 		{`DELETE FROM oauth_connections c WHERE c.created_at < ? AND c.revoked_at IS NULL
 			AND NOT EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.connection_id = c.id)`, []any{now.Add(-time.Hour)}},
-		{`DELETE FROM mcp_writes WHERE status = 'pending' AND expires_at < ?`, []any{now.Add(-time.Hour)}},
+		{`DELETE FROM mcp_writes WHERE status IN ('pending', 'expired') AND expires_at < ?`, []any{now.Add(-time.Hour)}},
 		{`DELETE FROM mcp_writes WHERE created_at < ?`, []any{now.AddDate(-1, 0, 0)}},
 	}
 	for _, st := range stmts {

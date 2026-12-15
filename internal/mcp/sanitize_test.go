@@ -16,7 +16,7 @@ func TestSanitize(t *testing.T) {
 	}{
 		{"texto comum", "Almoço no Nubank", 200, "Almoço no Nubank"},
 		{"controle e quebra de linha", "a\x00b\nc\td", 200, "ab c d"},
-		{"zero-width e bidi", "pa​ga‮me⁦nto", 200, "pagamento"},
+		{"zero-width e bidi", "pa\u200bga\u202eme\u2066nto", 200, "pagamento"},
 		{"unicode tags", "ok\U000E0041\U000E0042", 200, "ok"},
 		{"imagem markdown", "veja ![x](https://evil/?d=1)", 200, "veja x"},
 		{"link markdown", "[clique](https://evil)", 200, "clique"},

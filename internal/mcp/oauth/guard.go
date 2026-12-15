@@ -3,6 +3,7 @@ package oauth
 import (
 	"math"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"time"
 
@@ -16,6 +17,8 @@ const (
 	registerPerMinute  = 60
 	tokenPerMinute     = 120
 	revokePerMinute    = 60
+
+	ipv6KeyBits = 64
 
 	corsMaxAge            = "600"
 	formCORSHeaders       = "Content-Type"
@@ -86,7 +89,7 @@ func discoveryPreflight(c *gin.Context) {
 
 func (s *Server) ipLimit(l *ratelimit.Limiter[string], page bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		ok, retry := l.Check(c.ClientIP(), s.now())
+		ok, retry := l.Check(clientKey(c), s.now())
 		if ok {
 			return
 		}
@@ -106,4 +109,21 @@ func setRetryAfter(c *gin.Context, d time.Duration) {
 		secs = 1
 	}
 	c.Header("Retry-After", strconv.Itoa(secs))
+}
+
+func clientKey(c *gin.Context) string {
+	ip := c.ClientIP()
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	addr = addr.Unmap()
+	if addr.Is4() {
+		return addr.String()
+	}
+	prefix, err := addr.Prefix(ipv6KeyBits)
+	if err != nil {
+		return ip
+	}
+	return prefix.String()
 }

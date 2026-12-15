@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -93,6 +94,24 @@ func (f *fakeNotifier) ConnectionCreated(_ context.Context, userID, clientName s
 	defer f.mu.Unlock()
 	f.sent = append(f.sent, notification{userID, clientName, id})
 	return f.err
+}
+
+func (f *fakeNotifier) snapshot() []notification {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.sent)
+}
+
+func (f *fakeNotifier) reset(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sent, f.err = nil, err
+}
+
+func (h *harness) waitNotifications(n int) []notification {
+	h.t.Helper()
+	require.Eventually(h.t, func() bool { return len(h.notifier.snapshot()) >= n }, 2*time.Second, 10*time.Millisecond)
+	return h.notifier.snapshot()
 }
 
 func newHarness(t *testing.T) *harness {
@@ -754,24 +773,26 @@ func TestIntegration_ApprovalSendsPushOfNewConnection(t *testing.T) {
 		pr, err := h.principal(tk.access)
 		require.NoError(t, err)
 
-		require.Len(t, h.notifier.sent, 1)
-		assert.Equal(t, notification{tUserA, "Claude", pr.ConnectionID}, h.notifier.sent[0])
+		sent := h.waitNotifications(1)
+		require.Len(t, sent, 1)
+		assert.Equal(t, notification{tUserA, "Claude", pr.ConnectionID}, sent[0])
 	})
 
 	t.Run("negar e reautenticar pendente não avisam", func(t *testing.T) {
-		h.notifier.sent = nil
+		h.notifier.reset(nil)
 		denied := h.authorizeRequest(cid, nil)
 		stale := h.authorizeRequest(cid, nil)
 
 		h.decide(tUserA, denied, false, nil)
 		h.decideWithLoginAge(tUserA, stale, true, time.Hour)
 
-		assert.Empty(t, h.notifier.sent)
+		time.Sleep(50 * time.Millisecond)
+		assert.Empty(t, h.notifier.snapshot())
 	})
 
 	t.Run("falha no push não falha a decisão", func(t *testing.T) {
-		h.notifier.err = assert.AnError
-		defer func() { h.notifier.err = nil }()
+		h.notifier.reset(assert.AnError)
+		defer h.notifier.reset(nil)
 
 		code := h.approve(tUserA, h.authorizeRequest(cid, nil), []string{ScopeRead})
 
@@ -942,7 +963,7 @@ func TestIntegration_RegisterSanitizesClientName(t *testing.T) {
 func TestIntegration_LegacyDirtyClientNameIsCleanedOnOutput(t *testing.T) {
 	h := newHarness(t)
 	cid := h.clientID()
-	dirty := "Cla‮ude ​![x](https://evil/?d=1)"
+	dirty := "Cla\u202eude \u200b![x](https://evil/?d=1)"
 	require.NoError(t, h.db.Exec(`UPDATE oauth_clients SET client_name = ? WHERE client_id = ?`, dirty, cid).Error)
 	reqID := h.authorizeRequest(cid, nil)
 
@@ -954,8 +975,9 @@ func TestIntegration_LegacyDirtyClientNameIsCleanedOnOutput(t *testing.T) {
 	assert.Equal(t, "Claude x", consent["client_name"])
 	require.Len(t, list, 1)
 	assert.Equal(t, "Claude x", list[0]["client_name"])
-	require.Len(t, h.notifier.sent, 1)
-	assert.Equal(t, "Claude x", h.notifier.sent[0].clientName)
+	sent := h.waitNotifications(1)
+	require.Len(t, sent, 1)
+	assert.Equal(t, "Claude x", sent[0].clientName)
 }
 
 func TestIntegration_RegisterLimitsOrphanClientsPerIP(t *testing.T) {

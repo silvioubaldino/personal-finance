@@ -31,7 +31,7 @@ func (s *Server) register(c *gin.Context) {
 	}
 	for _, uri := range req.RedirectURIs {
 		if validateRedirectURI(uri) != nil || !redirectAllowed(s.cfg.AllowedRedirectURIs, uri) {
-			writeOAuthError(c, http.StatusBadRequest, "invalid_redirect_uri", "redirect_uri não permitido: "+uri)
+			writeOAuthError(c, http.StatusBadRequest, "invalid_redirect_uri", "redirect_uri não permitido")
 			return
 		}
 	}
@@ -63,7 +63,7 @@ func (s *Server) register(c *gin.Context) {
 
 	ctx := c.Request.Context()
 	s.MaybeCleanup(ctx)
-	ip := c.ClientIP()
+	ip := clientKey(c)
 	if s.cfg.DCROrphansPerIP > 0 {
 		mine, oldest, err := s.orphanClientsOfIP(ctx, ip)
 		if err != nil {

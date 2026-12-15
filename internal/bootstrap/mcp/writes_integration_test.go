@@ -745,3 +745,56 @@ func TestIntegration_Writes_PrepareLeavesNoOpenTransaction(t *testing.T) {
 	assert.NotEmpty(t, prep.Out["confirmation_id"])
 	assert.Equal(t, int64(0), inFlight)
 }
+
+func TestIntegration_Writes_DailyQuotaHoldsUnderConcurrentConfirms(t *testing.T) {
+	f := newWFix(t)
+	token := f.connect(wUser, "finance:read", "finance:write")
+	var connID string
+	require.NoError(t, f.db.Raw(`SELECT id::text FROM oauth_connections WHERE user_id = ?`, wUser).Scan(&connID).Error)
+	preps := make([]toolRes, 5)
+	for i := range preps {
+		preps[i] = f.prepareLunch(token, float64(i+1))
+	}
+	f.exec(`INSERT INTO mcp_writes(user_id, connection_id, tool, args, summary, status, expires_at, committed_at)
+		SELECT ?, ?, 'prepare_movements', '{}', 'x', 'committed', now(), now() FROM generate_series(1, 99)`, wUser, connID)
+
+	results := make(chan toolRes, len(preps))
+	start := make(chan struct{})
+	for _, prep := range preps {
+		go func(prep toolRes) {
+			<-start
+			results <- f.confirm(token, prep)
+		}(prep)
+	}
+	close(start)
+	committed, limited := 0, 0
+	for range preps {
+		res := <-results
+		switch {
+		case !res.IsError:
+			committed++
+		case res.Code == "rate_limited":
+			limited++
+		}
+	}
+
+	assert.Equal(t, 1, committed)
+	assert.Equal(t, len(preps)-1, limited)
+	assert.Equal(t, int64(100), f.count(`SELECT COUNT(*) FROM mcp_writes WHERE user_id = ? AND status = 'committed'`, wUser))
+	assert.Equal(t, int64(1), f.movements(wUser))
+}
+
+func TestIntegration_Writes_ExpiredConfirmationIsMarkedExpired(t *testing.T) {
+	f := newWFix(t)
+	token := f.connect(wUser, "finance:read", "finance:write")
+	prep := f.prepareLunch(token, 10)
+	f.exec(`UPDATE mcp_writes SET expires_at = now() - interval '1 second' WHERE id = ?`, prep.Out["confirmation_id"])
+
+	first := f.confirm(token, prep)
+	second := f.confirm(token, prep)
+
+	assert.Equal(t, "confirmation_not_found", first.Code)
+	assert.Equal(t, "confirmation_not_found", second.Code)
+	assert.Equal(t, int64(1), f.count(`SELECT COUNT(*) FROM mcp_writes WHERE id = ? AND status = 'expired'`, prep.Out["confirmation_id"]))
+	assert.Equal(t, int64(0), f.movements(wUser))
+}

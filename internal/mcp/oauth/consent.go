@@ -215,7 +215,7 @@ func (s *Server) decide(c *gin.Context) {
 	}
 	if req.Approve {
 		log.InfoContext(ctx, "mcp connection approved")
-		s.notifyConnection(ctx, uid, clientName, approvedConn)
+		go s.notifyConnection(context.WithoutCancel(ctx), uid, clientName, approvedConn)
 	}
 	c.JSON(http.StatusOK, gin.H{"redirect_to": redirectTo})
 }

@@ -189,3 +189,60 @@ func TestServer_IPRateLimit(t *testing.T) {
 		})
 	}
 }
+
+func TestServer_IPRateLimitGroupsIPv6By64(t *testing.T) {
+	type (
+		input struct {
+			seedIP  string
+			probeIP string
+		}
+		expected struct {
+			status int
+		}
+	)
+
+	tests := map[string]struct {
+		// input
+		input input
+		// expected
+		expected expected
+	}{
+		"should block another address in the same IPv6 /64": {
+			input:    input{seedIP: "2001:db8:1:2::10", probeIP: "2001:db8:1:2:ffff::1"},
+			expected: expected{status: http.StatusTooManyRequests},
+		},
+		"should not block an address in another IPv6 /64": {
+			input:    input{seedIP: "2001:db8:1:2::10", probeIP: "2001:db8:1:3::10"},
+			expected: expected{status: http.StatusBadRequest},
+		},
+		"should treat an IPv4-mapped IPv6 address as the IPv4 address": {
+			input:    input{seedIP: "203.0.113.7", probeIP: "::ffff:203.0.113.7"},
+			expected: expected{status: http.StatusTooManyRequests},
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			r := newGuardEngine(t)
+			send := func(ip string) *httptest.ResponseRecorder {
+				req := httptest.NewRequest(http.MethodPost, "/oauth/token", strings.NewReader("grant_type=x"))
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				req.RemoteAddr = "169.254.8.129:4000"
+				req.Header.Set("X-Forwarded-For", ip)
+				rec := httptest.NewRecorder()
+				r.ServeHTTP(rec, req)
+				return rec
+			}
+			for i := 0; i < 120; i++ {
+				send(tc.input.seedIP)
+			}
+
+			// Act
+			rec := send(tc.input.probeIP)
+
+			// Assert
+			assert.Equal(t, tc.expected.status, rec.Code)
+		})
+	}
+}
