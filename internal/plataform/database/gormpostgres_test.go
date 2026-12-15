@@ -10,6 +10,12 @@ import (
 func TestInitializeDatabase_ReturnsErrorWhenMigrationsFail(t *testing.T) {
 	t.Setenv("RUN_MIGRATIONS", "true")
 	t.Setenv("ENVIRONMENT", "local")
+	t.Setenv("POSTGRES_HOST", "127.0.0.1")
+	t.Setenv("POSTGRES_PORT", "1")
+	t.Setenv("POSTGRES_USER", "nobody")
+	t.Setenv("POSTGRES_PASSWORD", "nobody")
+	t.Setenv("POSTGRES_DATABASE", "unreachable")
+	t.Setenv("PGCONNECT_TIMEOUT", "1")
 
 	db, err := InitializeDatabase()
 
