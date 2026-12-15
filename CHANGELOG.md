@@ -13,6 +13,8 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+- Fixed the AI assistant reading only counts from the read tools: their text now carries the result data [PR#256](https://github.com/silvioubaldino/personal-finance/pull/256)
+
 ## Release - v1.26.1 - 15-12-2026
 
 - Fixed database migrations not running on deploy in production: the migrations path now resolves inside the image [PR#254](https://github.com/silvioubaldino/personal-finance/pull/254)
