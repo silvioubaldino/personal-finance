@@ -2801,7 +2801,7 @@ paths:
     post:
       tags: [MCP]
       summary: Aprovar ou negar um pedido de autorização OAuth
-      description: "`finance:read` é sempre concedido na aprovação; `finance:write` só se estiver pedido e escolhido em `scopes`."
+      description: "`finance:read` é sempre concedido na aprovação; `finance:write` só se estiver pedido e escolhido em `scopes`. Aprovar (`approve: true`) exige `auth_time` do ID token Firebase de até 5 minutos; fora da janela responde `401 {\"error\": \"reauth_required\"}` e o pedido segue pendente (o cliente reautentica e reenvia a decisão). Negar não exige login recente. A aprovação envia push \"Nova IA conectada\" aos devices do usuário."
       parameters:
         - name: id
           in: path
@@ -2829,19 +2829,30 @@ paths:
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          description: Token Firebase inválido, ou login antigo demais para aprovar (`{"error":"reauth_required"}`)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: reauth_required
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
-          description: Pedido inexistente, expirado ou já decidido
+          description: Pedido inexistente ou expirado
+        "409":
+          description: Pedido já decidido
 
   /v2/mcp/connections:
     get:
       tags: [MCP]
-      summary: Listar conexões MCP ativas do usuário
+      summary: Listar conexões MCP do usuário
+      description: "Entram as ativas e as desconectadas com ao menos uma escrita confirmada, revogadas há até 12 meses. Ordem: ativas primeiro (`last_used_at` desc, nulos por último, depois `created_at` desc); depois as desconectadas (`revoked_at` desc)."
       responses:
         "200":
-          description: Conexões ativas, da usada mais recentemente para a mais antiga
+          description: Conexões ativas e desconectadas com atividade
           content:
             application/json:
               schema:
@@ -2865,6 +2876,11 @@ paths:
                       type: string
                       format: date-time
                       nullable: true
+                    revoked_at:
+                      type: string
+                      format: date-time
+                      nullable: true
+                      description: "`null` = ativa; data = desconectada"
         "401":
           $ref: "#/components/responses/Unauthorized"
     delete:
@@ -2893,7 +2909,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
-          description: Conexão inexistente ou de outro usuário
+          description: Conexão inexistente, de outro usuário ou já desconectada
 
   /v2/mcp/connections/{id}/activity:
     get:

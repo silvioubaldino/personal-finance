@@ -202,7 +202,7 @@ Cenário: atividade isolada por usuário
 Cenário: atividade de conexão revogada
   Dado uma McpConnection revogada pelo User
   Quando ele pede a atividade pelo id
-  Então ainda a lê, e a conexão não aparece mais na lista de conexões
+  Então ainda a lê, e a conexão não aparece mais na lista de conexões (a partir da F3 ela aparece se tiver escrita confirmada; ver SPEC-013)
 
 Cenário: limpeza das escritas
   Quando o job /jobs/mcp-cleanup roda
