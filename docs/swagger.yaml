@@ -77,6 +77,8 @@ tags:
     description: Dispositivos para push notifications
   - name: Agent
     description: Agente de finanças pessoais com IA (chat, memórias, conversas)
+  - name: MCP
+    description: Conexões do servidor MCP (Claude conectado à conta), consentimento OAuth e atividade de escrita
   - name: Health
     description: Health check
 
@@ -2748,6 +2750,298 @@ paths:
           description: Erro de validação
         "500":
           description: Erro interno
+
+  # ─────────────────────────────────────────
+  # MCP
+  # ─────────────────────────────────────────
+
+  /v2/mcp/connect-info:
+    get:
+      tags: [MCP]
+      summary: Endereço do conector e atalhos dos diretórios de IA
+      description: Público, sem login. Usado por "Conecte sua IA" no web e no mobile. `mcp_url` é o `resource` do OAuth (`MCP_PUBLIC_BASE_URL` + `/mcp`). Cada diretório vem de `MCP_DIRECTORY_URL_CLAUDE` / `MCP_DIRECTORY_URL_CHATGPT` e vira `null` quando a variável está vazia, ausente, não é https, não tem host ou tem credenciais (`user:senha@`). Responde com `Cache-Control public, max-age=300`. Só depende de `MCP_PUBLIC_BASE_URL` e das duas variáveis de diretório; sem `MCP_PUBLIC_BASE_URL` válida responde 503.
+      security: []
+      responses:
+        "200":
+          description: Endereço do conector e diretórios
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: public, max-age=300
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mcp_url, directories]
+                properties:
+                  mcp_url:
+                    type: string
+                    format: uri
+                    example: https://mcp.example.com/mcp
+                  directories:
+                    type: object
+                    required: [claude, chatgpt]
+                    properties:
+                      claude:
+                        type: string
+                        format: uri
+                        nullable: true
+                      chatgpt:
+                        type: string
+                        format: uri
+                        nullable: true
+              example:
+                mcp_url: https://mcp.example.com/mcp
+                directories:
+                  claude: https://claude.ai/directory/personal-finance
+                  chatgpt: null
+        "503":
+          description: "`MCP_PUBLIC_BASE_URL` ausente ou inválida neste ambiente"
+
+  /v2/mcp/authorize/requests/{id}:
+    get:
+      tags: [MCP]
+      summary: Detalhes de um pedido de autorização OAuth pendente
+      description: Usado pela tela de consentimento. 404 se o pedido expirou ou já foi decidido.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Pedido pendente
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  client_name:
+                    type: string
+                  redirect_host:
+                    type: string
+                  scopes:
+                    type: array
+                    items:
+                      type: string
+                      enum: [finance:read, finance:write]
+                  expires_at:
+                    type: string
+                    format: date-time
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Pedido inexistente, expirado ou já decidido
+
+  /v2/mcp/authorize/requests/{id}/decision:
+    post:
+      tags: [MCP]
+      summary: Aprovar ou negar um pedido de autorização OAuth
+      description: "`finance:read` é sempre concedido na aprovação; `finance:write` só se estiver pedido e escolhido em `scopes`. Aprovar (`approve: true`) exige `auth_time` do ID token Firebase de até 5 minutos; fora da janela responde `401 {\"error\": \"reauth_required\"}` e o pedido segue pendente (o cliente reautentica e reenvia a decisão). Negar não exige login recente. A aprovação envia push \"Nova IA conectada\" aos devices do usuário."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approve]
+              properties:
+                approve:
+                  type: boolean
+                scopes:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: Decisão registrada (devolve o redirect para o cliente)
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: Token Firebase inválido, ou login antigo demais para aprovar (`{"error":"reauth_required"}`)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: reauth_required
+        "404":
+          description: Pedido inexistente ou expirado
+        "409":
+          description: Pedido já decidido
+
+  /v2/mcp/connections:
+    get:
+      tags: [MCP]
+      summary: Listar conexões MCP do usuário
+      description: "Entram as ativas e as desconectadas com ao menos uma escrita confirmada, revogadas há até 12 meses. Ordem: ativas primeiro (`last_used_at` desc, nulos por último, depois `created_at` desc); depois as desconectadas (`revoked_at` desc)."
+      responses:
+        "200":
+          description: Conexões ativas e desconectadas com atividade
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                    client_name:
+                      type: string
+                    scopes:
+                      type: array
+                      items:
+                        type: string
+                    created_at:
+                      type: string
+                      format: date-time
+                    last_used_at:
+                      type: string
+                      format: date-time
+                      nullable: true
+                    revoked_at:
+                      type: string
+                      format: date-time
+                      nullable: true
+                      description: "`null` = ativa; data = desconectada"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    delete:
+      tags: [MCP]
+      summary: Desconectar todas as conexões MCP do usuário
+      responses:
+        "204":
+          description: Conexões e tokens revogados
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v2/mcp/connections/{id}:
+    delete:
+      tags: [MCP]
+      summary: Revogar uma conexão MCP
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Conexão e tokens revogados
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Conexão inexistente, de outro usuário ou já desconectada
+
+  /v2/mcp/connections/{id}/activity:
+    get:
+      tags: [MCP]
+      summary: Atividade de escrita de uma conexão MCP
+      description: |
+        Escritas confirmadas (`committed`) feitas pela conexão, da mais recente para a mais antiga.
+        Conexão revogada continua legível pelo `id` até a limpeza de 12 meses.
+        Textos vindos dos dados saem sanitizados.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Valores acima de 100 são limitados a 100
+        - name: cursor
+          in: query
+          schema:
+            type: string
+          description: "`next_cursor` da resposta anterior (opaco)"
+      responses:
+        "200":
+          description: Página de atividade
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                          description: WriteConfirmation
+                        tool:
+                          type: string
+                          enum: [prepare_movements, prepare_movement_update, prepare_internal_transfer, prepare_estimate]
+                        summary:
+                          type: string
+                        changes:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              label:
+                                type: string
+                              before:
+                                type: string
+                                nullable: true
+                              after:
+                                type: string
+                                nullable: true
+                        app_url:
+                          type: string
+                        committed_at:
+                          type: string
+                          format: date-time
+                  next_cursor:
+                    type: string
+                    nullable: true
+        "400":
+          description: limit ou cursor inválido
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Conexão inexistente ou de outro usuário
+
+  /jobs/mcp-cleanup:
+    post:
+      tags: [Jobs]
+      summary: Limpar dados técnicos do MCP
+      description: Remove pedidos de autorização e tokens expirados, clientes órfãos, escritas pendentes expiradas e escritas com mais de 12 meses. Requer header x-api-key.
+      security:
+        - ApiKeyAuth: []
+      responses:
+        "204":
+          description: Limpeza executada
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 
 # ─────────────────────────────────────────
 # COMPONENTS

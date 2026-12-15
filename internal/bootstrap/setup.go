@@ -14,6 +14,7 @@ import (
 	"personal-finance/internal/bootstrap/export"
 	"personal-finance/internal/bootstrap/invoice"
 	"personal-finance/internal/bootstrap/limits"
+	mcpboot "personal-finance/internal/bootstrap/mcp"
 	"personal-finance/internal/bootstrap/movement"
 	"personal-finance/internal/bootstrap/pushnotifications"
 	"personal-finance/internal/bootstrap/registry"
@@ -39,6 +40,7 @@ func SetupInternalJobs(r *gin.Engine, db *gorm.DB) {
 
 	pushnotifications.SetupJobs(jobsGroup, reg)
 	agent.SetupJobs(jobsGroup, reg)
+	mcpboot.SetupJobs(jobsGroup, reg)
 }
 
 func SetupPublicComponents(r *gin.Engine, db *gorm.DB, auth authentication.Authenticator) {
@@ -46,6 +48,7 @@ func SetupPublicComponents(r *gin.Engine, db *gorm.DB, auth authentication.Authe
 	reg.SetAuthenticator(auth)
 	couponUseCase := coupon.NewUseCase(reg)
 	subscription.Setup(r, reg, couponUseCase)
+	mcpboot.SetupPublic(r, reg)
 }
 
 type Option func(*options)
@@ -88,4 +91,5 @@ func SetupCleanArchComponents(r *gin.Engine, db *gorm.DB, auth authentication.Au
 	dashboard.Setup(r, reg)
 	coupon.Setup(r, reg)
 	telemetry.Setup(r, reg)
+	mcpboot.Setup(r, reg)
 }

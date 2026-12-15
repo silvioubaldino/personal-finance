@@ -80,10 +80,18 @@ func (f *firebaseAuth) Authenticate() gin.HandlerFunc {
 		provisioned := extractProvisionedFromClaims(token.Claims)
 
 		authCtx := NewAuthContext(token.UID, email, plan, role, mpSubscriptionID, subscriptionSource, provisioned)
+		authCtx.AuthTime = authTimeFromToken(token)
 		ctx := ContextWithAuth(c.Request.Context(), authCtx)
 		ctx = context.WithValue(ctx, UserID, token.UID)
 		c.Request = c.Request.WithContext(ctx)
 	}
+}
+
+func authTimeFromToken(token *auth.Token) time.Time {
+	if token == nil || token.AuthTime <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(token.AuthTime, 0)
 }
 
 func (f *firebaseAuth) extractPlanFromClaims(ctx context.Context, uid string, claims map[string]interface{}) Plan {

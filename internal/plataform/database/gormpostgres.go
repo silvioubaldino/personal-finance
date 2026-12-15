@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,12 +23,37 @@ import (
 func InitializeDatabase() *gorm.DB {
 	dataSourceName := BuildConnectionString()
 
-	fmt.Println(dataSourceName)
-	if err := RunMigrations(dataSourceName, GetMigrationsPath()); err != nil {
-		fmt.Printf("warning: could not run migrations: %v\n", err)
+	if MigrationsEnabled() {
+		if err := RunMigrations(dataSourceName, GetMigrationsPath()); err != nil {
+			fmt.Printf("warning: could not run migrations: %v\n", err)
+		}
 	}
 
-	return OpenGORMConnection(dataSourceName)
+	gormDB := OpenGORMConnection(dataSourceName)
+	configurePool(gormDB)
+	return gormDB
+}
+
+func MigrationsEnabled() bool {
+	v, err := strconv.ParseBool(strings.TrimSpace(os.Getenv("RUN_MIGRATIONS")))
+	if err != nil {
+		return true
+	}
+	return v
+}
+
+func configurePool(gormDB *gorm.DB) {
+	sqlDB, err := gormDB.DB()
+	if err != nil {
+		return
+	}
+	if n, err := strconv.Atoi(os.Getenv("DB_MAX_OPEN_CONNS")); err == nil && n > 0 {
+		sqlDB.SetMaxOpenConns(n)
+		sqlDB.SetMaxIdleConns(n)
+	}
+	if d, err := time.ParseDuration(os.Getenv("DB_CONN_MAX_IDLE_TIME")); err == nil && d > 0 {
+		sqlDB.SetConnMaxIdleTime(d)
+	}
 }
 
 func BuildConnectionString() string {

@@ -21,22 +21,5 @@ func NewGormManager(db *gorm.DB) Manager {
 }
 
 func (m *GormManager) WithTransaction(ctx context.Context, fn func(tx *gorm.DB) error) error {
-	tx := m.db.WithContext(ctx).Begin()
-	if tx.Error != nil {
-		return tx.Error
-	}
-
-	defer func() {
-		if r := recover(); r != nil {
-			tx.Rollback()
-			panic(r)
-		}
-	}()
-
-	if err := fn(tx); err != nil {
-		tx.Rollback()
-		return err
-	}
-
-	return tx.Commit().Error
+	return m.db.WithContext(ctx).Transaction(fn)
 }
