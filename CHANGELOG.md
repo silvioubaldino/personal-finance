@@ -13,6 +13,7 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+- Changed the AI assistant's movement list to return at most 100 movements per page (was 200) [PR#262](https://github.com/silvioubaldino/personal-finance/pull/262)
 - Fixed the AI assistant showing an old unpaid invoice as the open invoice of a credit card, with zero remaining amount [PR#258](https://github.com/silvioubaldino/personal-finance/pull/258)
 - Fixed the AI assistant being unable to confirm writes because the write tools' text lacked the confirmation id [PR#260](https://github.com/silvioubaldino/personal-finance/pull/260)
 - Removed the unused AI assistant beta flag column from users [PR#259](https://github.com/silvioubaldino/personal-finance/pull/259)
