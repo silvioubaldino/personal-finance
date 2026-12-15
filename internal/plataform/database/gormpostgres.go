@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"personal-finance/internal/bootstrap/environment"
-
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 	_ "github.com/golang-migrate/migrate/v4/source/file"
@@ -73,11 +71,6 @@ func BuildConnectionString() string {
 }
 
 func GetMigrationsPath() string {
-	env := environment.GetEnvironment()
-	if env == environment.Production || env == environment.Staging {
-		return "file://../../db/migrations/"
-	}
-
 	return "file://db/migrations/"
 }
 
