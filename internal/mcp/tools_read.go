@@ -62,7 +62,7 @@ type AdvanceOut struct {
 type CreditCardOut struct {
 	ID          string      `json:"id"`
 	Name        string      `json:"name"`
-	CreditLimit float64     `json:"credit_limit"`
+	CreditLimit float64     `json:"credit_limit" jsonschema:"limite disponível (não o limite total do cartão); fica negativo quando há faturas não pagas"`
 	ClosingDay  int         `json:"closing_day"`
 	DueDay      int         `json:"due_day"`
 	OpenInvoice *InvoiceOut `json:"open_invoice,omitempty" jsonschema:"a fatura aberta mais próxima"`
