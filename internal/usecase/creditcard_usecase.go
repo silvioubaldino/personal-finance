@@ -4,9 +4,12 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
+	"time"
 
 	"personal-finance/internal/domain"
 	"personal-finance/internal/infrastructure/repository/transaction"
+	"personal-finance/pkg/clock"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -25,14 +28,26 @@ type CreditCardRepository interface {
 type CreditCard struct {
 	repo            CreditCardRepository
 	invoiceRepo     InvoiceRepository
+	advanceRepo     advancePaymentFinder
 	txManager       transaction.Manager
 	limitsValidator PlanLimitsValidatorInterface
 }
 
-func NewCreditCard(repo CreditCardRepository, invoiceRepo InvoiceRepository, txManager transaction.Manager, limitsValidator PlanLimitsValidatorInterface) CreditCard {
+var saoPaulo = loadSaoPaulo()
+
+func loadSaoPaulo() *time.Location {
+	loc, err := time.LoadLocation("America/Sao_Paulo")
+	if err != nil {
+		return time.FixedZone("BRT", -3*60*60)
+	}
+	return loc
+}
+
+func NewCreditCard(repo CreditCardRepository, invoiceRepo InvoiceRepository, advanceRepo advancePaymentFinder, txManager transaction.Manager, limitsValidator PlanLimitsValidatorInterface) CreditCard {
 	return CreditCard{
 		repo:            repo,
 		invoiceRepo:     invoiceRepo,
+		advanceRepo:     advanceRepo,
 		txManager:       txManager,
 		limitsValidator: limitsValidator,
 	}
@@ -115,11 +130,25 @@ func (uc CreditCard) FindWithOpenInvoices(ctx context.Context) ([]domain.CreditC
 		return []domain.CreditCardWithOpenInvoices{}, fmt.Errorf("error finding credit cards with open invoices: %w", err)
 	}
 
+	now := clock.Now(ctx).In(saoPaulo)
+	currentMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+
 	creditCardsWithOpenInvoices := make([]domain.CreditCardWithOpenInvoices, len(creditCards))
 	for i, creditCard := range creditCards {
-		openInvoices, err := uc.invoiceRepo.FindOpenByCreditCard(ctx, *creditCard.ID)
+		unpaid, err := uc.invoiceRepo.FindOpenByCreditCard(ctx, *creditCard.ID)
 		if err != nil {
 			return []domain.CreditCardWithOpenInvoices{}, fmt.Errorf("error finding open invoices by credit card id: %w", err)
+		}
+		openInvoices := make([]domain.Invoice, 0, len(unpaid))
+		for _, invoice := range unpaid {
+			if !dueDateOf(invoice).Before(currentMonth) {
+				openInvoices = append(openInvoices, invoice)
+			}
+		}
+		slices.SortFunc(openInvoices, func(a, b domain.Invoice) int { return a.DueDate.Compare(b.DueDate) })
+		openInvoices, err = withAdvancePayments(ctx, uc.advanceRepo, openInvoices)
+		if err != nil {
+			return []domain.CreditCardWithOpenInvoices{}, err
 		}
 		creditCardsWithOpenInvoices[i] = domain.CreditCardWithOpenInvoices{
 			CreditCard:   creditCard,
@@ -128,6 +157,11 @@ func (uc CreditCard) FindWithOpenInvoices(ctx context.Context) ([]domain.CreditC
 	}
 
 	return creditCardsWithOpenInvoices, nil
+}
+
+func dueDateOf(invoice domain.Invoice) time.Time {
+	y, m, d := invoice.DueDate.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
 func (uc CreditCard) Update(ctx context.Context, id uuid.UUID, creditCard domain.CreditCard) (domain.CreditCard, error) {

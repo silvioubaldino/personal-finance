@@ -57,7 +57,7 @@ func registerReadTools(s *sdk.Server, scopes toolScope, guard *callGuard, d Deps
 	addRead(s, scopes, guard, "list_categories", "Listar categorias",
 		"Categorias e subcategorias com ID. is_income=true é entrada.", d.listCategories)
 	addRead(s, scopes, guard, "list_credit_cards", "Listar cartões de crédito",
-		"Cartões de crédito com limite, fechamento, vencimento e a fatura aberta.", d.listCreditCards)
+		"Cartões de crédito com limite disponível, fechamento, vencimento e a fatura aberta.", d.listCreditCards)
 	addRead(s, scopes, guard, "list_movements", "Listar movimentações",
 		"Movimentações (Movement) do período com filtros, paginadas. Não some os itens para obter totais: use get_financial_summary.", d.listMovements)
 	addRead(s, scopes, guard, "get_movement", "Ver movimentação",

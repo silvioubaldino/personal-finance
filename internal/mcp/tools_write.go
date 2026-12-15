@@ -188,7 +188,7 @@ func (d Deps) runPrepare(ctx context.Context, tool string, fn prepareFn) (*sdk.C
 	}
 	text := out.Summary + "\n\nNada foi gravado. Mostre o resumo, os efeitos e os avisos ao usuário e peça confirmação; " +
 		"só após um \"sim\" explícito em mensagem posterior, chame confirm_write."
-	return textResult(text), res, nil
+	return jsonResult(text, res)
 }
 
 func (d Deps) pendingRow(pr *oauth.Principal, tool string, args any, out *outcome) (writeRow, error) {
@@ -396,5 +396,5 @@ func (d Deps) confirmWrite(ctx context.Context, _ *sdk.CallToolRequest, in Confi
 	if expired {
 		return nil, ConfirmWriteOut{}, confirmationNotFound()
 	}
-	return textResult("Escrita aplicada: " + res.Summary), res, nil
+	return jsonResult("Escrita aplicada: "+res.Summary, res)
 }

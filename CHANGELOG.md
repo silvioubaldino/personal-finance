@@ -13,6 +13,17 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+## Release - v1.27.0 - 15-12-2026
+
+- Fixed the AI assistant reading a credit card's available limit as its total limit [PR#263](https://github.com/silvioubaldino/personal-finance/pull/263)
+- Fixed the server starting with an incomplete database when a migration fails; the boot now stops with an error [PR#261](https://github.com/silvioubaldino/personal-finance/pull/261)
+- Changed the AI assistant's movement list to return at most 100 movements per page (was 200) [PR#262](https://github.com/silvioubaldino/personal-finance/pull/262)
+- Fixed the AI assistant showing an old unpaid invoice as the open invoice of a credit card, with zero remaining amount [PR#258](https://github.com/silvioubaldino/personal-finance/pull/258)
+- Fixed the AI assistant being unable to confirm writes because the write tools' text lacked the confirmation id [PR#260](https://github.com/silvioubaldino/personal-finance/pull/260)
+- Removed the unused AI assistant beta flag column from users [PR#259](https://github.com/silvioubaldino/personal-finance/pull/259)
+- Fixed the server exiting with success when it fails to start; the error is now logged and the process exits with code 1 [PR#257](https://github.com/silvioubaldino/personal-finance/pull/257)
+- Fixed the AI assistant reading only counts from the read tools: their text now carries the result data [PR#256](https://github.com/silvioubaldino/personal-finance/pull/256)
+
 ## Release - v1.26.1 - 15-12-2026
 
 - Fixed database migrations not running on deploy in production: the migrations path now resolves inside the image [PR#254](https://github.com/silvioubaldino/personal-finance/pull/254)

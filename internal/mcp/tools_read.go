@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
@@ -61,7 +62,7 @@ type AdvanceOut struct {
 type CreditCardOut struct {
 	ID          string      `json:"id"`
 	Name        string      `json:"name"`
-	CreditLimit float64     `json:"credit_limit"`
+	CreditLimit float64     `json:"credit_limit" jsonschema:"limite disponível (não o limite total do cartão); fica negativo quando há faturas não pagas"`
 	ClosingDay  int         `json:"closing_day"`
 	DueDay      int         `json:"due_day"`
 	OpenInvoice *InvoiceOut `json:"open_invoice,omitempty" jsonschema:"a fatura aberta mais próxima"`
@@ -211,7 +212,7 @@ func (d Deps) getContext(ctx context.Context, _ *sdk.CallToolRequest, _ GetConte
 	if out.Plan == "" {
 		out.Plan = string(authentication.PlanFree)
 	}
-	return textResult(fmt.Sprintf("Hoje é %s; plano %s.", d.now().Format("02/01/2006"), out.Plan)), out, nil
+	return jsonResult(fmt.Sprintf("Hoje é %s; plano %s.", d.now().Format("02/01/2006"), out.Plan), out)
 }
 
 type EmptyIn struct{}
@@ -229,7 +230,7 @@ func (d Deps) listWallets(ctx context.Context, _ *sdk.CallToolRequest, _ EmptyIn
 	for _, w := range ws {
 		out.Wallets = append(out.Wallets, d.walletOut(w))
 	}
-	return textResult(fmt.Sprintf("%d carteira(s).", len(out.Wallets))), out, nil
+	return jsonResult(fmt.Sprintf("%d carteira(s).", len(out.Wallets)), out)
 }
 
 type ListCategoriesOut struct {
@@ -249,7 +250,7 @@ func (d Deps) listCategories(ctx context.Context, _ *sdk.CallToolRequest, _ Empt
 		}
 		out.Categories = append(out.Categories, co)
 	}
-	return textResult(fmt.Sprintf("%d categoria(s).", len(out.Categories))), out, nil
+	return jsonResult(fmt.Sprintf("%d categoria(s).", len(out.Categories)), out)
 }
 
 type ListCreditCardsOut struct {
@@ -274,7 +275,7 @@ func (d Deps) listCreditCards(ctx context.Context, _ *sdk.CallToolRequest, _ Emp
 		}
 		out.CreditCards = append(out.CreditCards, co)
 	}
-	return textResult(fmt.Sprintf("%d cartão(ões).", len(out.CreditCards))), out, nil
+	return jsonResult(fmt.Sprintf("%d cartão(ões).", len(out.CreditCards)), out)
 }
 
 type ListMovementsIn struct {
@@ -285,7 +286,7 @@ type ListMovementsIn struct {
 	CategoryID   string `json:"category_id,omitempty"`
 	IsPaid       *bool  `json:"is_paid,omitempty"`
 	Search       string `json:"search,omitempty" jsonschema:"trecho da descrição (sem diferenciar maiúsculas)"`
-	Limit        int    `json:"limit,omitempty" jsonschema:"padrão 50, máximo 200"`
+	Limit        int    `json:"limit,omitempty" jsonschema:"padrão 50, máximo 100"`
 	Cursor       string `json:"cursor,omitempty" jsonschema:"next_cursor da página anterior"`
 }
 
@@ -365,7 +366,7 @@ func (d Deps) listMovements(ctx context.Context, _ *sdk.CallToolRequest, in List
 		out.Movements = append(out.Movements, d.movementOut(m))
 	}
 	msg := fmt.Sprintf("%d movimentação(ões) nesta página. Para totais use get_financial_summary.", len(out.Movements))
-	return textResult(msg), out, nil
+	return jsonResult(msg, out)
 }
 
 type GetByIDIn struct {
@@ -386,7 +387,7 @@ func (d Deps) getMovement(ctx context.Context, _ *sdk.CallToolRequest, in GetByI
 		return nil, GetMovementOut{}, mapErr(err)
 	}
 	out := GetMovementOut{Movement: d.movementOut(m)}
-	return textResult(fmt.Sprintf("%s em %s.", brl(out.Movement.Amount), out.Movement.Date)), out, nil
+	return jsonResult(fmt.Sprintf("%s em %s.", brl(out.Movement.Amount), out.Movement.Date), out)
 }
 
 type ListInvoicesIn struct {
@@ -419,7 +420,7 @@ func (d Deps) listInvoices(ctx context.Context, _ *sdk.CallToolRequest, in ListI
 		}
 		out.Invoices = append(out.Invoices, d.invoiceOut(inv.Invoice, ""))
 	}
-	return textResult(fmt.Sprintf("%d fatura(s).", len(out.Invoices))), out, nil
+	return jsonResult(fmt.Sprintf("%d fatura(s).", len(out.Invoices)), out)
 }
 
 type GetInvoiceOut struct {
@@ -448,7 +449,7 @@ func (d Deps) getInvoice(ctx context.Context, _ *sdk.CallToolRequest, in GetByID
 		}
 	}
 	msg := fmt.Sprintf("Fatura de %s, vence %s, restante %s.", brl(out.Invoice.Amount), out.Invoice.DueDate, brl(out.Invoice.RemainingAmount))
-	return textResult(msg), out, nil
+	return jsonResult(msg, out)
 }
 
 type PeriodIn struct {
@@ -489,7 +490,7 @@ func (d Deps) getFinancialSummary(ctx context.Context, _ *sdk.CallToolRequest, i
 		out.Months = append(out.Months, MonthOut{Month: m.Month, Year: m.Year, Income: mi, Expense: me, Net: money(mi - me)})
 	}
 	msg := fmt.Sprintf("Entradas %s, saídas %s, resultado %s.", brl(inc), brl(exp), brl(out.Net))
-	return textResult(msg), out, nil
+	return jsonResult(msg, out)
 }
 
 type CategorySpendOut struct {
@@ -518,7 +519,7 @@ func (d Deps) getSpendingByCategory(ctx context.Context, _ *sdk.CallToolRequest,
 		out.Categories = append(out.Categories, CategorySpendOut{CategoryID: idStr(c.CategoryID), Name: Sanitize(c.Name, MaxDescription), Total: money(math.Abs(c.Total))})
 	}
 	sort.SliceStable(out.Categories, func(i, j int) bool { return out.Categories[i].Total > out.Categories[j].Total })
-	return textResult(fmt.Sprintf("%d categoria(s) com saídas. Por subcategoria, use get_estimates do mês.", len(out.Categories))), out, nil
+	return jsonResult(fmt.Sprintf("%d categoria(s) com saídas. Por subcategoria, use get_estimates do mês.", len(out.Categories)), out)
 }
 
 type MonthIn struct {
@@ -584,7 +585,7 @@ func (d Deps) getEstimates(ctx context.Context, _ *sdk.CallToolRequest, in Month
 		out.Categories = append(out.Categories, co)
 	}
 	msg := fmt.Sprintf("%02d/%d: saídas %s de %s orçados.", s.Month, s.Year, brl(out.ExpenseRealized), brl(out.ExpenseBudgeted))
-	return textResult(msg), out, nil
+	return jsonResult(msg, out)
 }
 
 type RecurrentOut struct {
@@ -626,9 +627,17 @@ func (d Deps) listRecurrents(ctx context.Context, _ *sdk.CallToolRequest, _ Empt
 			TypePayment: string(r.TypePayment),
 		})
 	}
-	return textResult(fmt.Sprintf("%d recorrência(s) ativa(s).", len(out.RecurrentMovements))), out, nil
+	return jsonResult(fmt.Sprintf("%d recorrência(s) ativa(s).", len(out.RecurrentMovements)), out)
 }
 
-func textResult(text string) *sdk.CallToolResult {
-	return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: text}}}
+func jsonResult[T any](summary string, out T) (*sdk.CallToolResult, T, error) {
+	data, err := json.Marshal(out)
+	if err != nil {
+		var zero T
+		return nil, zero, err
+	}
+	return &sdk.CallToolResult{Content: []sdk.Content{
+		&sdk.TextContent{Text: summary},
+		&sdk.TextContent{Text: string(data)},
+	}}, out, nil
 }

@@ -876,7 +876,7 @@
         "readOnlyHint": true,
         "title": "Listar cartões de crédito"
       },
-      "description": "Cartões de crédito com limite, fechamento, vencimento e a fatura aberta.",
+      "description": "Cartões de crédito com limite disponível, fechamento, vencimento e a fatura aberta.",
       "inputSchema": {
         "additionalProperties": false,
         "type": "object"
@@ -896,6 +896,7 @@
                   "type": "integer"
                 },
                 "credit_limit": {
+                  "description": "limite disponível (não o limite total do cartão); fica negativo quando há faturas não pagas",
                   "type": "number"
                 },
                 "due_day": {
@@ -1350,7 +1351,7 @@
             ]
           },
           "limit": {
-            "description": "padrão 50, máximo 200",
+            "description": "padrão 50, máximo 100",
             "type": "integer"
           },
           "search": {

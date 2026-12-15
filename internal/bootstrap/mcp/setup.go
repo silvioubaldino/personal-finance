@@ -77,7 +77,7 @@ func deps(reg *registry.Registry, cfg oauth.Config) mcpserver.Deps {
 		invoiceRepo, &invoiceService, creditCardRepo, txManager, limitsValidator)
 	walletService := usecase.NewWallet(walletRepo, limitsValidator)
 	categoryService := usecase.NewCategory(reg.GetCategoryRepository())
-	creditCardService := usecase.NewCreditCard(creditCardRepo, invoiceRepo, txManager, limitsValidator)
+	creditCardService := usecase.NewCreditCard(creditCardRepo, invoiceRepo, movementRepo, txManager, limitsValidator)
 
 	return mcpserver.Deps{
 		DB:               reg.GetDB(),

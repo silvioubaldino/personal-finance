@@ -3,9 +3,11 @@ package usecase
 import (
 	"context"
 	"testing"
+	"time"
 
 	"personal-finance/internal/domain"
 	"personal-finance/internal/domain/fixture"
+	"personal-finance/pkg/clock"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -103,7 +105,7 @@ func TestCreditCard_Add(t *testing.T) {
 
 			tc.mockSetup(mockRepo, mockTxManager)
 
-			useCase := NewCreditCard(mockRepo, mockInvoiceRepo, mockTxManager, nil)
+			useCase := NewCreditCard(mockRepo, mockInvoiceRepo, &MockMovementRepository{}, mockTxManager, nil)
 			result, err := useCase.Add(context.Background(), tc.creditCardInput)
 
 			assert.Equal(t, tc.expectedError, err)
@@ -154,7 +156,7 @@ func TestCreditCard_FindByID(t *testing.T) {
 
 			tc.mockSetup(mockRepo)
 
-			useCase := NewCreditCard(mockRepo, mockInvoiceRepo, mockTxManager, nil)
+			useCase := NewCreditCard(mockRepo, mockInvoiceRepo, &MockMovementRepository{}, mockTxManager, nil)
 			result, err := useCase.FindByID(context.Background(), tc.creditCardID)
 
 			if tc.expectedError != nil {
@@ -214,7 +216,7 @@ func TestCreditCard_FindAll(t *testing.T) {
 
 			tc.mockSetup(mockRepo)
 
-			useCase := NewCreditCard(mockRepo, mockInvoiceRepo, mockTxManager, nil)
+			useCase := NewCreditCard(mockRepo, mockInvoiceRepo, &MockMovementRepository{}, mockTxManager, nil)
 			result, err := useCase.FindAll(context.Background())
 
 			if tc.expectedError != nil {
@@ -295,7 +297,7 @@ func TestCreditCard_Update(t *testing.T) {
 
 			tc.mockSetup(mockRepo, mockTxManager)
 
-			useCase := NewCreditCard(mockRepo, mockInvoiceRepo, mockTxManager, nil)
+			useCase := NewCreditCard(mockRepo, mockInvoiceRepo, &MockMovementRepository{}, mockTxManager, nil)
 			result, err := useCase.Update(context.Background(), tc.creditCardID, tc.creditCardInput)
 
 			assert.Equal(t, tc.expectedError, err)
@@ -346,7 +348,7 @@ func TestCreditCard_Delete(t *testing.T) {
 
 			tc.mockSetup(mockRepo, mockTxManager)
 
-			useCase := NewCreditCard(mockRepo, mockInvoiceRepo, mockTxManager, nil)
+			useCase := NewCreditCard(mockRepo, mockInvoiceRepo, &MockMovementRepository{}, mockTxManager, nil)
 			err := useCase.Delete(context.Background(), tc.creditCardID)
 
 			if tc.expectedError != nil {
@@ -362,76 +364,114 @@ func TestCreditCard_Delete(t *testing.T) {
 }
 
 func TestCreditCard_FindWithOpenInvoices(t *testing.T) {
+	saoPauloTZ, _ := time.LoadLocation("America/Sao_Paulo")
+	midDecember := time.Date(2026, 12, 15, 10, 0, 0, 0, saoPauloTZ)
+	lastMinuteOfDecember := time.Date(2026, 12, 31, 23, 30, 0, 0, saoPauloTZ)
+
+	staleZeroID := uuid.New()
+	staleID := uuid.New()
+	currentID := uuid.New()
+	nextID := uuid.New()
+	advanceID := uuid.New()
+
+	staleZero := fixture.InvoiceMock(fixture.WithID(staleZeroID), fixture.WithInvoiceAmount(0),
+		fixture.WithInvoiceDueDate(time.Date(2025, 11, 9, 0, 0, 0, 0, time.UTC)))
+	stale := fixture.InvoiceMock(fixture.WithID(staleID), fixture.WithInvoiceAmount(-249.57),
+		fixture.WithInvoiceDueDate(time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC)))
+	current := fixture.InvoiceMock(fixture.WithID(currentID), fixture.WithInvoiceAmount(-438.95),
+		fixture.WithInvoiceDueDate(time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)))
+	next := fixture.InvoiceMock(fixture.WithID(nextID), fixture.WithInvoiceAmount(-55.73),
+		fixture.WithInvoiceDueDate(time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC)))
+	advanceDate := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
+	advance := domain.Movement{
+		ID: &advanceID, Amount: -100, Date: &advanceDate, TypePayment: domain.TypePaymentInvoiceAdvancePayment,
+		CreditCardInfo: &domain.CreditCardMovement{InvoiceID: &currentID},
+	}
+
+	type expectedInvoice struct {
+		id        uuid.UUID
+		advance   float64
+		remaining float64
+	}
+
 	tests := map[string]struct {
-		mockSetup                       func(mockRepo *MockCreditCardRepository, mockInvoiceRepo *MockInvoiceRepository)
-		expectedCreditCardsWithInvoices []domain.CreditCardWithOpenInvoices
-		expectedError                   error
+		now           time.Time
+		mockSetup     func(mockRepo *MockCreditCardRepository, mockInvoiceRepo *MockInvoiceRepository, mockMovementRepo *MockMovementRepository)
+		expectedCards int
+		expected      []expectedInvoice
+		expectedError error
 	}{
-		"should find credit cards with open invoices successfully": {
-			mockSetup: func(mockRepo *MockCreditCardRepository, mockInvoiceRepo *MockInvoiceRepository) {
-				creditCards := []domain.CreditCard{
-					fixture.CreditCardMock(fixture.WithCreditCardName("Nubank")),
-				}
+		"should keep only unpaid invoices due from the current month on, oldest due first, with advances": {
+			now: midDecember,
+			mockSetup: func(mockRepo *MockCreditCardRepository, mockInvoiceRepo *MockInvoiceRepository, mockMovementRepo *MockMovementRepository) {
+				creditCards := []domain.CreditCard{fixture.CreditCardMock(fixture.WithCreditCardName("Inter"))}
 				mockRepo.On("FindAll").Return(creditCards, nil)
-
-				openInvoices := []domain.Invoice{
-					fixture.InvoiceMock(fixture.WithInvoiceAmount(500.0)),
-					fixture.InvoiceMock(fixture.WithInvoiceAmount(300.0)),
-				}
-
-				mockInvoiceRepo.On("FindOpenByCreditCard", *creditCards[0].ID).Return(openInvoices, nil)
+				mockInvoiceRepo.On("FindOpenByCreditCard", *creditCards[0].ID).
+					Return([]domain.Invoice{next, staleZero, current, stale}, nil)
+				mockMovementRepo.On("FindAdvancePaymentsByInvoiceIDs", []uuid.UUID{currentID, nextID}).
+					Return(domain.MovementList{advance}, nil)
 			},
-			expectedCreditCardsWithInvoices: []domain.CreditCardWithOpenInvoices{
-				{
-					CreditCard: fixture.CreditCardMock(fixture.WithCreditCardName("Nubank")),
-					OpenInvoices: []domain.Invoice{
-						fixture.InvoiceMock(fixture.WithInvoiceAmount(500.0)),
-						fixture.InvoiceMock(fixture.WithInvoiceAmount(300.0)),
-					},
-				},
+			expectedCards: 1,
+			expected: []expectedInvoice{
+				{id: currentID, advance: -100, remaining: -338.95},
+				{id: nextID, advance: 0, remaining: -55.73},
 			},
-			expectedError: nil,
+		},
+		"should drop a stale unpaid invoice with zero amount": {
+			now: midDecember,
+			mockSetup: func(mockRepo *MockCreditCardRepository, mockInvoiceRepo *MockInvoiceRepository, mockMovementRepo *MockMovementRepository) {
+				creditCards := []domain.CreditCard{fixture.CreditCardMock(fixture.WithCreditCardName("Santander"))}
+				mockRepo.On("FindAll").Return(creditCards, nil)
+				mockInvoiceRepo.On("FindOpenByCreditCard", *creditCards[0].ID).Return([]domain.Invoice{staleZero}, nil)
+			},
+			expectedCards: 1,
+			expected:      []expectedInvoice{},
+		},
+		"should use the Sao Paulo month when UTC already turned the month": {
+			now: lastMinuteOfDecember,
+			mockSetup: func(mockRepo *MockCreditCardRepository, mockInvoiceRepo *MockInvoiceRepository, mockMovementRepo *MockMovementRepository) {
+				creditCards := []domain.CreditCard{fixture.CreditCardMock(fixture.WithCreditCardName("Inter"))}
+				mockRepo.On("FindAll").Return(creditCards, nil)
+				mockInvoiceRepo.On("FindOpenByCreditCard", *creditCards[0].ID).Return([]domain.Invoice{current}, nil)
+				mockMovementRepo.On("FindAdvancePaymentsByInvoiceIDs", []uuid.UUID{currentID}).
+					Return(domain.MovementList{}, nil)
+			},
+			expectedCards: 1,
+			expected:      []expectedInvoice{{id: currentID, advance: 0, remaining: -438.95}},
 		},
 		"should return empty list when no credit cards found": {
-			mockSetup: func(mockRepo *MockCreditCardRepository, mockInvoiceRepo *MockInvoiceRepository) {
+			now: midDecember,
+			mockSetup: func(mockRepo *MockCreditCardRepository, mockInvoiceRepo *MockInvoiceRepository, mockMovementRepo *MockMovementRepository) {
 				mockRepo.On("FindAll").Return([]domain.CreditCard{}, nil)
 			},
-			expectedCreditCardsWithInvoices: []domain.CreditCardWithOpenInvoices{},
-			expectedError:                   nil,
-		},
-		"should return credit cards with empty invoices when no open invoices found": {
-			mockSetup: func(mockRepo *MockCreditCardRepository, mockInvoiceRepo *MockInvoiceRepository) {
-				creditCards := []domain.CreditCard{
-					fixture.CreditCardMock(fixture.WithCreditCardName("Nubank")),
-				}
-				mockRepo.On("FindAll").Return(creditCards, nil)
-				mockInvoiceRepo.On("FindOpenByCreditCard", *creditCards[0].ID).Return([]domain.Invoice{}, nil)
-			},
-			expectedCreditCardsWithInvoices: []domain.CreditCardWithOpenInvoices{
-				{
-					CreditCard:   fixture.CreditCardMock(fixture.WithCreditCardName("Nubank")),
-					OpenInvoices: []domain.Invoice{},
-				},
-			},
-			expectedError: nil,
+			expectedCards: 0,
 		},
 		"should fail when repo.FindAll returns error": {
-			mockSetup: func(mockRepo *MockCreditCardRepository, mockInvoiceRepo *MockInvoiceRepository) {
+			now: midDecember,
+			mockSetup: func(mockRepo *MockCreditCardRepository, mockInvoiceRepo *MockInvoiceRepository, mockMovementRepo *MockMovementRepository) {
 				mockRepo.On("FindAll").Return([]domain.CreditCard{}, assert.AnError)
 			},
-			expectedCreditCardsWithInvoices: []domain.CreditCardWithOpenInvoices{},
-			expectedError:                   assert.AnError,
+			expectedError: assert.AnError,
 		},
 		"should fail when FindOpenByCreditCard returns error": {
-			mockSetup: func(mockRepo *MockCreditCardRepository, mockInvoiceRepo *MockInvoiceRepository) {
-				creditCards := []domain.CreditCard{
-					fixture.CreditCardMock(fixture.WithCreditCardName("Nubank")),
-				}
+			now: midDecember,
+			mockSetup: func(mockRepo *MockCreditCardRepository, mockInvoiceRepo *MockInvoiceRepository, mockMovementRepo *MockMovementRepository) {
+				creditCards := []domain.CreditCard{fixture.CreditCardMock(fixture.WithCreditCardName("Nubank"))}
 				mockRepo.On("FindAll").Return(creditCards, nil)
 				mockInvoiceRepo.On("FindOpenByCreditCard", *creditCards[0].ID).Return([]domain.Invoice{}, assert.AnError)
 			},
-			expectedCreditCardsWithInvoices: []domain.CreditCardWithOpenInvoices{},
-			expectedError:                   assert.AnError,
+			expectedError: assert.AnError,
+		},
+		"should fail when advance payments lookup returns error": {
+			now: midDecember,
+			mockSetup: func(mockRepo *MockCreditCardRepository, mockInvoiceRepo *MockInvoiceRepository, mockMovementRepo *MockMovementRepository) {
+				creditCards := []domain.CreditCard{fixture.CreditCardMock(fixture.WithCreditCardName("Nubank"))}
+				mockRepo.On("FindAll").Return(creditCards, nil)
+				mockInvoiceRepo.On("FindOpenByCreditCard", *creditCards[0].ID).Return([]domain.Invoice{current}, nil)
+				mockMovementRepo.On("FindAdvancePaymentsByInvoiceIDs", []uuid.UUID{currentID}).
+					Return(domain.MovementList{}, assert.AnError)
+			},
+			expectedError: assert.AnError,
 		},
 	}
 
@@ -439,29 +479,33 @@ func TestCreditCard_FindWithOpenInvoices(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			mockRepo := &MockCreditCardRepository{}
 			mockInvoiceRepo := &MockInvoiceRepository{}
+			mockMovementRepo := &MockMovementRepository{}
 			mockTxManager := &MockTransactionManager{}
 
-			tc.mockSetup(mockRepo, mockInvoiceRepo)
+			tc.mockSetup(mockRepo, mockInvoiceRepo, mockMovementRepo)
 
-			useCase := NewCreditCard(mockRepo, mockInvoiceRepo, mockTxManager, nil)
-			result, err := useCase.FindWithOpenInvoices(context.Background())
+			useCase := NewCreditCard(mockRepo, mockInvoiceRepo, mockMovementRepo, mockTxManager, nil)
+			result, err := useCase.FindWithOpenInvoices(clock.WithNow(context.Background(), tc.now))
 
 			if tc.expectedError != nil {
-				assert.Error(t, err)
-			} else {
-				assert.Equal(t, tc.expectedError, err)
-				assert.Equal(t, len(tc.expectedCreditCardsWithInvoices), len(result))
-				for i, expectedCardWithInvoices := range tc.expectedCreditCardsWithInvoices {
-					assert.Equal(t, expectedCardWithInvoices.CreditCard.Name, result[i].CreditCard.Name)
-					assert.Equal(t, len(expectedCardWithInvoices.OpenInvoices), len(result[i].OpenInvoices))
-					for j, expectedInvoice := range expectedCardWithInvoices.OpenInvoices {
-						assert.Equal(t, expectedInvoice.Amount, result[i].OpenInvoices[j].Amount)
-					}
-				}
+				assert.ErrorIs(t, err, tc.expectedError)
+				return
 			}
-
+			assert.NoError(t, err)
+			assert.Len(t, result, tc.expectedCards)
+			if tc.expectedCards == 0 {
+				return
+			}
+			assert.Len(t, result[0].OpenInvoices, len(tc.expected))
+			for i, want := range tc.expected {
+				got := result[0].OpenInvoices[i]
+				assert.Equal(t, want.id, *got.ID)
+				assert.Equal(t, want.advance, got.AdvancePaidAmount)
+				assert.Equal(t, want.remaining, got.RemainingAmount)
+			}
 			mockRepo.AssertExpectations(t)
 			mockInvoiceRepo.AssertExpectations(t)
+			mockMovementRepo.AssertExpectations(t)
 		})
 	}
 }

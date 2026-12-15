@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,7 +15,9 @@ import (
 	"personal-finance/internal/usecase"
 
 	"github.com/google/uuid"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
 
@@ -294,4 +297,18 @@ func post(h http.Handler, token, body string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec
+}
+
+func TestJSONResultCarriesConfirmationInText(t *testing.T) {
+	out := PrepareOut{ConfirmationID: "c-1", ExpiresAt: "2026-12-15T21:00:00Z", Summary: "Criar despesa", Changes: []Change{}, Effects: []Change{}, Warnings: []string{}}
+
+	res, got, err := jsonResult("Criar despesa\n\nNada foi gravado.", out)
+
+	require.NoError(t, err)
+	assert.Equal(t, out, got)
+	require.Len(t, res.Content, 2)
+	var back PrepareOut
+	require.NoError(t, json.Unmarshal([]byte(res.Content[1].(*sdk.TextContent).Text), &back))
+	assert.Equal(t, out, back)
+	assert.Equal(t, "Criar despesa\n\nNada foi gravado.", res.Content[0].(*sdk.TextContent).Text)
 }

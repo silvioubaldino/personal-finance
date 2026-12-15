@@ -137,7 +137,8 @@ Cenário: get_context devolve plano e carteira padrão
 
 Cenário: tool devolve estruturado e texto
   Quando o cliente chama qualquer tool de leitura
-  Então a resposta traz structuredContent conforme o outputSchema e um text curto em pt-BR
+  Então a resposta traz structuredContent conforme o outputSchema e, no content, um text curto em
+    pt-BR seguido do mesmo resultado em JSON
 
 Cenário: período maior que 24 meses
   Quando o cliente pede from/to com mais de 24 meses
@@ -146,7 +147,7 @@ Cenário: período maior que 24 meses
 Cenário: paginação
   Dado mais de 50 Movements no período
   Quando o cliente chama list_movements sem limit
-  Então recebe 50 itens e um cursor; limit acima de 200 responde invalid_input
+  Então recebe 50 itens e um cursor; limit acima de 100 responde invalid_input
 
 Cenário: entidade de outro usuário não vaza
   Quando o cliente chama get_movement ou get_invoice com id de outro User
@@ -318,7 +319,7 @@ O golden file de `tools/list` trava descrições, annotations e schemas (contrat
 - [x] `/mcp`: Bearer, 401 `resource_metadata`, 405, verify em uma query, `instructions`, filtro por escopo
 - [x] Rate limit 120/min por conexão e log por tool call sem argumentos
 - [x] 12 tools de leitura com `title`, `readOnlyHint`, `outputSchema`, `structuredContent` + `text`
-- [x] Sanitização de texto (`description` ≤ 200) e limites (24 meses, `limit` 50/200 + `cursor`)
+- [x] Sanitização de texto (`description` ≤ 200) e limites (24 meses, `limit` 50/100 + `cursor`)
 - [x] Golden file de `tools/list`
 - [x] Suíte de integração OAuth portada + unit das tools (handler/paginação/período/sanitizador) + e2e com as 12 tools no Postgres
 - [x] `CHANGELOG.md`

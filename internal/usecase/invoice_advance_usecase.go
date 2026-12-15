@@ -179,7 +179,15 @@ func (uc Invoice) withAdvancePayment(ctx context.Context, invoice domain.Invoice
 	return invoices[0], nil
 }
 
+type advancePaymentFinder interface {
+	FindAdvancePaymentsByInvoiceIDs(ctx context.Context, invoiceIDs []uuid.UUID) (domain.MovementList, error)
+}
+
 func (uc Invoice) withAdvancePayments(ctx context.Context, invoices []domain.Invoice) ([]domain.Invoice, error) {
+	return withAdvancePayments(ctx, uc.movementRepo, invoices)
+}
+
+func withAdvancePayments(ctx context.Context, repo advancePaymentFinder, invoices []domain.Invoice) ([]domain.Invoice, error) {
 	ids := make([]uuid.UUID, 0, len(invoices))
 	for _, invoice := range invoices {
 		if invoice.ID != nil {
@@ -190,7 +198,7 @@ func (uc Invoice) withAdvancePayments(ctx context.Context, invoices []domain.Inv
 		return invoices, nil
 	}
 
-	movements, err := uc.movementRepo.FindAdvancePaymentsByInvoiceIDs(ctx, ids)
+	movements, err := repo.FindAdvancePaymentsByInvoiceIDs(ctx, ids)
 	if err != nil {
 		return nil, fmt.Errorf("error finding advance payments: %w", err)
 	}
