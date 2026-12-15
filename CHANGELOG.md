@@ -13,6 +13,8 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+## Release - v1.27.0 - 15-12-2026
+
 - Fixed the AI assistant reading a credit card's available limit as its total limit [PR#263](https://github.com/silvioubaldino/personal-finance/pull/263)
 - Fixed the server starting with an incomplete database when a migration fails; the boot now stops with an error [PR#261](https://github.com/silvioubaldino/personal-finance/pull/261)
 - Changed the AI assistant's movement list to return at most 100 movements per page (was 200) [PR#262](https://github.com/silvioubaldino/personal-finance/pull/262)
