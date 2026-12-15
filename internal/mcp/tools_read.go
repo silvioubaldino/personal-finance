@@ -286,7 +286,7 @@ type ListMovementsIn struct {
 	CategoryID   string `json:"category_id,omitempty"`
 	IsPaid       *bool  `json:"is_paid,omitempty"`
 	Search       string `json:"search,omitempty" jsonschema:"trecho da descrição (sem diferenciar maiúsculas)"`
-	Limit        int    `json:"limit,omitempty" jsonschema:"padrão 50, máximo 200"`
+	Limit        int    `json:"limit,omitempty" jsonschema:"padrão 50, máximo 100"`
 	Cursor       string `json:"cursor,omitempty" jsonschema:"next_cursor da página anterior"`
 }
 

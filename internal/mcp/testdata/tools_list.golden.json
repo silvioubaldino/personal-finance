@@ -1350,7 +1350,7 @@
             ]
           },
           "limit": {
-            "description": "padrão 50, máximo 200",
+            "description": "padrão 50, máximo 100",
             "type": "integer"
           },
           "search": {
