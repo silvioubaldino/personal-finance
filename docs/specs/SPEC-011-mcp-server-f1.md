@@ -137,7 +137,8 @@ Cenário: get_context devolve plano e carteira padrão
 
 Cenário: tool devolve estruturado e texto
   Quando o cliente chama qualquer tool de leitura
-  Então a resposta traz structuredContent conforme o outputSchema e um text curto em pt-BR
+  Então a resposta traz structuredContent conforme o outputSchema e, no content, um text curto em
+    pt-BR seguido do mesmo resultado em JSON
 
 Cenário: período maior que 24 meses
   Quando o cliente pede from/to com mais de 24 meses
