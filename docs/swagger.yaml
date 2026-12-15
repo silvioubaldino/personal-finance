@@ -77,6 +77,8 @@ tags:
     description: Dispositivos para push notifications
   - name: Agent
     description: Agente de finanças pessoais com IA (chat, memórias, conversas)
+  - name: MCP
+    description: Conexões do servidor MCP (Claude conectado à conta), consentimento OAuth e atividade de escrita
   - name: Health
     description: Health check
 
@@ -2748,6 +2750,280 @@ paths:
           description: Erro de validação
         "500":
           description: Erro interno
+
+  # ─────────────────────────────────────────
+  # MCP
+  # ─────────────────────────────────────────
+
+  /v2/mcp/authorize/requests/{id}:
+    get:
+      tags: [MCP]
+      summary: Detalhes de um pedido de autorização OAuth pendente
+      description: Usado pela tela de consentimento. 403 se o usuário não está no beta do MCP; 404 se o pedido expirou ou já foi decidido.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Pedido pendente
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  client_name:
+                    type: string
+                  redirect_host:
+                    type: string
+                  scopes:
+                    type: array
+                    items:
+                      type: string
+                      enum: [finance:read, finance:write]
+                  expires_at:
+                    type: string
+                    format: date-time
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Pedido inexistente, expirado ou já decidido
+
+  /v2/mcp/authorize/requests/{id}/decision:
+    post:
+      tags: [MCP]
+      summary: Aprovar ou negar um pedido de autorização OAuth
+      description: "`finance:read` é sempre concedido na aprovação; `finance:write` só se estiver pedido e escolhido em `scopes`."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approve]
+              properties:
+                approve:
+                  type: boolean
+                scopes:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: Decisão registrada (devolve o redirect para o cliente)
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Pedido inexistente, expirado ou já decidido
+
+  /v2/mcp/connections:
+    get:
+      tags: [MCP]
+      summary: Listar conexões MCP ativas do usuário
+      responses:
+        "200":
+          description: Conexões ativas, da usada mais recentemente para a mais antiga
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                    client_name:
+                      type: string
+                    scopes:
+                      type: array
+                      items:
+                        type: string
+                    created_at:
+                      type: string
+                      format: date-time
+                    last_used_at:
+                      type: string
+                      format: date-time
+                      nullable: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    delete:
+      tags: [MCP]
+      summary: Desconectar todas as conexões MCP do usuário
+      responses:
+        "204":
+          description: Conexões e tokens revogados
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v2/mcp/connections/{id}:
+    delete:
+      tags: [MCP]
+      summary: Revogar uma conexão MCP
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Conexão e tokens revogados
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Conexão inexistente ou de outro usuário
+
+  /v2/mcp/connections/{id}/activity:
+    get:
+      tags: [MCP]
+      summary: Atividade de escrita de uma conexão MCP
+      description: |
+        Escritas confirmadas (`committed`) feitas pela conexão, da mais recente para a mais antiga.
+        Conexão revogada continua legível pelo `id` até a limpeza de 12 meses.
+        Textos vindos dos dados saem sanitizados.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Valores acima de 100 são limitados a 100
+        - name: cursor
+          in: query
+          schema:
+            type: string
+          description: "`next_cursor` da resposta anterior (opaco)"
+      responses:
+        "200":
+          description: Página de atividade
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                          description: WriteConfirmation
+                        tool:
+                          type: string
+                          enum: [prepare_movements, prepare_movement_update, prepare_internal_transfer, prepare_estimate]
+                        summary:
+                          type: string
+                        changes:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              label:
+                                type: string
+                              before:
+                                type: string
+                                nullable: true
+                              after:
+                                type: string
+                                nullable: true
+                        app_url:
+                          type: string
+                        committed_at:
+                          type: string
+                          format: date-time
+                  next_cursor:
+                    type: string
+                    nullable: true
+        "400":
+          description: limit ou cursor inválido
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Conexão inexistente ou de outro usuário
+
+  /admin/users/{id}/mcp:
+    put:
+      tags: [Admin Users]
+      summary: Habilitar ou desabilitar o MCP (beta) de um usuário
+      description: Requer Firebase token com role `admin`.
+      parameters:
+        - $ref: "#/components/parameters/UserIDPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled:
+                  type: boolean
+      responses:
+        "200":
+          description: Flag atualizada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user_id:
+                    type: string
+                  mcp_enabled:
+                    type: boolean
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Usuário não encontrado
+
+  /jobs/mcp-cleanup:
+    post:
+      tags: [Jobs]
+      summary: Limpar dados técnicos do MCP
+      description: Remove pedidos de autorização e tokens expirados, clientes órfãos, escritas pendentes expiradas e escritas com mais de 12 meses. Requer header x-api-key.
+      security:
+        - ApiKeyAuth: []
+      responses:
+        "204":
+          description: Limpeza executada
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 
 # ─────────────────────────────────────────
 # COMPONENTS

@@ -14,6 +14,7 @@ import (
 	"personal-finance/internal/usecase"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 type (
@@ -63,6 +64,9 @@ type Deps struct {
 	Recurrents  RecurrentReader
 	Limits      LimitsReader
 	Now         func() time.Time
+
+	DB               *gorm.DB
+	NewWriteServices func(tx *gorm.DB) WriteServices
 }
 
 const (
@@ -105,9 +109,11 @@ func mapErr(err error) error {
 	case errors.As(err, &te):
 		return err
 	case errors.Is(err, domain.ErrNotFound), errors.Is(err, repository.ErrMovementNotFound),
-		errors.Is(err, repository.ErrInvoiceNotFound):
+		errors.Is(err, repository.ErrInvoiceNotFound), errors.Is(err, repository.ErrWalletNotFound),
+		errors.Is(err, repository.ErrCreditCardNotFound), errors.Is(err, repository.ErrCategoryNotFound),
+		errors.Is(err, repository.ErrSubCategoryNotFound), errors.Is(err, gorm.ErrRecordNotFound):
 		return notFound()
-	case errors.Is(err, domain.ErrInvalidInput):
+	case errors.Is(err, domain.ErrInvalidInput), errors.Is(err, repository.ErrInvalidMovementData):
 		return invalidInput("entrada inválida")
 	default:
 		return &ToolError{Code: "internal_error", Message: "falha ao consultar o Personal Finance; tente de novo"}
@@ -115,7 +121,7 @@ func mapErr(err error) error {
 }
 
 func parseDate(field, s string) (time.Time, error) {
-	t, err := time.ParseInLocation(dateLayout, s, saoPaulo)
+	t, err := time.Parse(dateLayout, s)
 	if err != nil {
 		return time.Time{}, invalidInput(field + " deve ser YYYY-MM-DD")
 	}
@@ -183,7 +189,7 @@ func dateStr(t *time.Time) string {
 	if t == nil || t.IsZero() {
 		return ""
 	}
-	return t.In(saoPaulo).Format(dateLayout)
+	return t.Format(dateLayout)
 }
 
 func idStr(id *uuid.UUID) string {

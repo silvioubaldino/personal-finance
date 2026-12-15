@@ -15,6 +15,7 @@ import (
 	"personal-finance/pkg/metrics"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 func Setup(r *gin.Engine, reg *registry.Registry) {
@@ -69,17 +70,48 @@ func deps(reg *registry.Registry, cfg oauth.Config) mcpserver.Deps {
 	creditCardService := usecase.NewCreditCard(creditCardRepo, invoiceRepo, txManager, limitsValidator)
 
 	return mcpserver.Deps{
-		WebAppURL:   cfg.WebAppURL,
-		Wallets:     walletService,
-		Categories:  categoryService,
-		CreditCards: creditCardService,
-		Movements:   &movementService,
-		Movement:    movementRepo,
-		Invoices:    &invoiceService,
-		Summary:     usecase.NewDashboard(movementRepo, reg.GetEstimateRepository(), &invoiceService),
+		DB:               reg.GetDB(),
+		NewWriteServices: writeServices,
+		WebAppURL:        cfg.WebAppURL,
+		Wallets:          walletService,
+		Categories:       categoryService,
+		CreditCards:      creditCardService,
+		Movements:        &movementService,
+		Movement:         movementRepo,
+		Invoices:         &invoiceService,
+		Summary:          usecase.NewDashboard(movementRepo, reg.GetEstimateRepository(), &invoiceService),
 		Estimates: usecase.NewEstimate(reg.GetEstimateRepository(), reg.GetCategoryRepository(),
 			reg.GetSubCategoryRepository(), movementRepo, &invoiceService),
 		Recurrents: recurrentRepo,
 		Limits:     usecase.NewLimits(walletRepo, creditCardRepo, movementRepo, recurrentRepo),
+	}
+}
+
+func writeServices(tx *gorm.DB) mcpserver.WriteServices {
+	reg := registry.NewRegistry(tx)
+	movementRepo := reg.GetMovementRepository()
+	walletRepo := reg.GetWalletRepository()
+	creditCardRepo := reg.GetCreditCardRepository()
+	invoiceRepo := reg.GetInvoiceRepository()
+	txManager := reg.GetTransactionManager()
+	limitsValidator := reg.GetPlanLimitsValidator()
+
+	invoiceService := usecase.NewInvoice(invoiceRepo, creditCardRepo, walletRepo, movementRepo, txManager)
+	movementService := usecase.NewMovement(movementRepo, reg.GetRecurrentMovementRepository(), walletRepo,
+		reg.GetSubCategoryRepository(), invoiceRepo, &invoiceService, creditCardRepo, txManager, limitsValidator)
+	transferService := usecase.NewTransfer(movementRepo, walletRepo, txManager, limitsValidator)
+
+	return mcpserver.WriteServices{
+		Tx:       tx,
+		Movement: &movementService,
+		Transfer: &transferService,
+		Estimate: usecase.NewEstimate(reg.GetEstimateRepository(), reg.GetCategoryRepository(),
+			reg.GetSubCategoryRepository(), movementRepo, &invoiceService),
+		Wallets:       walletRepo,
+		Categories:    reg.GetCategoryRepository(),
+		SubCategories: reg.GetSubCategoryRepository(),
+		CreditCards:   creditCardRepo,
+		Invoices:      invoiceRepo,
+		Movements:     movementRepo,
 	}
 }

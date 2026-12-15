@@ -142,11 +142,16 @@ func register(t *testing.T, h http.Handler) string {
 
 func authorize(t *testing.T, h http.Handler, clientID string) string {
 	t.Helper()
+	return authorizeScope(t, h, clientID, "finance:read")
+}
+
+func authorizeScope(t *testing.T, h http.Handler, clientID, scope string) string {
+	t.Helper()
 	sum := sha256.Sum256([]byte(eVerifier))
 	q := url.Values{
 		"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {eCallback},
 		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"},
-		"state": {"s"}, "scope": {"finance:read"}, "resource": {eBase + "/mcp"},
+		"state": {"s"}, "scope": {scope}, "resource": {eBase + "/mcp"},
 	}
 	rec := do(h, httptest.NewRequest(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil))
 	require.Equal(t, http.StatusFound, rec.Code, rec.Body.String())
@@ -157,8 +162,13 @@ func authorize(t *testing.T, h http.Handler, clientID string) string {
 
 func approve(t *testing.T, app http.Handler, reqID string) string {
 	t.Helper()
+	return approveScopes(t, app, reqID, `["finance:read"]`)
+}
+
+func approveScopes(t *testing.T, app http.Handler, reqID, scopes string) string {
+	t.Helper()
 	rec := do(app, httptest.NewRequest(http.MethodPost, "/v2/mcp/authorize/requests/"+reqID+"/decision",
-		strings.NewReader(`{"approve":true,"scopes":["finance:read"]}`)))
+		strings.NewReader(`{"approve":true,"scopes":`+scopes+`}`)))
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var m map[string]string
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &m))

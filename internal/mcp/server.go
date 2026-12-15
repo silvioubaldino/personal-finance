@@ -1,8 +1,11 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -40,10 +43,14 @@ func principalFrom(ctx context.Context) *oauth.Principal {
 	return p
 }
 
-type callGuard struct{ calls *rateLimiter }
+type callGuard struct{ calls, prepares *rateLimiter }
 
 func (g *callGuard) allow(p *oauth.Principal, now time.Time) bool {
 	return g.calls.Allow(p.ConnectionID, now)
+}
+
+func (g *callGuard) allowPrepare(p *oauth.Principal, now time.Time) bool {
+	return g.prepares.Allow(p.ConnectionID, now)
 }
 
 func NewServer(d Deps) (*sdk.Server, toolScope) {
@@ -55,8 +62,9 @@ func NewServer(d Deps) (*sdk.Server, toolScope) {
 		},
 	)
 	scopes := toolScope{}
-	guard := &callGuard{calls: newRateLimiter(callsPerMinute, time.Minute)}
+	guard := &callGuard{calls: newRateLimiter(callsPerMinute, time.Minute), prepares: newRateLimiter(preparesPerMin, time.Minute)}
 	registerReadTools(srv, scopes, guard, d)
+	registerWriteTools(srv, scopes, guard, d)
 
 	srv.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
 		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
@@ -83,10 +91,10 @@ func NewServer(d Deps) (*sdk.Server, toolScope) {
 }
 
 func NewHandler(o Options) http.Handler {
-	srv, _ := NewServer(o.Deps)
+	srv, scopes := NewServer(o.Deps)
 	stream := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv },
 		&sdk.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
-	h := &handler{cfg: o.Config, verifier: o.Verifier, stream: stream}
+	h := &handler{cfg: o.Config, verifier: o.Verifier, stream: stream, scopes: scopes}
 	h.allowedOrigins = map[string]bool{"https://claude.ai": true, "https://claude.com": true, "https://chatgpt.com": true}
 	if o.Config.WebAppURL != "" {
 		h.allowedOrigins[o.Config.WebAppURL] = true
@@ -99,6 +107,63 @@ type handler struct {
 	verifier       TokenVerifier
 	stream         http.Handler
 	allowedOrigins map[string]bool
+	scopes         toolScope
+}
+
+const maxRPCBody = 1 << 20
+
+type rpcMessage struct {
+	Method string `json:"method"`
+	Params struct {
+		Name string `json:"name"`
+	} `json:"params"`
+}
+
+func calledTools(body []byte) []string {
+	trimmed := bytes.TrimSpace(body)
+	var msgs []rpcMessage
+	if len(trimmed) > 0 && trimmed[0] == '[' {
+		if err := json.Unmarshal(trimmed, &msgs); err != nil {
+			return nil
+		}
+	} else {
+		var m rpcMessage
+		if err := json.Unmarshal(trimmed, &m); err != nil {
+			return nil
+		}
+		msgs = []rpcMessage{m}
+	}
+	var names []string
+	for _, m := range msgs {
+		if m.Method == "tools/call" {
+			names = append(names, m.Params.Name)
+		}
+	}
+	return names
+}
+
+func (h *handler) lacksWriteScope(w http.ResponseWriter, r *http.Request, pr *oauth.Principal) (denied bool, failed bool) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRPCBody))
+	if err != nil {
+		writeJSONError(w, http.StatusRequestEntityTooLarge, "corpo muito grande")
+		return false, true
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	if pr.HasScope(oauth.ScopeWrite) {
+		return false, false
+	}
+	for _, name := range calledTools(body) {
+		if h.scopes[name] == oauth.ScopeWrite {
+			return true, false
+		}
+	}
+	return false, false
+}
+
+func (h *handler) insufficientScope(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="`+oauth.ScopeRead+` `+oauth.ScopeWrite+
+		`", resource_metadata="`+h.cfg.ResourceMetadataURL()+`"`)
+	writeJSONError(w, http.StatusForbidden, "insufficient_scope")
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -124,6 +189,13 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		log.ErrorContext(r.Context(), "mcp verify token", log.Err(err))
 		writeJSONError(w, http.StatusInternalServerError, "erro interno")
+		return
+	}
+
+	if denied, failed := h.lacksWriteScope(w, r, pr); failed {
+		return
+	} else if denied {
+		h.insufficientScope(w)
 		return
 	}
 
