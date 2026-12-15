@@ -1,6 +1,7 @@
 package oauth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -20,14 +22,17 @@ const (
 	ScopeWrite   = "finance:write"
 	scopeOffline = "offline_access"
 
-	accessTokenTTL     = time.Hour
-	refreshTokenTTL    = 30 * 24 * time.Hour
-	authRequestTTL     = 10 * time.Minute
-	codeTTL            = 5 * time.Minute
-	maxOrphanClients   = 500
-	orphanClientTTL    = time.Hour
-	lastUsedResolution = time.Minute
-	maxFormBytes       = 64 << 10
+	accessTokenTTL          = time.Hour
+	refreshTokenTTL         = 30 * 24 * time.Hour
+	authRequestTTL          = 10 * time.Minute
+	codeTTL                 = 5 * time.Minute
+	refreshReuseTolerance   = 30 * time.Second
+	recentLoginWindow       = 5 * time.Minute
+	listRevokedWindowMonths = 12
+	maxOrphanClients        = 500
+	orphanClientTTL         = time.Hour
+	lastUsedResolution      = time.Minute
+	maxFormBytes            = 64 << 10
 )
 
 type Server struct {
@@ -35,23 +40,55 @@ type Server struct {
 	db  *gorm.DB
 	now func() time.Time
 
+	limits   ipLimiters
+	notifier ConnectionNotifier
+
 	lastCleanup atomic.Int64
 }
 
+type ConnectionNotifier interface {
+	ConnectionCreated(ctx context.Context, userID, clientName string, connectionID uuid.UUID) error
+}
+
 func New(db *gorm.DB, cfg Config) *Server {
-	return &Server{cfg: cfg, db: db, now: time.Now}
+	return &Server{cfg: cfg, db: db, now: time.Now, limits: newIPLimiters()}
+}
+
+func (s *Server) WithNotifier(n ConnectionNotifier) *Server {
+	s.notifier = n
+	return s
 }
 
 func (s *Server) Config() Config { return s.cfg }
 
 func (s *Server) RegisterPublic(r gin.IRoutes) {
-	r.GET("/.well-known/oauth-protected-resource", s.protectedResource)
-	r.GET("/.well-known/oauth-protected-resource/mcp", s.protectedResource)
-	r.GET("/.well-known/oauth-authorization-server", s.authorizationServer)
-	r.POST("/oauth/register", s.register)
-	r.GET("/oauth/authorize", s.authorize)
-	r.POST("/oauth/token", s.token)
-	r.POST("/oauth/revoke", s.revoke)
+	for path, h := range map[string]gin.HandlerFunc{
+		"/.well-known/oauth-protected-resource":     s.protectedResource,
+		"/.well-known/oauth-protected-resource/mcp": s.protectedResource,
+		"/.well-known/oauth-authorization-server":   s.authorizationServer,
+	} {
+		r.GET(path, h)
+		r.OPTIONS(path, discoveryPreflight)
+	}
+	r.GET("/oauth/authorize", s.ipLimit(s.limits.authorize, true), s.authorize)
+
+	endpoints := []struct {
+		path    string
+		handler gin.HandlerFunc
+		limit   gin.HandlerFunc
+	}{
+		{"/oauth/register", s.register, s.ipLimit(s.limits.register, false)},
+		{"/oauth/token", s.token, s.ipLimit(s.limits.token, false)},
+		{"/oauth/revoke", s.revoke, s.ipLimit(s.limits.revoke, false)},
+	}
+	for _, e := range endpoints {
+		guards := []gin.HandlerFunc{s.originGuard(), s.corsGuard("POST, OPTIONS", formCORSHeaders)}
+		if e.limit != nil {
+			guards = append(guards, e.limit)
+		}
+		r.OPTIONS(e.path, append(guards[:2:2], func(c *gin.Context) { c.Status(http.StatusNoContent) })...)
+		r.POST(e.path, append(guards, e.handler)...)
+	}
 }
 
 func (s *Server) RegisterApp(r gin.IRoutes) {

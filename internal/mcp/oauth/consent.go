@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"personal-finance/internal/mcp/safetext"
 	"personal-finance/internal/plataform/authentication"
 	"personal-finance/pkg/log"
 
@@ -35,13 +36,41 @@ const authRequestSelect = `
 const (
 	msgRequestGone = "pedido de conexão expirado; refaça pela sua IA"
 	msgNotInBeta   = "conectar uma IA ainda não está disponível para sua conta"
+	msgReauth      = "reauth_required"
+
+	notifyTimeout = 5 * time.Second
+
+	maxClientNameRunes = 100
 )
 
+func (s *Server) recentLogin(ctx context.Context) bool {
+	a, ok := authentication.AuthFromContext(ctx)
+	if !ok || a.AuthTime.IsZero() {
+		return false
+	}
+	return s.now().Sub(a.AuthTime) <= recentLoginWindow
+}
+
+func (s *Server) notifyConnection(ctx context.Context, userID, clientName string, connectionID uuid.UUID) {
+	if s.notifier == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), notifyTimeout)
+	defer cancel()
+	if err := s.notifier.ConnectionCreated(ctx, userID, safetext.Clean(clientName, maxClientNameRunes), connectionID); err != nil {
+		log.ErrorContext(ctx, "mcp connection push", log.Err(err))
+	}
+}
+
 func clientDisplayName(n *string) string {
-	if n == nil || *n == "" {
+	if n == nil {
 		return "Aplicativo sem nome"
 	}
-	return *n
+	name := safetext.Clean(*n, maxClientNameRunes)
+	if name == "" {
+		return "Aplicativo sem nome"
+	}
+	return name
 }
 
 func (s *Server) betaEnabled(ctx context.Context, db *gorm.DB, userID string) (bool, error) {
@@ -115,7 +144,8 @@ func (s *Server) decide(c *gin.Context) {
 	ctx := c.Request.Context()
 	uid := authentication.UserIDFromContext(ctx)
 
-	var redirectTo string
+	var redirectTo, clientName string
+	var approvedConn uuid.UUID
 	var httpStatus int
 	var msg string
 	txErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -148,6 +178,10 @@ func (s *Server) decide(c *gin.Context) {
 			httpStatus, msg = http.StatusForbidden, msgNotInBeta
 			return nil
 		}
+		if !s.recentLogin(ctx) {
+			httpStatus, msg = http.StatusUnauthorized, msgReauth
+			return nil
+		}
 		var connIDText string
 		if err := tx.Raw(`
 			INSERT INTO oauth_connections(client_id, user_id, scopes, resource)
@@ -167,6 +201,7 @@ func (s *Server) decide(c *gin.Context) {
 			return err
 		}
 		redirectTo = withQuery(row.RedirectURI, map[string]string{"code": code, "state": row.State})
+		approvedConn, clientName = connID, clientDisplayName(row.ClientName)
 		return nil
 	})
 	if txErr != nil {
@@ -180,6 +215,7 @@ func (s *Server) decide(c *gin.Context) {
 	}
 	if req.Approve {
 		log.InfoContext(ctx, "mcp connection approved")
+		go s.notifyConnection(context.WithoutCancel(ctx), uid, clientName, approvedConn)
 	}
 	c.JSON(http.StatusOK, gin.H{"redirect_to": redirectTo})
 }

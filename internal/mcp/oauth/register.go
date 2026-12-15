@@ -4,8 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
-	"strings"
 	"unicode/utf8"
+
+	"personal-finance/internal/mcp/safetext"
 
 	"github.com/gin-gonic/gin"
 )
@@ -30,12 +31,12 @@ func (s *Server) register(c *gin.Context) {
 	}
 	for _, uri := range req.RedirectURIs {
 		if validateRedirectURI(uri) != nil || !redirectAllowed(s.cfg.AllowedRedirectURIs, uri) {
-			writeOAuthError(c, http.StatusBadRequest, "invalid_redirect_uri", "redirect_uri não permitido: "+uri)
+			writeOAuthError(c, http.StatusBadRequest, "invalid_redirect_uri", "redirect_uri não permitido")
 			return
 		}
 	}
-	req.ClientName = strings.TrimSpace(req.ClientName)
-	if utf8.RuneCountInString(req.ClientName) > 100 {
+	req.ClientName = safetext.Clean(req.ClientName, 0)
+	if utf8.RuneCountInString(req.ClientName) > maxClientNameRunes {
 		writeOAuthError(c, http.StatusBadRequest, "invalid_client_metadata", "client_name deve ter até 100 caracteres")
 		return
 	}
@@ -62,6 +63,23 @@ func (s *Server) register(c *gin.Context) {
 
 	ctx := c.Request.Context()
 	s.MaybeCleanup(ctx)
+	ip := clientKey(c)
+	if s.cfg.DCROrphansPerIP > 0 {
+		mine, oldest, err := s.orphanClientsOfIP(ctx, ip)
+		if err != nil {
+			writeOAuthError(c, http.StatusInternalServerError, "server_error", "erro interno")
+			return
+		}
+		if mine >= int64(s.cfg.DCROrphansPerIP) {
+			retry := orphanClientTTL
+			if oldest != nil {
+				retry = oldest.Add(orphanClientTTL).Sub(s.now())
+			}
+			setRetryAfter(c, retry)
+			writeOAuthError(c, http.StatusTooManyRequests, "rate_limited", "muitos registros sem uso deste IP; tente de novo depois do Retry-After")
+			return
+		}
+	}
 	n, err := s.countOrphanClients(ctx)
 	if err == nil && n >= maxOrphanClients {
 		if err = s.deleteOrphanClients(ctx); err == nil {
@@ -84,8 +102,8 @@ func (s *Server) register(c *gin.Context) {
 		name = req.ClientName
 	}
 	if err := s.db.WithContext(ctx).Exec(
-		`INSERT INTO oauth_clients(client_id, client_name, redirect_uris, created_at) VALUES (?, ?, ?, ?)`,
-		clientID, name, StringArray(slices.Clone(req.RedirectURIs)), now).Error; err != nil {
+		`INSERT INTO oauth_clients(client_id, client_name, redirect_uris, created_at, registered_ip) VALUES (?, ?, ?, ?, ?)`,
+		clientID, name, StringArray(slices.Clone(req.RedirectURIs)), now, ip).Error; err != nil {
 		writeOAuthError(c, http.StatusInternalServerError, "server_error", "erro interno")
 		return
 	}

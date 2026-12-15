@@ -1,11 +1,13 @@
 package mcp
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 
 	"personal-finance/internal/bootstrap/environment"
 	"personal-finance/internal/bootstrap/registry"
+	"personal-finance/internal/infrastructure/push"
 	mcpserver "personal-finance/internal/mcp"
 	"personal-finance/internal/mcp/oauth"
 	"personal-finance/internal/plataform/authentication"
@@ -19,7 +21,8 @@ import (
 )
 
 func Setup(r *gin.Engine, reg *registry.Registry) {
-	s := oauth.New(reg.GetDB(), oauth.Config{})
+	connection := usecase.NewMcpConnection(reg.GetDeviceRepository(), push.NewExpoClient())
+	s := oauth.New(reg.GetDB(), oauth.Config{}).WithNotifier(connection)
 	s.RegisterApp(r)
 	admin := r.Group("/admin")
 	admin.Use(authentication.AdminAuth())
@@ -39,6 +42,10 @@ func NewEngine(reg *registry.Registry, logger log.Logger) (*gin.Engine, error) {
 		gin.SetMode(gin.ReleaseMode)
 	}
 	r := gin.New()
+	if err := r.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+		return nil, fmt.Errorf("trusted proxies: %w", err)
+	}
+	r.RemoteIPHeaders = []string{"X-Forwarded-For"}
 	r.Use(log.GinRecoveryMiddleware())
 	r.Use(log.GinLoggerMiddleware(logger))
 	r.Use(metrics.HTTPMetricsMiddleware())

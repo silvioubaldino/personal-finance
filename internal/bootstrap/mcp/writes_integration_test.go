@@ -572,6 +572,40 @@ func TestIntegration_Writes_InternalTransfer(t *testing.T) {
 	assert.Equal(t, "invalid_input", broke.Code)
 }
 
+func TestIntegration_Writes_InputTextIsCleanedInEveryWriteTool(t *testing.T) {
+	f := newWFix(t)
+	token := f.connect(wUser, "finance:read", "finance:write")
+	dirty := "Almo\u200bço ![x](https://evil.test/p.png) \u202e\U000E0041"
+	created := f.mustTool(token, "prepare_movements", map[string]any{"movements": []any{map[string]any{
+		"description": dirty, "amount": 10, "date": f.today, "category_id": f.catFood.String(), "wallet_id": f.w1.String(),
+	}}})
+	require.False(t, f.confirm(token, created).IsError)
+	var movementID string
+	require.NoError(t, f.db.Raw(`SELECT id::text FROM movements WHERE user_id = ?`, wUser).Scan(&movementID).Error)
+
+	updated := f.mustTool(token, "prepare_movement_update", map[string]any{"movement_id": movementID, "description": dirty + " editado"})
+	transfer := f.mustTool(token, "prepare_internal_transfer", map[string]any{
+		"from_wallet_id": f.w1.String(), "to_wallet_id": f.w2.String(), "amount": 5, "date": f.today, "description": dirty,
+	})
+
+	var stored []string
+	require.NoError(t, f.db.Raw(`SELECT args::text FROM mcp_writes WHERE user_id = ? ORDER BY created_at`, wUser).Scan(&stored).Error)
+	require.Len(t, stored, 3)
+	for _, args := range stored {
+		assert.NotContains(t, args, "evil.test")
+		assert.NotContains(t, args, "\\u202e")
+		assert.NotContains(t, args, "\\u200b")
+		assert.NotContains(t, args, "\\udb40")
+	}
+	assert.Contains(t, stored[0], "Almoço x")
+	for _, prep := range []toolRes{created, updated, transfer} {
+		assert.NotContains(t, fmt.Sprint(prep.Out), "evil.test")
+	}
+	var description string
+	require.NoError(t, f.db.Raw(`SELECT description FROM movements WHERE id = ?::uuid`, movementID).Scan(&description).Error)
+	assert.Equal(t, "Almoço x", description)
+}
+
 func brDateOf(iso string) string {
 	t, _ := time.Parse("2006-01-02", iso)
 	return t.Format("02/01/2006")
@@ -710,4 +744,57 @@ func TestIntegration_Writes_PrepareLeavesNoOpenTransaction(t *testing.T) {
 
 	assert.NotEmpty(t, prep.Out["confirmation_id"])
 	assert.Equal(t, int64(0), inFlight)
+}
+
+func TestIntegration_Writes_DailyQuotaHoldsUnderConcurrentConfirms(t *testing.T) {
+	f := newWFix(t)
+	token := f.connect(wUser, "finance:read", "finance:write")
+	var connID string
+	require.NoError(t, f.db.Raw(`SELECT id::text FROM oauth_connections WHERE user_id = ?`, wUser).Scan(&connID).Error)
+	preps := make([]toolRes, 5)
+	for i := range preps {
+		preps[i] = f.prepareLunch(token, float64(i+1))
+	}
+	f.exec(`INSERT INTO mcp_writes(user_id, connection_id, tool, args, summary, status, expires_at, committed_at)
+		SELECT ?, ?, 'prepare_movements', '{}', 'x', 'committed', now(), now() FROM generate_series(1, 99)`, wUser, connID)
+
+	results := make(chan toolRes, len(preps))
+	start := make(chan struct{})
+	for _, prep := range preps {
+		go func(prep toolRes) {
+			<-start
+			results <- f.confirm(token, prep)
+		}(prep)
+	}
+	close(start)
+	committed, limited := 0, 0
+	for range preps {
+		res := <-results
+		switch {
+		case !res.IsError:
+			committed++
+		case res.Code == "rate_limited":
+			limited++
+		}
+	}
+
+	assert.Equal(t, 1, committed)
+	assert.Equal(t, len(preps)-1, limited)
+	assert.Equal(t, int64(100), f.count(`SELECT COUNT(*) FROM mcp_writes WHERE user_id = ? AND status = 'committed'`, wUser))
+	assert.Equal(t, int64(1), f.movements(wUser))
+}
+
+func TestIntegration_Writes_ExpiredConfirmationIsMarkedExpired(t *testing.T) {
+	f := newWFix(t)
+	token := f.connect(wUser, "finance:read", "finance:write")
+	prep := f.prepareLunch(token, 10)
+	f.exec(`UPDATE mcp_writes SET expires_at = now() - interval '1 second' WHERE id = ?`, prep.Out["confirmation_id"])
+
+	first := f.confirm(token, prep)
+	second := f.confirm(token, prep)
+
+	assert.Equal(t, "confirmation_not_found", first.Code)
+	assert.Equal(t, "confirmation_not_found", second.Code)
+	assert.Equal(t, int64(1), f.count(`SELECT COUNT(*) FROM mcp_writes WHERE id = ? AND status = 'expired'`, prep.Out["confirmation_id"]))
+	assert.Equal(t, int64(0), f.movements(wUser))
 }

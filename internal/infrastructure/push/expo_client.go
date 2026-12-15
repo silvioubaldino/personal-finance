@@ -55,6 +55,10 @@ func NewExpoClient() *ExpoClient {
 }
 
 func (c *ExpoClient) Send(ctx context.Context, tokens []string, title, body string) (SendResult, error) {
+	return c.SendWithData(ctx, tokens, title, body, nil)
+}
+
+func (c *ExpoClient) SendWithData(ctx context.Context, tokens []string, title, body string, data any) (SendResult, error) {
 	if len(tokens) == 0 {
 		return SendResult{}, nil
 	}
@@ -65,6 +69,7 @@ func (c *ExpoClient) Send(ctx context.Context, tokens []string, title, body stri
 			To:    token,
 			Title: title,
 			Body:  body,
+			Data:  data,
 		}
 	}
 

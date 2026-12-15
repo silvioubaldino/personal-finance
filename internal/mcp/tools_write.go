@@ -339,6 +339,7 @@ func (d Deps) confirmWrite(ctx context.Context, _ *sdk.CallToolRequest, in Confi
 	}
 
 	var res ConfirmWriteOut
+	expired := false
 	txErr := d.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		row, err := lockWrite(ctx, tx, id, pr.ConnectionID)
 		if err != nil {
@@ -354,10 +355,16 @@ func (d Deps) confirmWrite(ctx context.Context, _ *sdk.CallToolRequest, in Confi
 			}
 			res = storedResult(row)
 			return nil
-		case row.Status != statusPending || !row.ExpiresAt.After(now):
+		case row.Status == statusPending && !row.ExpiresAt.After(now):
+			expired = true
+			return markWriteExpired(ctx, tx, row.ID)
+		case row.Status != statusPending:
 			return confirmationNotFound()
 		case in.Summary != row.Summary:
 			return summaryMismatch()
+		}
+		if err := lockUserQuota(ctx, tx, pr.UserID); err != nil {
+			return err
 		}
 		if err := d.checkDailyQuota(ctx, tx, pr.UserID); err != nil {
 			return err
@@ -383,6 +390,9 @@ func (d Deps) confirmWrite(ctx context.Context, _ *sdk.CallToolRequest, in Confi
 	})
 	if txErr != nil {
 		return nil, ConfirmWriteOut{}, d.mapWriteErr(txErr)
+	}
+	if expired {
+		return nil, ConfirmWriteOut{}, confirmationNotFound()
 	}
 	return textResult("Escrita aplicada: " + res.Summary), res, nil
 }

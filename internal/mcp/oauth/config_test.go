@@ -1,0 +1,143 @@
+package oauth_test
+
+import (
+	"testing"
+
+	"personal-finance/internal/mcp/oauth"
+
+	"github.com/stretchr/testify/assert"
+)
+
+func TestConfig_OriginAllowed(t *testing.T) {
+	type (
+		input struct {
+			webAppURL string
+			origin    string
+		}
+		expected struct {
+			allowed bool
+		}
+	)
+
+	tests := map[string]struct {
+		// input
+		input input
+		// expected
+		expected expected
+	}{
+		"should allow claude.ai":                       {input: input{webAppURL: "https://app.test", origin: "https://claude.ai"}, expected: expected{allowed: true}},
+		"should allow claude.com":                      {input: input{webAppURL: "https://app.test", origin: "https://claude.com"}, expected: expected{allowed: true}},
+		"should allow chatgpt.com":                     {input: input{webAppURL: "https://app.test", origin: "https://chatgpt.com"}, expected: expected{allowed: true}},
+		"should allow the web app origin":              {input: input{webAppURL: "https://app.test", origin: "https://app.test"}, expected: expected{allowed: true}},
+		"should reject an unknown origin":              {input: input{webAppURL: "https://app.test", origin: "https://evil.example"}, expected: expected{allowed: false}},
+		"should reject a lookalike subdomain":          {input: input{webAppURL: "https://app.test", origin: "https://claude.ai.evil.example"}, expected: expected{allowed: false}},
+		"should reject the null origin":                {input: input{webAppURL: "https://app.test", origin: "null"}, expected: expected{allowed: false}},
+		"should reject http for an allowlisted host":   {input: input{webAppURL: "https://app.test", origin: "http://claude.ai"}, expected: expected{allowed: false}},
+		"should reject empty origin against empty web": {input: input{webAppURL: "", origin: ""}, expected: expected{allowed: false}},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			cfg := oauth.Config{WebAppURL: tc.input.webAppURL}
+
+			// Act
+			allowed := cfg.OriginAllowed(tc.input.origin)
+
+			// Assert
+			assert.Equal(t, tc.expected.allowed, allowed)
+		})
+	}
+}
+
+func TestLoadConfig_TrustedProxies(t *testing.T) {
+	type (
+		input struct {
+			proxies string
+		}
+		expected struct {
+			proxies []string
+			failed  bool
+		}
+	)
+
+	tests := map[string]struct {
+		// input
+		input input
+		// expected
+		expected expected
+	}{
+		"should default to the Cloud Run internal range and loopback": {
+			input:    input{proxies: ""},
+			expected: expected{proxies: []string{"169.254.0.0/16", "127.0.0.1/32", "::1/128"}},
+		},
+		"should accept CIDRs and plain IPs": {
+			input:    input{proxies: "10.0.0.0/8, 192.168.1.1"},
+			expected: expected{proxies: []string{"10.0.0.0/8", "192.168.1.1"}},
+		},
+		"should reject an invalid entry": {
+			input:    input{proxies: "not-an-ip"},
+			expected: expected{failed: true},
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			env := map[string]string{
+				"MCP_PUBLIC_BASE_URL": "https://mcp.test",
+				"WEB_APP_URL":         "https://app.test",
+				"MCP_TRUSTED_PROXIES": tc.input.proxies,
+			}
+
+			// Act
+			cfg, err := oauth.LoadConfig(true, func(k string) string { return env[k] })
+
+			// Assert
+			assert.Equal(t, tc.expected.failed, err != nil)
+			assert.Equal(t, tc.expected.proxies, cfg.TrustedProxies)
+		})
+	}
+}
+
+func TestLoadConfig_DCROrphansPerIP(t *testing.T) {
+	type (
+		input struct {
+			value string
+		}
+		expected struct {
+			limit  int
+			failed bool
+		}
+	)
+
+	tests := map[string]struct {
+		// input
+		input input
+		// expected
+		expected expected
+	}{
+		"should default to 20":         {input: input{value: ""}, expected: expected{limit: 20}},
+		"should accept a custom value": {input: input{value: "5"}, expected: expected{limit: 5}},
+		"should reject zero":           {input: input{value: "0"}, expected: expected{limit: 20, failed: true}},
+		"should reject a non-number":   {input: input{value: "muitos"}, expected: expected{limit: 20, failed: true}},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			env := map[string]string{
+				"MCP_PUBLIC_BASE_URL":    "https://mcp.test",
+				"WEB_APP_URL":            "https://app.test",
+				"MCP_DCR_ORPHANS_PER_IP": tc.input.value,
+			}
+
+			// Act
+			cfg, err := oauth.LoadConfig(true, func(k string) string { return env[k] })
+
+			// Assert
+			assert.Equal(t, tc.expected.failed, err != nil)
+			assert.Equal(t, tc.expected.limit, cfg.DCROrphansPerIP)
+		})
+	}
+}

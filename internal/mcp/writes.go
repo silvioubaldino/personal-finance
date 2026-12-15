@@ -17,6 +17,7 @@ const (
 
 	statusPending   = "pending"
 	statusCommitted = "committed"
+	statusExpired   = "expired"
 )
 
 type writeRow struct {
@@ -79,6 +80,15 @@ func markWriteCommitted(ctx context.Context, tx *gorm.DB, row *writeRow, after a
 		WHERE id = ? AND status = 'pending' AND connection_id = ? AND expires_at > ?`,
 		afterJSON, formatUUIDArray(ids), appURL, now, row.ID, row.ConnectionID, now)
 	return res.RowsAffected == 1, res.Error
+}
+
+func markWriteExpired(ctx context.Context, tx *gorm.DB, id uuid.UUID) error {
+	return tx.WithContext(ctx).Exec(`UPDATE mcp_writes SET status = ? WHERE id = ? AND status = ?`,
+		statusExpired, id, statusPending).Error
+}
+
+func lockUserQuota(ctx context.Context, tx *gorm.DB, userID string) error {
+	return tx.WithContext(ctx).Exec(`SELECT pg_advisory_xact_lock(hashtextextended('mcp_writes_quota:' || ?, 0))`, userID).Error
 }
 
 func countCommittedToday(ctx context.Context, db *gorm.DB, userID string, now time.Time) (int64, error) {
