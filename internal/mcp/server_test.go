@@ -156,6 +156,31 @@ func TestHandler_CallRunsAsConnectionOwnerAndSanitizes(t *testing.T) {
 	assert.Equal(t, "https://app.test/wallets", wallet["app_url"])
 }
 
+func TestHandler_ReadToolsMirrorStructuredContentInText(t *testing.T) {
+	tests := []struct {
+		tool    string
+		summary string
+	}{
+		{"list_wallets", "1 carteira(s)."},
+		{"get_context", "Hoje é 14/12/2026; plano free."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.tool, func(t *testing.T) {
+			h := newTestHandler(&fakeWallets{})
+
+			_, m := rpc(t, h, tokRead, "tools/call", map[string]any{"name": tt.tool, "arguments": map[string]any{}})
+
+			res := m["result"].(map[string]any)
+			content := res["content"].([]any)
+			require.Len(t, content, 2)
+			assert.Equal(t, tt.summary, content[0].(map[string]any)["text"])
+			var mirrored map[string]any
+			require.NoError(t, json.Unmarshal([]byte(content[1].(map[string]any)["text"].(string)), &mirrored))
+			assert.Equal(t, res["structuredContent"], mirrored)
+		})
+	}
+}
+
 func TestHandler_GetContextUsesConnectionPlan(t *testing.T) {
 	h := newTestHandler(&fakeWallets{})
 
