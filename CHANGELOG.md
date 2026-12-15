@@ -13,6 +13,8 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+## Release - v1.26.1 - 15-12-2026
+
 - Fixed database migrations not running on deploy in production: the migrations path now resolves inside the image [PR#254](https://github.com/silvioubaldino/personal-finance/pull/254)
 
 ## Release - v1.26.0 - 15-12-2026
