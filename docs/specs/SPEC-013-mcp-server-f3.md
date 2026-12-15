@@ -119,6 +119,13 @@ Cenário: rate limit por IP
   E o IP vem do X-Forwarded-For pelo proxy confiável do Gin: um X-Forwarded-For forjado pelo cliente não
     troca a chave do limite
 
+Cenário: limite de clientes órfãos por IP no DCR
+  Dado um IP com 20 clientes órfãos (registrados e nunca ativados) na última hora
+  Quando ele chama POST /oauth/register
+  Então a api responde 429 rate_limited com Retry-After até o órfão mais antigo completar 1 h
+  E outro IP não é afetado, cliente ativado deixa de contar e cliente antigo sem IP não conta
+  E o teto global de 500 órfãos segue como está
+
 Cenário: govulncheck no CI
   Quando o CI roda
   Então o job govulncheck ./... falha o build com vulnerabilidade alcançável
@@ -132,7 +139,7 @@ Expostos (definidos em `AYD-008@context`, não redefinidos aqui):
   login antigo; push na aprovação.
 - `GET /v2/mcp/connections`: novo campo `revoked_at`, mais as desconectadas com atividade.
 - `POST /oauth/token` (`refresh_token`): tolerância de 30 s.
-- `POST /oauth/register`: `client_name` limpo.
+- `POST /oauth/register`: `client_name` limpo; `429` por IP com 20 clientes órfãos (decisão do dono, ainda fora do AYD).
 - `429` com `Retry-After` em `/oauth/authorize|register|token`; `403` por `Origin`; CORS por endpoint.
 
 Consumidos: ID token do Firebase (`auth_time`); infra de push existente (Expo, `user_devices`).
@@ -162,13 +169,19 @@ Detalhes de F3 acordados para esta SPEC (dentro do contrato do AYD):
   (`RemoteIPHeaders`). O Cloud Run acrescenta o IP real à direita do `X-Forwarded-For`; o Gin devolve o
   primeiro IP não confiável da direita para a esquerda, então entradas forjadas à esquerda não valem.
   Se um balanceador do Google passar a ficar na frente, a faixa dele entra em `MCP_TRUSTED_PROXIES`.
+- **Órfãos por IP no DCR:** `oauth_clients.registered_ip` (IP confiável, o mesmo do rate limit) guarda
+  de onde veio o registro. Órfão = cliente sem conexão, mesma definição do teto global e da limpeza;
+  vale a janela do teto global (1 h, o `orphanClientTTL`). Com `MCP_DCR_ORPHANS_PER_IP` (padrão 20)
+  ou mais órfãos do IP na janela, `/oauth/register` responde `429` com `Retry-After` até o mais antigo
+  sair da janela. Clientes antigos sem IP não contam. O teto global de 500 continua.
 - **Rate limit por IP:** janela deslizante em memória (`internal/mcp/ratelimit`, o mesmo do limite por
   conexão, agora genérico). `Retry-After` em segundos até a entrada mais antiga sair da janela.
   `/oauth/revoke` fica só com `Origin`/CORS (o AYD não lista limite para ele).
 
 ## Modelo de dados / componentes afetados
 
-Sem migration.
+Migration `030_oauth_clients_registered_ip` (up/down): coluna `registered_ip` (nullable) e índice parcial em
+`oauth_clients`.
 
 - `internal/mcp/oauth/` — `guard.go` (Origin, CORS, rate limit por IP), `token.go` (tolerância),
   `consent.go` (login recente, push, nome limpo), `connections.go` (lista com desconectadas),
@@ -211,7 +224,8 @@ usa o `auth_time` que o Firebase já põe no ID token, exposto no `AuthContext`.
 interface estreita (`ConnectionNotifier`) implementada por um usecase sobre a infra de push existente,
 ligada só na api normal (onde roda a decisão).
 
-**Deploy:** sem migration. `MCP_TRUSTED_PROXIES` é opcional (o padrão cobre o Cloud Run sem
+**Deploy:** a migration 030 roda na api normal (`RUN_MIGRATIONS`) e deve estar aplicada **antes** de o
+`api-mcp` receber a imagem nova. `MCP_DCR_ORPHANS_PER_IP` é opcional. `MCP_TRUSTED_PROXIES` é opcional (o padrão cobre o Cloud Run sem
 balanceador); conferir nos logs do `api-mcp` que o rate limit enxerga IPs diferentes por cliente antes de
 abrir a F4.
 
@@ -252,6 +266,7 @@ abrir a F4.
 - [x] Limpeza Unicode do `client_name` (DCR e saída) e teste das três tools de escrita
 - [x] `Origin` → 403 em `/mcp` e `/oauth/token|register|revoke`
 - [x] CORS por endpoint (discovery `*`; token/register/revoke e `/mcp` só allowlist; authorize sem CORS)
+- [x] Limite de clientes órfãos por IP no DCR (`MCP_DCR_ORPHANS_PER_IP`, migration 030)
 - [x] Rate limit por IP (30/60/120 por minuto), `429` + `Retry-After`, proxy confiável no Gin
 - [x] Job `govulncheck` no CI (`.github/workflows/govulncheck.yml`, `make vulncheck`)
 - [x] Revisão de segurança dedicada; achados altos corrigidos; baixos listados
@@ -260,7 +275,7 @@ abrir a F4.
 - [x] `CHANGELOG.md`
 - [ ] Rodar `govulncheck ./...` no CI e tratar o que aparecer (não foi possível rodar local: o host
       `vuln.go.dev` é bloqueado no ambiente de desenvolvimento)
-- [ ] Deploy manual (produção, atrás da flag): sem migration; conferir IPs distintos no rate limit do
+- [ ] Deploy manual (produção, atrás da flag): migration 030 antes do `api-mcp`; conferir IPs distintos no rate limit do
       `api-mcp` e ajustar `MCP_TRUSTED_PROXIES` se houver balanceador na frente
 
 ---
@@ -301,7 +316,7 @@ testes novos. Nenhum achado de severidade alta ficou aberto.
 
 | # | Sev. | Pendência | Sugestão |
 |---|---|---|---|
-| P1 | Média | Teto global de 500 clientes órfãos (`/oauth/register`): um atacante (60/min por IP, mais com vários IPs) enche o teto em ~9 min e bloqueia novos registros por até 1 h (TTL do órfão). Só afeta a conexão de novas IAs, não dados | Decisão de produto: cota de órfãos por IP, TTL menor ou teto maior. Pede decisão do dono antes de mudar |
+| P1 | Média | **Resolvido.** Teto global de 500 clientes órfãos: um IP enchia o teto em ~9 min e bloqueava novos registros por até 1 h | Limite de 20 órfãos por IP na janela do teto (`MCP_DCR_ORPHANS_PER_IP`); o teto global fica como defesa contra muitos IPs |
 | P2 | Baixa | `/oauth/revoke` não tem limite por IP (o AYD só lista authorize/register/token). Exige token de 256 bits para ter efeito, mas cada chamada faz uma consulta | Incluir no AYD (ex.: 120/min) se a revisão de abuso pedir |
 | P3 | Baixa | Conexões revogadas não são apagadas (só as escritas, aos 12 meses); a lista as esconde depois da janela, mas as linhas ficam | Estender `/jobs/mcp-cleanup` para apagar revogadas há > 12 meses |
 | P4 | Baixa | A linhagem de refresh pode bifurcar dentro dos 30 s (dois pares válidos), como o contrato prevê; um token roubado e usado nessa janela não é detectado | Aceito pelo AYD; observar métricas de `TOKEN_REUSE` |

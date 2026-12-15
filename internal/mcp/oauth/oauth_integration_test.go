@@ -957,3 +957,45 @@ func TestIntegration_LegacyDirtyClientNameIsCleanedOnOutput(t *testing.T) {
 	require.Len(t, h.notifier.sent, 1)
 	assert.Equal(t, "Claude x", h.notifier.sent[0].clientName)
 }
+
+func TestIntegration_RegisterLimitsOrphanClientsPerIP(t *testing.T) {
+	h := newHarness(t)
+	h.s.cfg.DCROrphansPerIP = 3
+	registerFrom := func(ip string) *httptest.ResponseRecorder {
+		b, _ := json.Marshal(map[string]any{"redirect_uris": []string{tCallback}, "client_name": "Claude"})
+		req := httptest.NewRequest(http.MethodPost, "/oauth/register", bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Forwarded-For", ip)
+		return serve(h.pub, req)
+	}
+	for i := 0; i < 3; i++ {
+		require.Equal(t, http.StatusCreated, registerFrom("203.0.113.9").Code)
+	}
+	require.NoError(t, h.db.Exec(`INSERT INTO oauth_clients(client_id, redirect_uris) VALUES ('legado', '{}')`).Error)
+
+	blocked := registerFrom("203.0.113.9")
+	otherIP := registerFrom("203.0.113.10")
+	h.advance(30 * time.Minute)
+	stillBlocked := registerFrom("203.0.113.9")
+	h.advance(31 * time.Minute)
+	afterTTL := registerFrom("203.0.113.9")
+
+	assert.Equal(t, http.StatusTooManyRequests, blocked.Code)
+	assert.Equal(t, "rate_limited", body(blocked)["error"])
+	assert.Equal(t, "3600", blocked.Header().Get("Retry-After"))
+	assert.Equal(t, http.StatusCreated, otherIP.Code)
+	assert.Equal(t, http.StatusTooManyRequests, stillBlocked.Code)
+	assert.Equal(t, "1800", stillBlocked.Header().Get("Retry-After"))
+	assert.Equal(t, http.StatusCreated, afterTTL.Code)
+}
+
+func TestIntegration_ActivatedClientsDoNotCountAsOrphans(t *testing.T) {
+	h := newHarness(t)
+	h.s.cfg.DCROrphansPerIP = 2
+	h.connect(tUserA, []string{ScopeRead})
+	h.connect(tUserA, []string{ScopeRead})
+
+	rec := h.register(tCallback)
+
+	assert.Equal(t, http.StatusCreated, rec.Code)
+}

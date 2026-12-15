@@ -88,11 +88,7 @@ func (s *Server) ipLimit(l *ratelimit.Limiter[string], page bool) gin.HandlerFun
 		if ok {
 			return
 		}
-		secs := int(math.Ceil(retry.Seconds()))
-		if secs < 1 {
-			secs = 1
-		}
-		c.Header("Retry-After", strconv.Itoa(secs))
+		setRetryAfter(c, retry)
 		if page {
 			c.String(http.StatusTooManyRequests, "muitas tentativas; aguarde um instante e tente de novo")
 		} else {
@@ -100,4 +96,12 @@ func (s *Server) ipLimit(l *ratelimit.Limiter[string], page bool) gin.HandlerFun
 		}
 		c.Abort()
 	}
+}
+
+func setRetryAfter(c *gin.Context, d time.Duration) {
+	secs := int(math.Ceil(d.Seconds()))
+	if secs < 1 {
+		secs = 1
+	}
+	c.Header("Retry-After", strconv.Itoa(secs))
 }

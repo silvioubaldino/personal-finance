@@ -58,3 +58,14 @@ func (s *Server) countOrphanClients(ctx context.Context) (int64, error) {
 	err := s.db.WithContext(ctx).Raw(`SELECT COUNT(*) FROM oauth_clients c WHERE ` + orphanClientCond).Scan(&n).Error
 	return n, err
 }
+
+func (s *Server) orphanClientsOfIP(ctx context.Context, ip string) (int64, *time.Time, error) {
+	var row struct {
+		N      int64      `gorm:"column:n"`
+		Oldest *time.Time `gorm:"column:oldest"`
+	}
+	err := s.db.WithContext(ctx).Raw(`SELECT COUNT(*) AS n, MIN(c.created_at) AS oldest FROM oauth_clients c
+		WHERE c.registered_ip = ? AND c.created_at >= ? AND `+orphanClientCond,
+		ip, s.now().Add(-orphanClientTTL)).Scan(&row).Error
+	return row.N, row.Oldest, err
+}

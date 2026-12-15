@@ -99,3 +99,45 @@ func TestLoadConfig_TrustedProxies(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadConfig_DCROrphansPerIP(t *testing.T) {
+	type (
+		input struct {
+			value string
+		}
+		expected struct {
+			limit  int
+			failed bool
+		}
+	)
+
+	tests := map[string]struct {
+		// input
+		input input
+		// expected
+		expected expected
+	}{
+		"should default to 20":         {input: input{value: ""}, expected: expected{limit: 20}},
+		"should accept a custom value": {input: input{value: "5"}, expected: expected{limit: 5}},
+		"should reject zero":           {input: input{value: "0"}, expected: expected{limit: 20, failed: true}},
+		"should reject a non-number":   {input: input{value: "muitos"}, expected: expected{limit: 20, failed: true}},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			env := map[string]string{
+				"MCP_PUBLIC_BASE_URL":    "https://mcp.test",
+				"WEB_APP_URL":            "https://app.test",
+				"MCP_DCR_ORPHANS_PER_IP": tc.input.value,
+			}
+
+			// Act
+			cfg, err := oauth.LoadConfig(true, func(k string) string { return env[k] })
+
+			// Assert
+			assert.Equal(t, tc.expected.failed, err != nil)
+			assert.Equal(t, tc.expected.limit, cfg.DCROrphansPerIP)
+		})
+	}
+}

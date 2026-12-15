@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -16,7 +17,10 @@ type Config struct {
 	WebAppURL           string
 	AllowedRedirectURIs []string
 	TrustedProxies      []string
+	DCROrphansPerIP     int
 }
+
+const DefaultDCROrphansPerIP = 20
 
 const DefaultTrustedProxies = "169.254.0.0/16,127.0.0.1/32,::1/128"
 
@@ -65,6 +69,15 @@ func LoadConfig(production bool, get func(string) string) (Config, error) {
 	}
 	if len(c.AllowedRedirectURIs) == 0 {
 		return c, errors.New("MCP_ALLOWED_REDIRECT_URIS: nenhum redirect_uri válido")
+	}
+
+	c.DCROrphansPerIP = DefaultDCROrphansPerIP
+	if raw := strings.TrimSpace(get("MCP_DCR_ORPHANS_PER_IP")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 {
+			return c, errors.New("MCP_DCR_ORPHANS_PER_IP: deve ser um inteiro maior que zero")
+		}
+		c.DCROrphansPerIP = n
 	}
 
 	proxies := strings.TrimSpace(get("MCP_TRUSTED_PROXIES"))
