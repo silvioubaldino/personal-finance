@@ -71,7 +71,7 @@ type Deps struct {
 
 const (
 	defaultLimit  = 50
-	maxLimit      = 200
+	maxLimit      = 100
 	maxPeriodDays = 731
 	dateLayout    = "2006-01-02"
 )

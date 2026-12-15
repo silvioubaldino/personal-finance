@@ -343,7 +343,8 @@ func TestPage(t *testing.T) {
 	}{
 		{"padrão 50", 120, 0, "", 0, 50, "50", false},
 		{"última página", 120, 50, "100", 100, 120, "", false},
-		{"limite acima do teto", 10, 201, "", 0, 0, "", true},
+		{"limite no teto", 150, 100, "", 0, 100, "100", false},
+		{"limite acima do teto", 10, 101, "", 0, 0, "", true},
 		{"cursor inválido", 10, 5, "abc", 0, 0, "", true},
 	}
 	for _, tt := range tests {
