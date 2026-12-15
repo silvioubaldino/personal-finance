@@ -11,12 +11,14 @@ import (
 func Setup(r *gin.Engine, registry *registry.Registry) {
 	creditCardRepo := registry.GetCreditCardRepository()
 	invoiceRepo := registry.GetInvoiceRepository()
+	movementRepo := registry.GetMovementRepository()
 	txManager := registry.GetTransactionManager()
 	limitsValidator := registry.GetPlanLimitsValidator()
 
 	creditCardService := usecase.NewCreditCard(
 		creditCardRepo,
 		invoiceRepo,
+		movementRepo,
 		txManager,
 		limitsValidator,
 	)
