@@ -254,5 +254,5 @@ Conferir `GET /v2/mcp/connect-info` em produção depois do deploy.
       ./test/acceptance/...`: 169 cenários / 1455 passos); CI `acceptance` verde
 - [ ] Deploy manual na ordem da seção Deploy: web F4; `MCP_PUBLIC_BASE_URL` na api normal; `api-mcp`
       F4 e depois `api` F4; conferir `connect-info`
-- [ ] Migration que remove `users.mcp_enabled` (PR próprio, depois do deploy da F4)
+- [x] Migration que remove `users.mcp_enabled` (PR próprio, depois do deploy da F4)
 - [ ] Submissão nos diretórios (owner; ver `docs/mcp-directories/`)
