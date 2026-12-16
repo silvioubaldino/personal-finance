@@ -736,7 +736,7 @@ func TestIntegration_Writes_ScopeAndToolList(t *testing.T) {
 	recRead := do(f.engine, rpcReq(readOnly, "tools/call", map[string]any{"name": "get_context", "arguments": map[string]any{}}))
 
 	assert.Len(t, listRead["tools"], 12)
-	assert.Len(t, listFull["tools"], 17)
+	assert.Len(t, listFull["tools"], 19)
 	for _, rr := range []*httptest.ResponseRecorder{rec, recConfirm} {
 		assert.Equal(t, http.StatusForbidden, rr.Code)
 		assert.Equal(t, `Bearer error="insufficient_scope", scope="finance:read finance:write", resource_metadata="`+eBase+`/.well-known/oauth-protected-resource"`,

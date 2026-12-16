@@ -110,6 +110,8 @@ func writeServices(tx *gorm.DB) mcpserver.WriteServices {
 	movementService := usecase.NewMovement(movementRepo, reg.GetRecurrentMovementRepository(), walletRepo,
 		reg.GetSubCategoryRepository(), invoiceRepo, &invoiceService, creditCardRepo, txManager, limitsValidator)
 	transferService := usecase.NewTransfer(movementRepo, walletRepo, txManager, limitsValidator)
+	importService := usecase.NewStatementUseCase(nil, nil, movementRepo, reg.GetCategoryRepository(), limitsValidator, nil,
+		&invoiceService, invoiceRepo, creditCardRepo, txManager, walletRepo)
 
 	return mcpserver.WriteServices{
 		Tx:       tx,
@@ -123,5 +125,6 @@ func writeServices(tx *gorm.DB) mcpserver.WriteServices {
 		CreditCards:   creditCardRepo,
 		Invoices:      invoiceRepo,
 		Movements:     movementRepo,
+		Import:        importService,
 	}
 }

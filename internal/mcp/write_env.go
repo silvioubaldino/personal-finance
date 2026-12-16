@@ -55,6 +55,13 @@ type (
 		FindByID(ctx context.Context, id uuid.UUID) (domain.Movement, error)
 		FindByInstallmentGroupFromNumber(ctx context.Context, groupID uuid.UUID, fromNumber int) (domain.MovementList, error)
 	}
+	StatementImporter interface {
+		ApplyImportRules(ctx context.Context, result *domain.StatementExtractResult, creditCardID *uuid.UUID)
+		SuggestCategoryFromHistory(ctx context.Context, description string) (*uuid.UUID, *uuid.UUID, error)
+		ImportHashes(ctx context.Context, scopeKey string, movements []domain.ExtractedMovement) ([]string, map[string]bool, error)
+		Confirm(ctx context.Context, input domain.StatementConfirmInput) (domain.StatementConfirmResult, error)
+		ConfirmInvoice(ctx context.Context, input domain.InvoiceConfirmInput) (domain.StatementConfirmResult, error)
+	}
 )
 
 type WriteServices struct {
@@ -68,6 +75,7 @@ type WriteServices struct {
 	CreditCards   CreditCardFinder
 	Invoices      InvoiceFinder
 	Movements     MovementFinder
+	Import        StatementImporter
 }
 
 type outcome struct {
@@ -123,6 +131,8 @@ func (d Deps) mapWriteErr(err error) error {
 		return invalidInput("compras no cartão ficam pendentes até o pagamento da fatura")
 	case errors.Is(err, usecase.ErrSameWalletTransfer):
 		return invalidInput("as carteiras de origem e destino devem ser diferentes")
+	case errors.Is(err, usecase.ErrInvoiceAlreadyPaid):
+		return invalidInput("a fatura já está paga; importe no app")
 	case errors.Is(err, domain.ErrConflict):
 		return invalidInput("a operação conflita com o estado atual (por exemplo, compra de fatura já paga); ajuste no app")
 	default:
