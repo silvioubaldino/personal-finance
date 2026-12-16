@@ -184,6 +184,7 @@ type StatementConfirmResult struct {
 	Skipped                int      `json:"skipped"`
 	InvoicePaymentsCreated int      `json:"invoice_payments_created"`
 	Errors                 []string `json:"errors,omitempty"`
+	LimitReached           bool     `json:"-"`
 }
 
 type CategorySuggestion struct {

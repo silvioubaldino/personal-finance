@@ -200,15 +200,7 @@ func (u *StatementUseCase) Extract(
 		result.Warnings = append(result.Warnings, domain.ExtractWarning{Type: domain.WarningLowConfidence})
 	}
 
-	// Itens que não pertencem à fatura (camadas 2 e 3 do AYD-004): marca o
-	// pagamento da fatura anterior e confere a soma contra o total declarado.
-	u.markItemsNotBelongingToInvoice(ctx, &result, creditCardID)
-
-	u.suggestInvoicePaymentMatches(ctx, &result)
-
-	// Enriquecimentos que dependem do cartão de destino (Fase 6): competência
-	// futura e vínculo com séries de parcelas já registradas.
-	u.enrichInvoiceExtraction(ctx, &result, creditCardID)
+	u.ApplyImportRules(ctx, &result, creditCardID)
 
 	metrics.IncBusiness(
 		ctx, "biz_statement_imports_total", 1,
@@ -216,6 +208,31 @@ func (u *StatementUseCase) Extract(
 	)
 
 	return result, nil
+}
+
+func (u *StatementUseCase) ApplyImportRules(ctx context.Context, result *domain.StatementExtractResult, creditCardID *uuid.UUID) {
+	// Itens que não pertencem à fatura (camadas 2 e 3 do AYD-004): marca o
+	// pagamento da fatura anterior e confere a soma contra o total declarado.
+	u.markItemsNotBelongingToInvoice(ctx, result, creditCardID)
+
+	u.suggestInvoicePaymentMatches(ctx, result)
+
+	// Enriquecimentos que dependem do cartão de destino (Fase 6): competência
+	// futura e vínculo com séries de parcelas já registradas.
+	u.enrichInvoiceExtraction(ctx, result, creditCardID)
+}
+
+func (u *StatementUseCase) SuggestCategoryFromHistory(ctx context.Context, description string) (*uuid.UUID, *uuid.UUID, error) {
+	return u.movementRepo.FindRecentCategorizedByNormalizedDescription(ctx, domain.NormalizeDescription(description))
+}
+
+func (u *StatementUseCase) ImportHashes(ctx context.Context, scopeKey string, movements []domain.ExtractedMovement) ([]string, map[string]bool, error) {
+	userID := authentication.UserIDFromContext(ctx)
+	if userID == "" {
+		return nil, nil, domain.ErrUnauthorized
+	}
+	_, hashes, existing, err := u.parseAndHashMovements(ctx, userID, movements, scopeKey)
+	return hashes, existing, err
 }
 
 // markItemsNotBelongingToInvoice aplica as camadas 2 e 3 do AYD-004
@@ -1245,8 +1262,7 @@ func (u *StatementUseCase) Classify(ctx context.Context, input domain.StatementC
 
 	// Phase 1: history lookup (free, zero LLM calls)
 	for i, m := range input.Movements {
-		normalizedDesc := domain.NormalizeDescription(m.Description)
-		catID, subCatID, err := u.movementRepo.FindRecentCategorizedByNormalizedDescription(ctx, normalizedDesc)
+		catID, subCatID, err := u.SuggestCategoryFromHistory(ctx, m.Description)
 		if err != nil {
 			needsAI = append(needsAI, i)
 			continue
@@ -1328,6 +1344,7 @@ func (u *StatementUseCase) Confirm(ctx context.Context, input domain.StatementCo
 	// 3. Filter and insert only new movements
 	var created, skipped, invoicePaymentsCreated int
 	var errorsList []string
+	var limitReached bool
 
 	for i, m := range input.Movements {
 		if hashes[i] == "" {
@@ -1446,6 +1463,7 @@ func (u *StatementUseCase) Confirm(ctx context.Context, input domain.StatementCo
 		if u.limitsValidator != nil {
 			if err := u.limitsValidator.ValidateMovementCreation(ctx); err != nil {
 				errorsList = append(errorsList, fmt.Sprintf("plan limit reached at movement #%d: %v", i+1, err))
+				limitReached = true
 				break
 			}
 		}
@@ -1507,6 +1525,7 @@ func (u *StatementUseCase) Confirm(ctx context.Context, input domain.StatementCo
 		Skipped:                skipped,
 		InvoicePaymentsCreated: invoicePaymentsCreated,
 		Errors:                 errorsList,
+		LimitReached:           limitReached,
 	}, nil
 }
 

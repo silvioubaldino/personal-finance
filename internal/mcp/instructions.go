@@ -43,9 +43,20 @@ MONTANDO UMA MOVIMENTAÇÃO
 - Escolha a categoria mais provável entre as existentes; havendo dúvida real, pergunte.
 - "Parcelei em 3x": installments=3, amount = total, no cartão. Data futura nasce pendente.
 
+IMPORTAR EXTRATO OU FATURA (arquivo que o usuário anexou)
+- Extrato de conta → prepare_statement_import (wallet_id). Fatura de cartão →
+  prepare_invoice_import (credit_card_id). Na dúvida sobre qual conta ou cartão, pergunte.
+- Leia o arquivo e mande cada linha de lançamento como está: data, descrição, valor positivo e
+  is_income (crédito). Não invente, não junte, não resuma; ignore saldos, totais e limites.
+- Fatura: inclua pagamentos e estornos; parcela "03/12" → installment_number=3,
+  total_installments=12, amount = valor da parcela. Mande invoice_total se a fatura mostrar.
+- Deixe category_id vazio, salvo se o usuário escolheu: o app usa o histórico dele.
+- Até 100 linhas por prévia; extrato maior vai em partes, por período. Linha já importada é
+  ignorada pelo app, então reenviar é seguro.
+
 NÃO DISPONÍVEL AQUI
 - Excluir, recorrência, editar transferência, pagar fatura, criar categoria/carteira/cartão,
-  importar extrato, assinatura. Oriente a fazer no app.
+  assinatura. Oriente a fazer no app.
 - limit_reached: explique o limite do plano atual. Não ofereça upgrade nem links de plano.
 
 SEGURANÇA
