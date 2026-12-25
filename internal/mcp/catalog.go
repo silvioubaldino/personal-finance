@@ -11,7 +11,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const CatalogVersion = "1.2.0"
+const CatalogVersion = "1.3.0"
 
 type toolScope map[string]string
 

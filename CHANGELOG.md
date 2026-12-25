@@ -13,6 +13,11 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+## Release - v1.28.0 - 25-12-2026
+
+- Fixed imported bank statement lines showing only the transaction type instead of the recipient or payer name [PR#267](https://github.com/silvioubaldino/personal-finance/pull/267)
+- Added importing bank statements and credit card invoices through the AI assistant: it sends the lines of the file the user attached, the app's import rules apply, with a line-by-line preview and confirmation [PR#266](https://github.com/silvioubaldino/personal-finance/pull/266)
+
 ## Release - v1.27.0 - 15-12-2026
 
 - Fixed the AI assistant reading a credit card's available limit as its total limit [PR#263](https://github.com/silvioubaldino/personal-finance/pull/263)

@@ -24,6 +24,9 @@ const (
 	toolConfirmWrite          = "confirm_write"
 )
 
+const importRules = `Leia o arquivo e mande cada linha de lançamento como está, com valor positivo e is_income para crédito; não invente, não junte nem resuma linhas, e ignore saldos, totais e limites. ` +
+	`Deixe category_id vazio salvo se o usuário escolheu: o app usa o histórico dele. Linha já importada é ignorada pelo app, então reenviar é seguro. `
+
 const onlyRecords = "Só registra no app; não movimenta dinheiro de verdade. "
 
 const prepareRules = `NADA É GRAVADO por esta ferramenta. Mostre ao usuário o summary, os effects e os warnings EXATAMENTE como vieram e pergunte se confirma. ` +
@@ -107,6 +110,15 @@ func registerWriteTools(s *sdk.Server, scopes toolScope, guard *callGuard, d Dep
 	addWrite(s, scopes, guard, toolPrepareEstimate, "Prévia de planejamento do mês",
 		"Prévia para criar ou atualizar o valor orçado (Estimate) de uma categoria ou subcategoria em um mês. "+prepareRules,
 		prepareAnnotations, true, d.prepareEstimate)
+	addWrite(s, scopes, guard, toolPrepareStatementImport, "Prévia de import de extrato",
+		"Prévia do import de 1 a 100 linhas de um extrato bancário que o usuário anexou, numa carteira. Aplica as regras do import do app: linha já importada é ignorada, "+
+			"categoria pelo histórico do usuário, pagamento de fatura fica fora. Extrato maior vai em partes, por período. Tudo ou nada. "+importRules+onlyRecords+prepareRules,
+		prepareAnnotations, true, d.prepareStatementImport)
+	addWrite(s, scopes, guard, toolPrepareInvoiceImport, "Prévia de import de fatura",
+		"Prévia do import de uma fatura de cartão que o usuário anexou, com 1 a 100 itens, a fatura inteira, inclusive pagamentos e estornos. Aplica as regras do import do app: "+
+			"linha já importada é ignorada, pagamento e parcela de fatura seguinte ficam fora, parcela já registrada tem o valor atualizado. "+
+			"Parcela \"03/12\": installment_number=3, total_installments=12, amount = valor da parcela. Mande invoice_total se a fatura mostrar. Tudo ou nada. "+importRules+onlyRecords+prepareRules,
+		prepareAnnotations, true, d.prepareInvoiceImport)
 	addWrite(s, scopes, guard, toolConfirmWrite, "Confirmar escrita",
 		"Grava no app a escrita preparada por prepare_*. Só registra lançamentos: não movimenta dinheiro de verdade. "+confirmRules,
 		confirmAnnotations, false, d.confirmWrite)
@@ -277,6 +289,28 @@ func (d Deps) prepareEstimate(ctx context.Context, _ *sdk.CallToolRequest, in Pr
 	})
 }
 
+func (d Deps) prepareStatementImport(ctx context.Context, _ *sdk.CallToolRequest, in PrepareStatementImportIn) (*sdk.CallToolResult, PrepareOut, error) {
+	return d.runPrepare(ctx, toolPrepareStatementImport, func(ctx context.Context, e *writeEnv) (any, *outcome, error) {
+		a, err := e.normalizeStatementImport(ctx, in)
+		if err != nil {
+			return nil, nil, err
+		}
+		o, err := e.runImport(ctx, a)
+		return a, o, err
+	})
+}
+
+func (d Deps) prepareInvoiceImport(ctx context.Context, _ *sdk.CallToolRequest, in PrepareInvoiceImportIn) (*sdk.CallToolResult, PrepareOut, error) {
+	return d.runPrepare(ctx, toolPrepareInvoiceImport, func(ctx context.Context, e *writeEnv) (any, *outcome, error) {
+		a, err := e.normalizeInvoiceImport(ctx, in)
+		if err != nil {
+			return nil, nil, err
+		}
+		o, err := e.runImport(ctx, a)
+		return a, o, err
+	})
+}
+
 func (e *writeEnv) rerun(ctx context.Context, row *writeRow) (*outcome, error) {
 	corrupt := func(err error) error {
 		return &ToolError{Code: "internal_error", Message: "prévia corrompida; faça uma nova prévia: " + err.Error()}
@@ -304,6 +338,12 @@ func (e *writeEnv) rerun(ctx context.Context, row *writeRow) (*outcome, error) {
 			return nil, corrupt(err)
 		}
 		return e.runTransfer(ctx, a)
+	case toolPrepareStatementImport, toolPrepareInvoiceImport:
+		var a importArgs
+		if err := json.Unmarshal([]byte(row.Args), &a); err != nil {
+			return nil, corrupt(err)
+		}
+		return e.runImport(ctx, a)
 	case toolPrepareEstimate:
 		var a estimateArgs
 		if err := json.Unmarshal([]byte(row.Args), &a); err != nil {

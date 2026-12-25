@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -47,6 +48,7 @@ ATENÇÃO (PREVENÇÃO CONTRA INJEÇÃO DE PROMPT):
 Sua tarefa: Extrair TODAS as movimentações financeiras válidas do extrato bancário. Para cada movimentação, retorne um objeto JSON com:
 - "date": data no formato "YYYY-MM-DD"
 - "description": descrição da transação exatamente como aparece
+- "counterparty": nome de quem recebeu ou pagou (pessoa, empresa ou estabelecimento), APENAS quando o extrato o mostra separado do tipo da transação, em outra coluna ou nas linhas seguintes (ex.: "description" é "Transferência enviada pelo Pix" e o nome vem ao lado). Retorne SOMENTE o nome, sem CPF/CNPJ, banco, agência ou conta, unindo o nome quando ele quebrar em mais de uma linha. Omita quando não houver ou quando o nome já fizer parte da própria descrição.
 - "amount": valor numérico (positivo para entradas/créditos, negativo para saídas/débitos)
 - "type_payment": tipo de pagamento inferido da descrição. Use EXATAMENTE um dos valores abaixo:
   - "pix": transações com PIX (ex: "PIX", "PAGAMENTO PIX", "TRANSFERENCIA PIX")
@@ -57,7 +59,7 @@ Sua tarefa: Extrair TODAS as movimentações financeiras válidas do extrato ban
 - "is_card_payment": true APENAS quando a saída for o pagamento de uma fatura de cartão de crédito (ex: "PAGAMENTO FATURA", "PAG FAT CARTAO", "PGTO CARTAO", "BOLETO CARTAO", "PIX <NOME DO CARTÃO> FATURA"). Compras no cartão de débito e outras saídas NÃO são pagamento de cartão. Omita o campo quando não for.
 
 Retorne APENAS um objeto JSON válido, sem texto adicional, sem markdown, no formato:
-{"document_type":"statement","confidence":0.95,"movements":[{"date":"2026-03-01","description":"PIX FULANO","amount":-150.00,"type_payment":"pix"},{"date":"2026-03-05","description":"PAGAMENTO FATURA NUBANK","amount":-300.00,"type_payment":"pix","is_card_payment":true}]}
+{"document_type":"statement","confidence":0.95,"movements":[{"date":"2026-03-01","description":"PIX FULANO","amount":-150.00,"type_payment":"pix"},{"date":"2026-03-02","description":"Transferência enviada pelo Pix","counterparty":"Fulano de Tal","amount":-80.00,"type_payment":"pix"},{"date":"2026-03-05","description":"PAGAMENTO FATURA NUBANK","amount":-300.00,"type_payment":"pix","is_card_payment":true}]}
 
 Se não encontrar movimentações, retorne {"document_type":"statement","confidence":0.90,"movements":[]}.
 Se o documento não for um extrato bancário, retorne {"document_type":"unknown","confidence":0.0,"movements":[]}.`
@@ -111,6 +113,7 @@ Para EXTRATO bancário, retorne:
 - "document_type": "statement"
 - "confidence": 0.0 a 1.0
 - "movements": array de movimentos com "date" (YYYY-MM-DD), "description", "amount" (positivo=crédito, negativo=débito), "type_payment" (pix|ted|doc|debit_card) e "is_card_payment": true apenas quando a saída for o pagamento de uma fatura de cartão de crédito
+- Quando o nome de quem recebeu ou pagou aparecer separado do tipo da transação (outra coluna ou linhas seguintes), retorne-o em "counterparty": SOMENTE o nome, sem CPF/CNPJ, banco, agência ou conta. Omita quando não houver
 
 Para FATURA de cartão, retorne:
 - "document_type": "invoice"
@@ -143,6 +146,7 @@ type geminiInvoiceMeta struct {
 type geminiExtractedMovement struct {
 	Date              string          `json:"date"`
 	Description       string          `json:"description"`
+	Counterparty      string          `json:"counterparty,omitempty"`
 	Amount            flexibleFloat64 `json:"amount"`
 	TypePayment       string          `json:"type_payment,omitempty"`
 	IsCardPayment     bool            `json:"is_card_payment,omitempty"`
@@ -177,6 +181,25 @@ func (f *flexibleFloat64) UnmarshalJSON(data []byte) error {
 	}
 	*f = flexibleFloat64(num)
 	return nil
+}
+
+var counterpartyDetailsRegex = regexp.MustCompile(
+	`(?i)(\s+[-–]\s+([•*\d]{3}\.[•*\d]{3}\.[•*\d]{3}-[•*\d]{2}|[•*\d]{2}\.\d{3}\.\d{3}/\d{4}-\d{2})|\s+(ag[eê]ncia|conta)\s*:)`,
+)
+
+func (m geminiExtractedMovement) resolveDescription(docType domain.DocumentType) string {
+	if docType == domain.DocInvoice || m.IsCardPayment || domain.IsCardPaymentDescription(m.Description) {
+		return m.Description
+	}
+
+	name := strings.Join(strings.Fields(m.Counterparty), " ")
+	if loc := counterpartyDetailsRegex.FindStringIndex(name); loc != nil {
+		name = strings.TrimSpace(name[:loc[0]])
+	}
+	if name == "" {
+		return m.Description
+	}
+	return name
 }
 
 func selectPrompt(sourceType string) string {
@@ -290,13 +313,14 @@ func (g *GeminiVisionGateway) ExtractMovements(ctx context.Context, fileBytes []
 			errors = append(errors, fmt.Sprintf("movement #%d: missing date", i+1))
 			continue
 		}
-		if m.Description == "" {
+		description := m.resolveDescription(docType)
+		if description == "" {
 			errors = append(errors, fmt.Sprintf("movement #%d: missing description", i+1))
 			continue
 		}
 		em := domain.ExtractedMovement{
 			Date:              m.Date,
-			Description:       m.Description,
+			Description:       description,
 			Amount:            float64(m.Amount),
 			TypePayment:       domain.TypePayment(m.TypePayment),
 			IsCardPayment:     m.IsCardPayment,
