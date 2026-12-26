@@ -104,7 +104,7 @@ func (f *firebaseAuth) extractPlanFromClaims(ctx context.Context, uid string, cl
 
 		if currentPlan == PlanPlus {
 			if expiresAt, ok := claims["plan_expires_at"].(float64); ok {
-				if time.Now().Unix() > int64(expiresAt) {
+				if EffectivePlan(currentPlan, int64(expiresAt), time.Now()) == PlanFree {
 					go func() {
 						bgCtx := context.Background()
 

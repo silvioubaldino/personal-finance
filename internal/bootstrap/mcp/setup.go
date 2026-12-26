@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"time"
 
 	"personal-finance/internal/bootstrap/environment"
 	"personal-finance/internal/bootstrap/registry"
@@ -36,7 +37,7 @@ func SetupJobs(jobs gin.IRoutes, reg *registry.Registry) {
 	oauth.New(reg.GetDB(), oauth.Config{}).RegisterJobs(jobs)
 }
 
-func NewEngine(reg *registry.Registry, logger log.Logger) (*gin.Engine, error) {
+func NewEngine(reg *registry.Registry, logger log.Logger, claims oauth.ClaimsReader) (*gin.Engine, error) {
 	cfg, err := oauth.LoadConfig(environment.IsProduction(), os.Getenv)
 	if err != nil {
 		return nil, err
@@ -54,7 +55,7 @@ func NewEngine(reg *registry.Registry, logger log.Logger) (*gin.Engine, error) {
 	r.Use(metrics.HTTPMetricsMiddleware())
 	health.Register(r, reg.GetDB())
 
-	srv := oauth.New(reg.GetDB(), cfg)
+	srv := oauth.New(reg.GetDB(), cfg).WithPlans(oauth.NewPlans(claims, time.Now))
 	srv.RegisterPublic(r)
 
 	h := mcpserver.NewHandler(mcpserver.Options{Config: cfg, Verifier: srv, Deps: deps(reg, cfg)})

@@ -36,20 +36,17 @@ func (s *Server) VerifyAccessToken(ctx context.Context, token string) (*Principa
 		UserID       string      `gorm:"column:user_id"`
 		Resource     string      `gorm:"column:resource"`
 		ClientName   *string     `gorm:"column:client_name"`
-		Plus         bool        `gorm:"column:plus"`
 	}
 	now := s.now()
 	res := s.db.WithContext(ctx).Raw(`
 		SELECT t.connection_id, t.scopes AS token_scopes, c.scopes AS conn_scopes, t.expires_at,
-		       c.user_id, c.resource, cl.client_name,
-		       EXISTS (SELECT 1 FROM subscriptions s WHERE s.user_id = c.user_id AND s.status = 'active'
-		               AND (s.current_period_end IS NULL OR s.current_period_end > ?)) AS plus
+		       c.user_id, c.resource, cl.client_name
 		FROM oauth_tokens t
 		JOIN oauth_connections c ON c.id = t.connection_id
 		JOIN oauth_clients cl ON cl.client_id = c.client_id
 		WHERE t.token_hash = ? AND t.kind = 'ACCESS'
 		  AND t.revoked_at IS NULL AND t.expires_at > ? AND c.revoked_at IS NULL`,
-		now, hashToken(token), now).Scan(&row)
+		hashToken(token), now).Scan(&row)
 	if res.Error != nil {
 		return nil, res.Error
 	}
@@ -69,8 +66,8 @@ func (s *Server) VerifyAccessToken(ctx context.Context, token string) (*Principa
 		name = *row.ClientName
 	}
 	plan := authentication.PlanFree
-	if row.Plus {
-		plan = authentication.PlanPlus
+	if s.plans != nil {
+		plan = s.plans.Plan(ctx, row.UserID)
 	}
 	return &Principal{
 		ConnectionID: row.ConnectionID, ClientName: name, UserID: row.UserID,

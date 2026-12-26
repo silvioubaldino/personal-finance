@@ -9,6 +9,7 @@ import (
 	"personal-finance/internal/bootstrap/environment"
 	mcpboot "personal-finance/internal/bootstrap/mcp"
 	"personal-finance/internal/bootstrap/registry"
+	"personal-finance/internal/infrastructure/gateway"
 	"personal-finance/internal/plataform/authentication"
 	"personal-finance/internal/plataform/database"
 	"personal-finance/pkg/log"
@@ -110,7 +111,8 @@ func runMCP(logger log.Logger) error {
 	if err != nil {
 		return fmt.Errorf("error initializing database: %w", err)
 	}
-	r, err := mcpboot.NewEngine(registry.NewRegistry(db), logger)
+	claims := gateway.NewFirebaseGateway(authentication.NewFirebaseAuth().AuthClient())
+	r, err := mcpboot.NewEngine(registry.NewRegistry(db), logger, claims)
 	if err != nil {
 		return fmt.Errorf("error building mcp server: %w", err)
 	}
