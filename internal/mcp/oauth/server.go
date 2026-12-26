@@ -42,6 +42,7 @@ type Server struct {
 
 	limits   ipLimiters
 	notifier ConnectionNotifier
+	plans    *Plans
 
 	lastCleanup atomic.Int64
 }
@@ -56,6 +57,11 @@ func New(db *gorm.DB, cfg Config) *Server {
 
 func (s *Server) WithNotifier(n ConnectionNotifier) *Server {
 	s.notifier = n
+	return s
+}
+
+func (s *Server) WithPlans(p *Plans) *Server {
+	s.plans = p
 	return s
 }
 

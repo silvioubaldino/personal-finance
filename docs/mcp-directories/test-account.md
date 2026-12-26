@@ -18,8 +18,8 @@ só nos formulários dos portais.
 
 ## 2. Plano
 
-- [ ] Plus ativo na conta (assinatura vigente na tabela `subscriptions`), para os limites do free
-      não bloquearem a revisão. O `/mcp` lê o plano só da `Subscription`.
+- [ ] Plus ativo na conta (claim `plan` = `plus` no Firebase, o mesmo que o app lê), para os limites
+      do free não bloquearem a revisão.
 - [ ] Preferir um meio que não gere cobrança recorrente no cartão do owner (ex.: cupom de cortesia,
       se o admin de cupons permitir); conferir o plano em `get_context` (`plan: "plus"`).
 

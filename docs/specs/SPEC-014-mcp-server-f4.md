@@ -44,7 +44,7 @@ Cenário: o token vale no /mcp sem a flag
   Dado um User com users.mcp_enabled = false e uma conexão aprovada
   Quando o cliente chama /mcp com o access token
   Então a chamada é atendida
-  E a verificação do token é: token válido ⋈ conexão não revogada ⋈ plano vigente
+  E a verificação do token é: token válido ⋈ conexão não revogada
 
 Cenário: o endpoint admin da flag não existe mais
   Quando alguém chama PUT /admin/users/:id/mcp

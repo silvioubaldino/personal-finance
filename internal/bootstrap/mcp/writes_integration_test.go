@@ -57,7 +57,7 @@ func newWFix(t *testing.T) *wfix {
 	require.NoError(t, err)
 	t.Setenv("MCP_PUBLIC_BASE_URL", eBase)
 	t.Setenv("WEB_APP_URL", eWeb)
-	engine, err := NewEngine(registry.NewRegistry(db), log.New(log.WithLevel("error")))
+	engine, err := NewEngine(registry.NewRegistry(db), log.New(log.WithLevel("error")), stubClaims{})
 	require.NoError(t, err)
 
 	now := time.Now().In(time.FixedZone("BRT", -3*3600))
