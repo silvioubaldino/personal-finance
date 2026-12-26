@@ -13,6 +13,8 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+- Fixed plus accounts being treated as free by connected AI assistants [PR#269](https://github.com/silvioubaldino/personal-finance/pull/269)
+
 ## Release - v1.28.0 - 25-12-2026
 
 - Fixed imported bank statement lines showing only the transaction type instead of the recipient or payer name [PR#267](https://github.com/silvioubaldino/personal-finance/pull/267)
