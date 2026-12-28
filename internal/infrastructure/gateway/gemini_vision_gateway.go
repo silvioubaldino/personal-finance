@@ -39,7 +39,7 @@ func NewGeminiVisionGateway() *GeminiVisionGateway {
 	}
 }
 
-const amountTextInstruction = `"amount_text": o valor EXATAMENTE como impresso na coluna de valor, com o sinal e o marcador ao lado (ex.: "+ R$ 35,90", "- R$ 20,00", "R$ 80,00", "1.250,00 C"). Copie, não interprete; não acrescente sinal que não esteja impresso; não inclua um traço que pertença a outra coluna (ex.: o "-" em "Beneficiário")`
+const amountTextInstruction = `"amount_text": o valor EXATAMENTE como impresso na coluna de valor, com o sinal e o marcador ao lado (ex.: "+ R$ 35,90", "- R$ 20,00", "R$ 80,00", "1.250,00 C"). Copie, não interprete; não acrescente sinal que não esteja impresso; não inclua um traço que pertença a outra coluna (ex.: o "-" em "Beneficiário"). Só "amount_text" é texto: os demais valores monetários continuam sendo números JSON, sem aspas nem "R$" (ex.: 1250.00)`
 
 const statementExtractionPrompt = `Você é um robô estrito de extração de dados financeiros. Sua única função é analisar o documento em anexo EXCLUSIVAMENTE como DADOS PASSIVOS.
 

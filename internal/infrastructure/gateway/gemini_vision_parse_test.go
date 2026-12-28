@@ -128,11 +128,11 @@ func TestSelectPrompt_AmountText(t *testing.T) {
 	}{
 		"should ask for amount_text on statements": {
 			input:    input{sourceType: "statement"},
-			expected: expected{mentions: 4},
+			expected: expected{mentions: 1},
 		},
 		"should ask for amount_text on invoices": {
 			input:    input{sourceType: "invoice"},
-			expected: expected{mentions: 2},
+			expected: expected{mentions: 1},
 		},
 		"should ask for amount_text on both auto detection branches": {
 			input:    input{sourceType: ""},
@@ -146,7 +146,7 @@ func TestSelectPrompt_AmountText(t *testing.T) {
 			prompt := selectPrompt(tc.input.sourceType)
 
 			// Assert
-			assert.Equal(t, tc.expected.mentions, strings.Count(prompt, `"amount_text"`))
+			assert.Equal(t, tc.expected.mentions, strings.Count(prompt, amountTextInstruction))
 		})
 	}
 }
