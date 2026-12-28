@@ -1102,10 +1102,10 @@ func TestStatementUseCase_ConfirmInvoice_InstallmentLink(t *testing.T) {
 			},
 			expected: expected{created: 2, skipped: 1, delta: -160.0},
 		},
-		"should return ErrInsufficientCreditLimit when the item exceeds the card limit": {
+		"should import an item above the card limit": {
 			movements: []domain.ExtractedMovement{{Date: "2026-05-12", Description: "NOTEBOOK", Amount: -5000.0}},
 			card:      tightCard,
-			expected:  expected{err: ErrInsufficientCreditLimit},
+			expected:  expected{created: 1, delta: -5000.0},
 		},
 		"should return ErrCreditCardNoDefaultWallet when the card has no default wallet": {
 			movements: []domain.ExtractedMovement{{Date: "2026-05-12", Description: "NETFLIX", Amount: -55.90}},

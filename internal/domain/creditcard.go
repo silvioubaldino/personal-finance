@@ -26,5 +26,8 @@ type CreditCardWithOpenInvoices struct {
 }
 
 func (c CreditCard) HasSufficientLimit(amount float64) bool {
+	if amount >= 0 {
+		return true
+	}
 	return c.CreditLimit+amount >= 0
 }

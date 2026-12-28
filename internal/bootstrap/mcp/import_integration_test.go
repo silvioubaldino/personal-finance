@@ -277,3 +277,29 @@ func TestIntegration_Import_ConflictWhileAnotherImportRuns(t *testing.T) {
 	require.False(t, res.IsError, res.Message)
 	assert.Equal(t, int64(1), f.movements(wUser))
 }
+
+func TestIntegration_Import_InvoiceAboveLimitWarnsAndCommits(t *testing.T) {
+	f := newWFix(t)
+	token := f.connect(wUser, "finance:read", "finance:write")
+
+	prep := f.invoiceImport(token, nil, f.invLine("NOTEBOOK", 5350.2))
+
+	require.False(t, prep.IsError, prep.Message)
+	assert.Equal(t, []any{"O limite disponível do cartão fica em −R$ 350,20 depois deste import"}, prep.Out["warnings"])
+	assert.Equal(t, int64(0), f.movements(wUser))
+	assert.Equal(t, 5000.0, f.cardLimit())
+
+	res := f.confirm(token, prep)
+
+	require.False(t, res.IsError, res.Message)
+	assert.Equal(t, int64(1), f.movements(wUser))
+	assert.InDelta(t, -350.2, f.cardLimit(), 0.001)
+
+	manual := f.tool(token, "prepare_movements", map[string]any{"movements": []any{map[string]any{
+		"description": "Mercado", "amount": 10, "date": f.today, "category_id": f.catFood.String(), "credit_card_id": f.card.String(),
+	}}})
+
+	assert.True(t, manual.IsError)
+	assert.Equal(t, "invalid_input", manual.Code)
+	assert.Contains(t, manual.Message, "limite disponível do cartão insuficiente")
+}

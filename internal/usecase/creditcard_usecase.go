@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"time"
@@ -165,7 +166,18 @@ func dueDateOf(invoice domain.Invoice) time.Time {
 }
 
 func (uc CreditCard) Update(ctx context.Context, id uuid.UUID, creditCard domain.CreditCard) (domain.CreditCard, error) {
-	if err := uc.validateCreditCard(creditCard); err != nil {
+	validated := creditCard
+	if creditCard.CreditLimit < 0 {
+		current, err := uc.repo.FindByID(ctx, id)
+		if err != nil {
+			return domain.CreditCard{}, fmt.Errorf("error finding credit card: %w", err)
+		}
+		if math.Round(current.CreditLimit*100) == math.Round(creditCard.CreditLimit*100) {
+			validated.CreditLimit = 0
+		}
+	}
+
+	if err := uc.validateCreditCard(validated); err != nil {
 		return domain.CreditCard{}, err
 	}
 

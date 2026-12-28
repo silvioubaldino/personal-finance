@@ -669,14 +669,14 @@ func TestMovement_Add_CreditCard_InsufficientLimit(t *testing.T) {
 					Run(func(args mock.Arguments) {
 						fn := args.Get(0).(func(*gorm.DB) error)
 						_ = fn(nil)
-					}).Return(ErrInsufficientCreditLimit)
+					}).Return(domain.ErrCreditLimitInsufficient)
 
 				creditCard := fixture.CreditCardMock(
 					fixture.WithCreditCardLimit(5000.0),
 				)
 				mockCreditCardRepo.On("FindByID", fixture.CreditCardID).Return(creditCard, nil)
 			},
-			expectedError: ErrInsufficientCreditLimit,
+			expectedError: domain.ErrCreditLimitInsufficient,
 		},
 		"should fail when credit limit is insufficient for installment total": {
 			movementInput: fixture.MovementMock(
@@ -701,14 +701,14 @@ func TestMovement_Add_CreditCard_InsufficientLimit(t *testing.T) {
 					Run(func(args mock.Arguments) {
 						fn := args.Get(0).(func(*gorm.DB) error)
 						_ = fn(nil)
-					}).Return(ErrInsufficientCreditLimit)
+					}).Return(domain.ErrCreditLimitInsufficient)
 
 				creditCard := fixture.CreditCardMock(
 					fixture.WithCreditCardLimit(5000.0),
 				)
 				mockCreditCardRepo.On("FindByID", fixture.CreditCardID).Return(creditCard, nil)
 			},
-			expectedError: ErrInsufficientCreditLimit,
+			expectedError: domain.ErrCreditLimitInsufficient,
 		},
 		"should succeed when credit limit is exactly sufficient": {
 			movementInput: fixture.MovementMock(
@@ -2177,7 +2177,7 @@ func TestMovement_UpdateOne_CreditCard_InsufficientLimit(t *testing.T) {
 					Run(func(args mock.Arguments) {
 						fn := args.Get(0).(func(*gorm.DB) error)
 						_ = fn(nil)
-					}).Return(ErrInsufficientCreditLimit)
+					}).Return(domain.ErrCreditLimitInsufficient)
 
 				mockMovRepo.On("FindByID", fixture.MovementID).Return(existing, nil)
 				mockMovRepo.On("FindByIDForUpdate", mock.Anything, fixture.MovementID).Return(existing, nil) /*lock*/
@@ -2191,7 +2191,7 @@ func TestMovement_UpdateOne_CreditCard_InsufficientLimit(t *testing.T) {
 				)
 				mockCreditCardRepo.On("FindByID", fixture.CreditCardID).Return(creditCard, nil)
 			},
-			expectedError: ErrInsufficientCreditLimit,
+			expectedError: domain.ErrCreditLimitInsufficient,
 		},
 		"should succeed when updating movement with sufficient credit limit": {
 			id: fixture.MovementID,
@@ -2400,7 +2400,6 @@ func TestMovement_ValidateCreditLimit(t *testing.T) {
 				return
 			}
 			assert.ErrorIs(t, err, tc.expectedError)
-			assert.NotErrorIs(t, err, ErrInsufficientCreditLimit)
 		})
 	}
 }

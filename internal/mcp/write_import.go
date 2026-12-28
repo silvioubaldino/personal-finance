@@ -598,6 +598,11 @@ func (e *writeEnv) importCommit(ctx context.Context, r *importRun) error {
 	if len(res.Errors) > 0 {
 		return invalidInput("o import recusou linhas: " + Sanitize(strings.Join(res.Errors, "; "), 500))
 	}
+	for _, w := range res.Warnings {
+		if w.Type == domain.WarningCreditLimitExceeded {
+			r.warnings = append(r.warnings, fmt.Sprintf("O limite disponível do cartão fica em −%s depois deste import", brlText(w.Detected)))
+		}
+	}
 	return nil
 }
 

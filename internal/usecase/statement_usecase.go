@@ -824,8 +824,6 @@ func invoicePaymentRejectionReason(err error) (string, bool) {
 		return "the amount is not valid for this invoice", true
 	case errors.Is(err, ErrAdvanceInvoiceAlreadyPaid), errors.Is(err, ErrInvoiceAlreadyPaid):
 		return "invoice is already paid", true
-	case errors.Is(err, domain.ErrWalletInsufficient):
-		return "insufficient wallet balance", true
 	default:
 		return "", false
 	}

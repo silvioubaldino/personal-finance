@@ -39,7 +39,7 @@ type (
 		UpdateMovementAmounts(ctx context.Context, tx *gorm.DB, amounts map[uuid.UUID]float64) error
 		UpdateStatementLinks(ctx context.Context, tx *gorm.DB, movements domain.MovementList) error
 		AddInvoiceAmounts(ctx context.Context, tx *gorm.DB, deltas map[uuid.UUID]float64) error
-		AddCreditLimit(ctx context.Context, tx *gorm.DB, creditCardID uuid.UUID, delta float64) error
+		AddCreditLimit(ctx context.Context, tx *gorm.DB, creditCardID uuid.UUID, delta float64) (float64, error)
 		AddWalletBalances(ctx context.Context, tx *gorm.DB, deltas map[uuid.UUID]float64) error
 	}
 

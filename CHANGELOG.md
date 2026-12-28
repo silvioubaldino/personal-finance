@@ -13,6 +13,7 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+- Changed imports to accept invoices above the card limit, returning a warning, and statement invoice payments without wallet balance; fixed cards with a negative limit refusing credits and edits [PR#TBD](TBD)
 - Fixed duplicated items, wrong totals and timeouts when confirming an invoice or statement import; the confirm is now all-or-nothing and reports `already_imported` [PR#270](https://github.com/silvioubaldino/personal-finance/pull/270)
 - Fixed plus accounts being treated as free by connected AI assistants [PR#269](https://github.com/silvioubaldino/personal-finance/pull/269)
 

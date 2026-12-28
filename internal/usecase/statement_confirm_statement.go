@@ -468,17 +468,19 @@ func (u *StatementUseCase) confirmInvoicePaymentLine(
 			return invoicePaymentDuplicate, "", nil
 		}
 		_, err = invoices.AdvancePayment(ctx, link.InvoiceID, AdvancePaymentInput{
-			Amount:          amount,
-			WalletID:        &walletID,
-			PaymentDate:     &date,
-			IdempotencyHash: &hash,
+			Amount:               amount,
+			WalletID:             &walletID,
+			PaymentDate:          &date,
+			IdempotencyHash:      &hash,
+			AllowNegativeBalance: true,
 		})
 	case domain.InvoicePaymentKindSettlement:
 		_, err = invoices.PayInvoice(ctx, link.InvoiceID, PayInvoiceInput{
-			WalletID:        walletID,
-			PaymentDate:     &date,
-			Amount:          &amount,
-			IdempotencyHash: &hash,
+			WalletID:             walletID,
+			PaymentDate:          &date,
+			Amount:               &amount,
+			IdempotencyHash:      &hash,
+			AllowNegativeBalance: true,
 		})
 	}
 	if err != nil {

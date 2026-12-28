@@ -3,6 +3,7 @@ package repository
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -270,16 +271,17 @@ func (r *ImportRepository) AddWalletBalances(ctx context.Context, tx *gorm.DB, d
 	return execMany(ctx, tx, query, len(deltas), ErrWalletNotFound, args)
 }
 
-func (r *ImportRepository) AddCreditLimit(ctx context.Context, tx *gorm.DB, creditCardID uuid.UUID, delta float64) error {
-	query := "UPDATE credit_cards SET credit_limit = credit_limit + ?, date_update = ? WHERE id = ? AND user_id = ?"
-	result := unprepared(ctx, tx).Exec(query, delta, time.Now(), creditCardID, authentication.UserIDFromContext(ctx))
-	if result.Error != nil {
-		return fmt.Errorf("error updating credit card limit: %w: %w", ErrDatabaseError, result.Error)
+func (r *ImportRepository) AddCreditLimit(ctx context.Context, tx *gorm.DB, creditCardID uuid.UUID, delta float64) (float64, error) {
+	query := "UPDATE credit_cards SET credit_limit = COALESCE(credit_limit, 0) + ?, date_update = ? WHERE id = ? AND user_id = ? RETURNING credit_limit"
+	var limit float64
+	err := unprepared(ctx, tx).Raw(query, delta, time.Now(), creditCardID, authentication.UserIDFromContext(ctx)).Row().Scan(&limit)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("error updating credit card limit: %w", ErrCreditCardNotFound)
 	}
-	if result.RowsAffected == 0 {
-		return fmt.Errorf("error updating credit card limit: %w", ErrCreditCardNotFound)
+	if err != nil {
+		return 0, fmt.Errorf("error updating credit card limit: %w: %w", ErrDatabaseError, err)
 	}
-	return nil
+	return limit, nil
 }
 
 func (r *ImportRepository) UpdateStatementLinks(ctx context.Context, tx *gorm.DB, movements domain.MovementList) error {
