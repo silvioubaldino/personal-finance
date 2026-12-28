@@ -43,10 +43,10 @@ type classificationRequest struct {
 }
 
 type classificationResponse struct {
-	Index         int        `json:"index"`
-	CategoryID    *string    `json:"category_id"`
-	SubCategoryID *string    `json:"subcategory_id"`
-	Confidence    float64    `json:"confidence"`
+	Index         int     `json:"index"`
+	CategoryID    *string `json:"category_id"`
+	SubCategoryID *string `json:"subcategory_id"`
+	Confidence    float64 `json:"confidence"`
 }
 
 func (g *GeminiClassificationGateway) ClassifyMovements(

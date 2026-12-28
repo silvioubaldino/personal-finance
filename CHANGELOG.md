@@ -13,6 +13,7 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+- Fixed import categories contradicting the line direction: invoice refunds now stay in expense categories, in the app and the AI assistant, and `classify` accepts `source_type` to filter suggestions [PR#275](https://github.com/silvioubaldino/personal-finance/pull/275)
 - Fixed credits and refunds being imported as expenses when the document prints an explicit sign; invoice extraction now returns `possible_sign_error` pointing to the line whose sign may be swapped [PR#274](https://github.com/silvioubaldino/personal-finance/pull/274)
 
 ## Release - v1.29.0 - 28-12-2026
