@@ -67,8 +67,8 @@ func TestTransfer_Execute(t *testing.T) {
 					return m.Amount == 500.0 && *m.WalletID == destinationWalletID
 				})).Return(domain.Movement{Amount: 500.0, WalletID: &destinationWalletID}, nil)
 
-				mockWalletRepo.On("UpdateAmount", mock.Anything, &originWalletID, 500.0).Return(nil)
-				mockWalletRepo.On("UpdateAmount", mock.Anything, &destinationWalletID, 1000.0).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, &originWalletID, -500.0).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, &destinationWalletID, 500.0).Return(nil)
 			},
 			expectedError: nil,
 			validateResult: func(t *testing.T, result TransferOutput) {
@@ -159,8 +159,8 @@ func TestTransfer_Execute(t *testing.T) {
 					return m.Amount == 200.0 && m.Description == "Transferência de Conta Corrente para Poupança - Reserva de emergência"
 				})).Return(domain.Movement{Amount: 200.0, Description: "Transferência de Conta Corrente para Poupança - Reserva de emergência"}, nil)
 
-				mockWalletRepo.On("UpdateAmount", mock.Anything, &originWalletID, mock.Anything).Return(nil)
-				mockWalletRepo.On("UpdateAmount", mock.Anything, &destinationWalletID, mock.Anything).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, &originWalletID, -200.0).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, &destinationWalletID, 200.0).Return(nil)
 			},
 			expectedError: nil,
 			validateResult: func(t *testing.T, result TransferOutput) {
@@ -404,7 +404,7 @@ func TestTransfer_Execute(t *testing.T) {
 					return m.Amount == 500.0
 				})).Return(domain.Movement{Amount: 500.0, WalletID: &destinationWalletID}, nil)
 
-				mockWalletRepo.On("UpdateAmount", mock.Anything, &originWalletID, mock.Anything).Return(errors.New("database error"))
+				mockWalletRepo.On("AddBalance", mock.Anything, &originWalletID, -500.0).Return(errors.New("database error"))
 			},
 			expectedError: errors.New("error updating origin wallet balance: database error"),
 			validateResult: func(t *testing.T, result TransferOutput) {
@@ -447,8 +447,8 @@ func TestTransfer_Execute(t *testing.T) {
 					return m.Amount == 500.0
 				})).Return(domain.Movement{Amount: 500.0, WalletID: &destinationWalletID}, nil)
 
-				mockWalletRepo.On("UpdateAmount", mock.Anything, &originWalletID, 500.0).Return(nil)
-				mockWalletRepo.On("UpdateAmount", mock.Anything, &destinationWalletID, mock.Anything).Return(errors.New("database error"))
+				mockWalletRepo.On("AddBalance", mock.Anything, &originWalletID, -500.0).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, &destinationWalletID, 500.0).Return(errors.New("database error"))
 			},
 			expectedError: errors.New("error updating destination wallet balance: database error"),
 			validateResult: func(t *testing.T, result TransferOutput) {

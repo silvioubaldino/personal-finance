@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type WalletRepository struct {
@@ -126,7 +127,14 @@ func (r *WalletRepository) Update(ctx context.Context, wallet domain.Wallet) (do
 	existing.DateUpdate = time.Now()
 
 	dbModel := FromWalletDomain(existing)
-	if err := r.db.WithContext(ctx).Save(&dbModel).Error; err != nil {
+	if err := r.db.WithContext(ctx).Model(&WalletDB{}).
+		Where("id = ? AND user_id = ?", existing.ID, existing.UserID).
+		Updates(map[string]interface{}{
+			"description":     dbModel.Description,
+			"initial_balance": dbModel.InitialBalance,
+			"initial_date":    dbModel.InitialDate,
+			"date_update":     dbModel.DateUpdate,
+		}).Error; err != nil {
 		return domain.Wallet{}, domain.WrapInternalError(err, "error updating wallet")
 	}
 
@@ -161,42 +169,43 @@ func (r *WalletRepository) Delete(ctx context.Context, id *uuid.UUID) error {
 func (r *WalletRepository) RecalculateBalance(ctx context.Context, walletID *uuid.UUID) error {
 	userID := ctx.Value(authentication.UserID).(string)
 
-	wallet, err := r.FindByID(ctx, walletID)
-	if err != nil {
-		return err
-	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var wallet WalletDB
+		query := BuildBaseQuery(ctx, tx, wallet.TableName()).Clauses(clause.Locking{Strength: "NO KEY UPDATE"})
+		if err := query.First(&wallet, walletID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return domain.WrapNotFound(err, "wallet")
+			}
+			return domain.WrapInternalError(err, "error finding wallet")
+		}
 
-	var recalculatedBalance float64
-	err = r.db.WithContext(ctx).
-		Table("movements").
-		Where("movements.user_id = ?", userID).
-		Where("wallet_id = ?", walletID).
-		Where("date BETWEEN ? AND ?", wallet.InitialDate, clock.Now(ctx)).
-		Where("is_paid = ?", true).
-		Select("COALESCE(sum(amount), 0)").
-		Row().Scan(&recalculatedBalance)
-	if err != nil {
-		return domain.WrapInternalError(fmt.Errorf("recalculate balance: %w", err), "wallet repository")
-	}
+		var recalculatedBalance float64
+		err := tx.Table("movements").
+			Where("movements.user_id = ?", userID).
+			Where("wallet_id = ?", walletID).
+			Where("date BETWEEN ? AND ?", wallet.InitialDate, clock.Now(ctx)).
+			Where("is_paid = ?", true).
+			Select("COALESCE(sum(amount), 0)").
+			Row().Scan(&recalculatedBalance)
+		if err != nil {
+			return domain.WrapInternalError(fmt.Errorf("recalculate balance: %w", err), "wallet repository")
+		}
 
-	newBalance := wallet.InitialBalance + recalculatedBalance
-	now := time.Now()
+		result := tx.Model(&WalletDB{}).
+			Where("id = ? AND user_id = ?", walletID, userID).
+			Updates(map[string]interface{}{
+				"balance":     wallet.InitialBalance + recalculatedBalance,
+				"date_update": time.Now(),
+			})
+		if result.Error != nil {
+			return domain.WrapInternalError(result.Error, "error updating wallet balance")
+		}
 
-	result := r.db.WithContext(ctx).Model(&WalletDB{}).
-		Where("id = ? AND user_id = ?", walletID, userID).
-		Updates(map[string]interface{}{
-			"balance":     newBalance,
-			"date_update": now,
-		})
-
-	if result.Error != nil {
-		return domain.WrapInternalError(result.Error, "error updating wallet balance")
-	}
-
-	return nil
+		return nil
+	})
 }
 
-func (r *WalletRepository) UpdateAmount(ctx context.Context, tx *gorm.DB, id *uuid.UUID, balance float64) error {
+func (r *WalletRepository) AddBalance(ctx context.Context, tx *gorm.DB, id *uuid.UUID, delta float64) error {
 	var isLocalTx bool
 	if tx == nil {
 		isLocalTx = true
@@ -210,7 +219,7 @@ func (r *WalletRepository) UpdateAmount(ctx context.Context, tx *gorm.DB, id *uu
 	result := tx.Model(&WalletDB{}).
 		Where("id = ? AND user_id = ?", id, userID).
 		Updates(map[string]interface{}{
-			"balance":     balance,
+			"balance":     gorm.Expr("COALESCE(balance, 0) + ?", delta),
 			"date_update": now,
 		})
 

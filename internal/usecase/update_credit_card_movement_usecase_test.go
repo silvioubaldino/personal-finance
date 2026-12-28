@@ -93,14 +93,17 @@ func TestMovement_UpdateOne_CreditCard_DateMovesInvoice(t *testing.T) {
 			input.CreditCardInfo = nil
 
 			m.movRepo.On("FindByID", id).Return(existing, nil)
+			m.movRepo.On("FindByIDForUpdate", mock.Anything, id).Return(existing, nil) /*lock*/
 			m.invoiceRepo.On("FindByID", fromID).Return(invoiceWith(fromID, -200, false), nil)
+			m.invoiceRepo.On("FindByIDForUpdate", mock.Anything, fromID).Return(invoiceWith(fromID, -200, false), nil) /*lock*/
+			m.invoiceRepo.On("FindByIDForUpdate", mock.Anything, toID).Return(tt.target, nil)
 			m.invoiceUC.On("FindOrCreateInvoiceForMovement", mock.Anything, (*uuid.UUID)(nil), &fixture.CreditCardID, afterClosing).
 				Return(tt.target, nil)
 			m.cardRepo.On("FindByID", fixture.CreditCardID).Return(fixture.CreditCardMock(), nil).Maybe()
 
 			if tt.expectedError == nil {
-				m.invoiceRepo.On("UpdateAmount", mock.Anything, fromID, 0.0).Return(domain.Invoice{}, nil).Once()
-				m.invoiceRepo.On("UpdateAmount", mock.Anything, toID, -200.0).Return(domain.Invoice{}, nil).Once()
+				m.invoiceRepo.On("AddAmount", mock.Anything, fromID, 200.0).Return(domain.Invoice{}, nil).Once()
+				m.invoiceRepo.On("AddAmount", mock.Anything, toID, -200.0).Return(domain.Invoice{}, nil).Once()
 				m.movRepo.On("Update", mock.Anything, id, mock.MatchedBy(func(mv domain.Movement) bool {
 					return mv.CreditCardInfo != nil && *mv.CreditCardInfo.InvoiceID == toID
 				})).Return(input, nil).Once()
@@ -131,9 +134,11 @@ func TestMovement_UpdateAllNext_CreditCard(t *testing.T) {
 		input.CreditCardInfo = nil
 
 		m.movRepo.On("FindByID", id).Return(existing, nil)
+		m.movRepo.On("FindByIDForUpdate", mock.Anything, id).Return(existing, nil) /*lock*/
 		m.invoiceRepo.On("FindByID", invoiceIDs[0]).Return(invoiceWith(invoiceIDs[0], -200, false), nil)
+		m.invoiceRepo.On("FindByIDForUpdate", mock.Anything, invoiceIDs[0]).Return(invoiceWith(invoiceIDs[0], -200, false), nil) /*lock*/
 		m.cardRepo.On("FindByID", fixture.CreditCardID).Return(fixture.CreditCardMock(), nil)
-		m.invoiceRepo.On("UpdateAmount", mock.Anything, invoiceIDs[0], -250.0).Return(domain.Invoice{}, nil).Once()
+		m.invoiceRepo.On("AddAmount", mock.Anything, invoiceIDs[0], -50.0).Return(domain.Invoice{}, nil).Once()
 		m.cardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, -50.0).Return(domain.CreditCard{}, nil).Once()
 		m.movRepo.On("Update", mock.Anything, id, mock.Anything).Return(input, nil).Once()
 
@@ -166,12 +171,15 @@ func TestMovement_UpdateAllNext_CreditCard(t *testing.T) {
 		input.CreditCardInfo = nil
 
 		m.movRepo.On("FindByID", ids[1]).Return(installments[0], nil)
+		m.movRepo.On("FindByIDForUpdate", mock.Anything, ids[1]).Return(installments[0], nil) /*lock*/
 		m.movRepo.On("FindByInstallmentGroupFromNumber", groupID, 2).Return(installments, nil)
+		m.movRepo.On("FindByIDForUpdate", mock.Anything, ids[2]).Return(installments[1], nil)
 		m.cardRepo.On("FindByID", fixture.CreditCardID).Return(fixture.CreditCardMock(), nil)
-		m.cardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, -100.0).Return(domain.CreditCard{}, nil).Twice()
+		m.cardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, -200.0).Return(domain.CreditCard{}, nil).Once()
 		for i := 1; i <= 2; i++ {
 			m.invoiceRepo.On("FindByID", invoiceIDs[i]).Return(invoiceWith(invoiceIDs[i], -400, false), nil)
-			m.invoiceRepo.On("UpdateAmount", mock.Anything, invoiceIDs[i], -500.0).Return(domain.Invoice{}, nil).Once()
+			m.invoiceRepo.On("FindByIDForUpdate", mock.Anything, invoiceIDs[i]).Return(invoiceWith(invoiceIDs[i], -400, false), nil) /*lock*/
+			m.invoiceRepo.On("AddAmount", mock.Anything, invoiceIDs[i], -100.0).Return(domain.Invoice{}, nil).Once()
 			m.movRepo.On("Update", mock.Anything, ids[i], mock.MatchedBy(func(mv domain.Movement) bool {
 				return mv.Amount == -500
 			})).Return(installments[i-1], nil).Once()

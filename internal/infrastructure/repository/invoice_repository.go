@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var ErrInvoiceNotFound = errors.New("invoice not found")
@@ -225,58 +226,11 @@ func (r *InvoiceRepository) FindUnpaid(ctx context.Context) ([]domain.Invoice, e
 	return invoices, nil
 }
 
-func (r *InvoiceRepository) UpdateAmount(ctx context.Context, tx *gorm.DB, id uuid.UUID, amount float64) (domain.Invoice, error) {
-	var isLocalTx bool
-	if tx == nil {
-		isLocalTx = true
-		tx = r.db.WithContext(ctx).Begin()
-		defer tx.Rollback()
-	}
-
-	var invoiceDB InvoiceDB
-	tableName := invoiceDB.TableName()
-
-	query := BuildBaseQuery(ctx, tx, tableName)
-	query = r.appendPreloads(query)
-	if err := query.First(&invoiceDB, fmt.Sprintf("%s.id = ?", tableName), id).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return domain.Invoice{}, fmt.Errorf("error finding invoice: %w: %s", ErrInvoiceNotFound, err.Error())
-		}
-		return domain.Invoice{}, fmt.Errorf("error finding invoice: %w: %s", ErrDatabaseError, err.Error())
-	}
-
-	now := time.Now()
-	invoiceDB.Amount = amount
-	invoiceDB.DateUpdate = now
-
-	if err := tx.WithContext(ctx).Save(&invoiceDB).Error; err != nil {
-		return domain.Invoice{}, fmt.Errorf("error updating invoice amount: %w: %s", ErrDatabaseError, err.Error())
-	}
-
-	if isLocalTx {
-		if err := tx.Commit().Error; err != nil {
-			return domain.Invoice{}, fmt.Errorf("error committing transaction: %w: %s", ErrDatabaseError, err.Error())
-		}
-	}
-
-	return invoiceDB.ToDomain(), nil
+func (r *InvoiceRepository) FindByIDForUpdate(ctx context.Context, tx *gorm.DB, id uuid.UUID) (domain.Invoice, error) {
+	return r.findInTx(ctx, tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}), id)
 }
 
-func (r *InvoiceRepository) UpdateStatus(
-	ctx context.Context,
-	tx *gorm.DB,
-	id uuid.UUID,
-	isPaid bool,
-	paymentDate *time.Time,
-	walletID *uuid.UUID,
-) (domain.Invoice, error) {
-	var isLocalTx bool
-	if tx == nil {
-		isLocalTx = true
-		tx = r.db.WithContext(ctx).Begin()
-		defer tx.Rollback()
-	}
-
+func (r *InvoiceRepository) findInTx(ctx context.Context, tx *gorm.DB, id uuid.UUID) (domain.Invoice, error) {
 	var dbModel InvoiceDB
 	tableName := dbModel.TableName()
 
@@ -289,14 +243,60 @@ func (r *InvoiceRepository) UpdateStatus(
 		return domain.Invoice{}, fmt.Errorf("error finding invoice: %w: %s", ErrDatabaseError, err.Error())
 	}
 
-	now := time.Now()
-	dbModel.IsPaid = isPaid
-	dbModel.PaymentDate = paymentDate
-	dbModel.WalletID = walletID
-	dbModel.DateUpdate = now
+	return dbModel.ToDomain(), nil
+}
 
-	if err := tx.WithContext(ctx).Save(&dbModel).Error; err != nil {
-		return domain.Invoice{}, fmt.Errorf("error updating invoice status: %w: %s", ErrDatabaseError, err.Error())
+func (r *InvoiceRepository) AddAmount(ctx context.Context, tx *gorm.DB, id uuid.UUID, delta float64) (domain.Invoice, error) {
+	return r.updateColumns(ctx, tx, id, "error updating invoice amount", map[string]interface{}{
+		"amount": gorm.Expr("amount + ?", delta),
+	})
+}
+
+func (r *InvoiceRepository) UpdateStatus(
+	ctx context.Context,
+	tx *gorm.DB,
+	id uuid.UUID,
+	isPaid bool,
+	paymentDate *time.Time,
+	walletID *uuid.UUID,
+) (domain.Invoice, error) {
+	return r.updateColumns(ctx, tx, id, "error updating invoice status", map[string]interface{}{
+		"is_paid":      isPaid,
+		"payment_date": paymentDate,
+		"wallet_id":    walletID,
+	})
+}
+
+func (r *InvoiceRepository) updateColumns(
+	ctx context.Context,
+	tx *gorm.DB,
+	id uuid.UUID,
+	failure string,
+	columns map[string]interface{},
+) (domain.Invoice, error) {
+	var isLocalTx bool
+	if tx == nil {
+		isLocalTx = true
+		tx = r.db.WithContext(ctx).Begin()
+		defer tx.Rollback()
+	}
+
+	userID := ctx.Value(authentication.UserID).(string)
+	columns["date_update"] = time.Now()
+
+	result := tx.WithContext(ctx).Model(&InvoiceDB{}).
+		Where("id = ? AND user_id = ?", id, userID).
+		Updates(columns)
+	if err := result.Error; err != nil {
+		return domain.Invoice{}, fmt.Errorf("%s: %w: %s", failure, ErrDatabaseError, err.Error())
+	}
+	if result.RowsAffected == 0 {
+		return domain.Invoice{}, fmt.Errorf("error finding invoice: %w: %s", ErrInvoiceNotFound, gorm.ErrRecordNotFound.Error())
+	}
+
+	invoice, err := r.findInTx(ctx, tx, id)
+	if err != nil {
+		return domain.Invoice{}, err
 	}
 
 	if isLocalTx {
@@ -305,7 +305,7 @@ func (r *InvoiceRepository) UpdateStatus(
 		}
 	}
 
-	return dbModel.ToDomain(), nil
+	return invoice, nil
 }
 
 func (r *InvoiceRepository) appendPreloads(query *gorm.DB) *gorm.DB {

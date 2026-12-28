@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type MovementRepository struct {
@@ -70,6 +71,46 @@ func (r *MovementRepository) FindByID(ctx context.Context, id uuid.UUID) (domain
 	}
 
 	return dbModel.ToDomain(), nil
+}
+
+func (r *MovementRepository) FindByIDForUpdate(ctx context.Context, tx *gorm.DB, id uuid.UUID) (domain.Movement, error) {
+	var dbModel MovementDB
+	tableName := dbModel.TableName()
+
+	query := BuildBaseQuery(ctx, tx.Clauses(clause.Locking{Strength: "UPDATE"}), tableName)
+	query = r.appendPreloads(query)
+
+	if err := query.First(&dbModel, fmt.Sprintf("%s.id = ?", tableName), id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return domain.Movement{}, fmt.Errorf("error finding movement: %w: %s", ErrMovementNotFound, err.Error())
+		}
+		return domain.Movement{}, fmt.Errorf("error finding movement: %w: %s", ErrDatabaseError, err.Error())
+	}
+
+	return dbModel.ToDomain(), nil
+}
+
+func (r *MovementRepository) FindByPairIDForUpdate(ctx context.Context, tx *gorm.DB, pairID uuid.UUID) (domain.MovementList, error) {
+	var dbModel MovementDB
+	tableName := dbModel.TableName()
+
+	query := BuildBaseQuery(ctx, tx.Clauses(clause.Locking{Strength: "UPDATE"}), tableName)
+	query = r.appendPreloads(query)
+
+	var dbMovements []MovementDB
+	err := query.Where(fmt.Sprintf("%s.pair_id = ?", tableName), pairID).
+		Order(fmt.Sprintf("%s.id", tableName)).
+		Find(&dbMovements).Error
+	if err != nil {
+		return domain.MovementList{}, fmt.Errorf("error finding movements by pair id: %w: %s", ErrDatabaseError, err.Error())
+	}
+
+	movements := make(domain.MovementList, len(dbMovements))
+	for i, dbMovement := range dbMovements {
+		movements[i] = dbMovement.ToDomain()
+	}
+
+	return movements, nil
 }
 
 func (r *MovementRepository) FindByInstallmentGroupFromNumber(ctx context.Context, groupID uuid.UUID, fromNumber int) (domain.MovementList, error) {

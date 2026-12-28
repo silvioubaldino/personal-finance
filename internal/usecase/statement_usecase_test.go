@@ -769,7 +769,7 @@ func TestStatementUseCase_ConfirmInvoice(t *testing.T) {
 						m.WalletID != nil && *m.WalletID == walletID
 				})).Return(domain.Movement{}, nil)
 				txManager.On("WithTransaction", mock.Anything).Return(nil)
-				invoiceRepo.On("UpdateAmount", (*gorm.DB)(nil), invoiceID, -55.90).Return(fixtureInvoice, nil)
+				invoiceRepo.On("AddAmount", (*gorm.DB)(nil), invoiceID, -55.90).Return(fixtureInvoice, nil)
 				ccRepo.On("UpdateLimitDelta", (*gorm.DB)(nil), creditCardID, -55.90).Return(domain.CreditCard{}, nil)
 			},
 			expected: expected{created: 1, skipped: 0, err: nil},
@@ -792,7 +792,7 @@ func TestStatementUseCase_ConfirmInvoice(t *testing.T) {
 					return m.CategoryID != nil && *m.CategoryID == uncategorizedID
 				})).Return(domain.Movement{}, nil)
 				txManager.On("WithTransaction", mock.Anything).Return(nil)
-				invoiceRepo.On("UpdateAmount", (*gorm.DB)(nil), invoiceID, -29.90).Return(fixtureInvoice, nil)
+				invoiceRepo.On("AddAmount", (*gorm.DB)(nil), invoiceID, -29.90).Return(fixtureInvoice, nil)
 				ccRepo.On("UpdateLimitDelta", (*gorm.DB)(nil), creditCardID, -29.90).Return(domain.CreditCard{}, nil)
 			},
 			expected: expected{created: 1, skipped: 0, err: nil},
@@ -814,7 +814,7 @@ func TestStatementUseCase_ConfirmInvoice(t *testing.T) {
 					Return(fixtureInvoice, nil)
 				movRepo.On("Add", (*gorm.DB)(nil), mock.Anything).Return(domain.Movement{}, nil)
 				txManager.On("WithTransaction", mock.Anything).Return(nil)
-				invoiceRepo.On("UpdateAmount", (*gorm.DB)(nil), invoiceID, -29.90).Return(fixtureInvoice, nil)
+				invoiceRepo.On("AddAmount", (*gorm.DB)(nil), invoiceID, -29.90).Return(fixtureInvoice, nil)
 				ccRepo.On("UpdateLimitDelta", (*gorm.DB)(nil), creditCardID, -29.90).Return(domain.CreditCard{}, nil)
 			},
 			expected: expected{created: 1, skipped: 1, err: nil},
@@ -836,7 +836,7 @@ func TestStatementUseCase_ConfirmInvoice(t *testing.T) {
 					Return(fixtureInvoice, nil)
 				invoiceUC.On("FindOrCreateInvoiceForMovement", (*uuid.UUID)(nil), &creditCardID, mustParseDate("2026-04-12")).
 					Return(paidInvoice, nil)
-				// Sem expectativa de Add/UpdateAmount: gravar qualquer item falha o teste.
+				// Sem expectativa de Add/AddAmount: gravar qualquer item falha o teste.
 			},
 			expected: expected{created: 0, skipped: 0, err: ErrInvoiceAlreadyPaid},
 		},
@@ -1010,7 +1010,7 @@ func TestStatementUseCase_ConfirmInvoice(t *testing.T) {
 				// (o mock devolve sempre fixtureInvoice), então os deltas se somam num
 				// único update de total e num único ajuste de limite.
 				txManager.On("WithTransaction", mock.Anything).Return(nil)
-				invoiceRepo.On("UpdateAmount", (*gorm.DB)(nil), invoiceID, -1200.0).Return(fixtureInvoice, nil)
+				invoiceRepo.On("AddAmount", (*gorm.DB)(nil), invoiceID, -1200.0).Return(fixtureInvoice, nil)
 				ccRepo.On("UpdateLimitDelta", (*gorm.DB)(nil), creditCardID, -1200.0).Return(domain.CreditCard{}, nil)
 			},
 			expected: expected{created: 10, skipped: 0, err: nil},
@@ -1046,7 +1046,7 @@ func TestStatementUseCase_ConfirmInvoice(t *testing.T) {
 					existingHashes[h] = true
 				}
 				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(existingHashes, nil)
-				// Nenhuma chamada a FindOrCreateInvoiceForMovement/Add/UpdateAmount/UpdateLimitDelta
+				// Nenhuma chamada a FindOrCreateInvoiceForMovement/Add/AddAmount/UpdateLimitDelta
 				// deve ocorrer: toda a série já existe.
 			},
 			expected: expected{created: 0, skipped: 10, err: nil},
@@ -1090,13 +1090,13 @@ func TestStatementUseCase_ConfirmInvoice(t *testing.T) {
 				})).Return(domain.Movement{}, nil)
 				txManager.On("WithTransaction", mock.Anything).Return(nil)
 				// 8 parcelas gravadas × -120,00 na mesma fatura.
-				invoiceRepo.On("UpdateAmount", (*gorm.DB)(nil), invoiceID, -960.0).Return(fixtureInvoice, nil)
+				invoiceRepo.On("AddAmount", (*gorm.DB)(nil), invoiceID, -960.0).Return(fixtureInvoice, nil)
 				ccRepo.On("UpdateLimitDelta", (*gorm.DB)(nil), creditCardID, -960.0).Return(domain.CreditCard{}, nil)
 			},
 			// 10 parcelas no total (3..12); 2 já existem (puladas), 8 são criadas.
 			expected: expected{created: 8, skipped: 2, err: nil},
 		},
-		"should not touch invoice total nor card limit when the movement fails to persist": {
+		"should not touch card limit and roll back when the movement fails to persist": {
 			input: input{
 				payload: domain.InvoiceConfirmInput{
 					CreditCardID: creditCardID,
@@ -1112,8 +1112,9 @@ func TestStatementUseCase_ConfirmInvoice(t *testing.T) {
 					Return(fixtureInvoice, nil)
 				txManager.On("WithTransaction", mock.Anything).Return(nil)
 				movRepo.On("Add", (*gorm.DB)(nil), mock.Anything).Return(domain.Movement{}, assert.AnError)
-				// Nenhuma expectativa de UpdateAmount/UpdateLimitDelta: a transação aborta no
-				// Add, e chamá-las faria o mock entrar em pânico por retorno não configurado.
+				invoiceRepo.On("AddAmount", (*gorm.DB)(nil), invoiceID, -55.90).Return(fixtureInvoice, nil)
+				// Nenhuma expectativa de UpdateLimitDelta: a transação aborta no Add, e
+				// chamá-la faria o mock entrar em pânico por retorno não configurado.
 			},
 			expected: expected{created: 0, skipped: 1, err: nil},
 		},
@@ -1140,6 +1141,7 @@ func TestStatementUseCase_ConfirmInvoice(t *testing.T) {
 				txManager.On("WithTransaction", mock.Anything).Return(nil)
 				// As 3 primeiras parcelas gravam; a 4ª falha. Sem transação, a série ficaria
 				// pela metade — 3 lançamentos órfãos somados na fatura e no limite.
+				invoiceRepo.On("AddAmount", (*gorm.DB)(nil), invoiceID, -1200.0).Return(fixtureInvoice, nil)
 				movRepo.On("Add", (*gorm.DB)(nil), mock.Anything).Return(domain.Movement{}, nil).Times(3)
 				movRepo.On("Add", (*gorm.DB)(nil), mock.Anything).Return(domain.Movement{}, assert.AnError).Once()
 			},
@@ -1476,7 +1478,7 @@ func TestStatementUseCase_ConfirmInvoice_InstallmentLink(t *testing.T) {
 				movRepo.On("UpdateAmount", (*gorm.DB)(nil), registeredID, -120.50).
 					Return(domain.Movement{}, nil)
 				// Fatura e limite ajustados pelo delta (-120,50 − (-120,00)), não pelo valor cheio.
-				invoiceRepo.On("UpdateAmount", (*gorm.DB)(nil), invoiceID, -500.50).Return(targetInvoice, nil)
+				invoiceRepo.On("AddAmount", (*gorm.DB)(nil), invoiceID, -0.50).Return(targetInvoice, nil)
 				ccRepo.On("UpdateLimitDelta", (*gorm.DB)(nil), creditCardID, -0.50).Return(domain.CreditCard{}, nil)
 			},
 			// 12 − 3 + 1 = 10 parcelas contabilizadas como puladas; nada criado.
@@ -1528,8 +1530,8 @@ func TestStatementUseCase_ConfirmInvoice_InstallmentLink(t *testing.T) {
 					Return(targetInvoice, nil)
 				txManager.On("WithTransaction", mock.Anything).Return(nil)
 				movRepo.On("Add", (*gorm.DB)(nil), mock.Anything).Return(domain.Movement{}, nil)
-				invoiceRepo.On("UpdateAmount", (*gorm.DB)(nil), invoiceID, -600.0).Return(targetInvoice, nil)
-				invoiceRepo.On("UpdateAmount", (*gorm.DB)(nil), invoiceID, -560.0).Return(targetInvoice, nil)
+				invoiceRepo.On("AddAmount", (*gorm.DB)(nil), invoiceID, -100.0).Return(targetInvoice, nil)
+				invoiceRepo.On("AddAmount", (*gorm.DB)(nil), invoiceID, -60.0).Return(targetInvoice, nil)
 				ccRepo.On("UpdateLimitDelta", (*gorm.DB)(nil), creditCardID, -100.0).Return(domain.CreditCard{}, nil)
 				ccRepo.On("UpdateLimitDelta", (*gorm.DB)(nil), creditCardID, -60.0).Return(domain.CreditCard{}, nil)
 			},
@@ -1648,7 +1650,7 @@ func expectInstallmentSeriesCreation(
 		Return(invoice, nil)
 	txManager.On("WithTransaction", mock.Anything).Return(nil)
 	movRepo.On("Add", (*gorm.DB)(nil), mock.Anything).Return(domain.Movement{}, nil)
-	invoiceRepo.On("UpdateAmount", (*gorm.DB)(nil), invoiceID, invoice.Amount-1200.0).Return(invoice, nil)
+	invoiceRepo.On("AddAmount", (*gorm.DB)(nil), invoiceID, -1200.0).Return(invoice, nil)
 	ccRepo.On("UpdateLimitDelta", (*gorm.DB)(nil), creditCardID, -1200.0).Return(domain.CreditCard{}, nil)
 }
 
@@ -1715,8 +1717,7 @@ func TestStatementUseCase_Confirm_WalletBalance(t *testing.T) {
 				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
 				tx.On("WithTransaction", mock.Anything).Return(nil)
 				movRepo.On("Add", (*gorm.DB)(nil), mock.Anything).Return(domain.Movement{}, nil)
-				walletRepo.On("FindByID", &walletID).Return(domain.Wallet{ID: &walletID, Balance: 1000}, nil)
-				walletRepo.On("UpdateAmount", (*gorm.DB)(nil), &walletID, 976.20).Return(nil)
+				walletRepo.On("AddBalance", (*gorm.DB)(nil), &walletID, -23.80).Return(nil)
 			},
 			wantCreated: 1,
 		},
@@ -1728,10 +1729,8 @@ func TestStatementUseCase_Confirm_WalletBalance(t *testing.T) {
 					Return(&domain.Movement{ID: &occurrenceID, Amount: -180, IsPaid: true, WalletID: &otherWalletID}, nil)
 				tx.On("WithTransaction", mock.Anything).Return(nil)
 				movRepo.On("UpdateStatementLink", (*gorm.DB)(nil), occurrenceID, mock.Anything).Return(domain.Movement{}, nil)
-				walletRepo.On("FindByID", &walletID).Return(domain.Wallet{ID: &walletID, Balance: 1000}, nil)
-				walletRepo.On("UpdateAmount", (*gorm.DB)(nil), &walletID, 812.58).Return(nil)
-				walletRepo.On("FindByID", &otherWalletID).Return(domain.Wallet{ID: &otherWalletID, Balance: 500}, nil)
-				walletRepo.On("UpdateAmount", (*gorm.DB)(nil), &otherWalletID, 680.0).Return(nil)
+				walletRepo.On("AddBalance", (*gorm.DB)(nil), &walletID, -187.42).Return(nil)
+				walletRepo.On("AddBalance", (*gorm.DB)(nil), &otherWalletID, 180.0).Return(nil)
 			},
 			wantCreated: 1,
 		},
@@ -1769,7 +1768,7 @@ func TestStatementUseCase_Confirm_WalletBalance(t *testing.T) {
 			movRepo.AssertExpectations(t)
 			walletRepo.AssertExpectations(t)
 			if tc.wantCreated == 0 {
-				walletRepo.AssertNotCalled(t, "UpdateAmount", mock.Anything, mock.Anything, mock.Anything)
+				walletRepo.AssertNotCalled(t, "AddBalance", mock.Anything, mock.Anything, mock.Anything)
 			}
 		})
 	}

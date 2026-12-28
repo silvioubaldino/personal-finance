@@ -41,7 +41,7 @@ type StatementInvoiceUseCase interface {
 // transação — por isso o repositório é acessado direto aqui, mesmo padrão da Movement
 // usecase (ver movement_usecase.go).
 type StatementInvoiceRepository interface {
-	UpdateAmount(ctx context.Context, tx *gorm.DB, id uuid.UUID, amount float64) (domain.Invoice, error)
+	AddAmount(ctx context.Context, tx *gorm.DB, id uuid.UUID, delta float64) (domain.Invoice, error)
 	FindByMonthAndCreditCard(ctx context.Context, date time.Time, creditCardID uuid.UUID) (domain.Invoice, error)
 }
 
@@ -53,7 +53,7 @@ type StatementCreditCardRepository interface {
 
 type StatementWalletRepository interface {
 	FindByID(ctx context.Context, id *uuid.UUID) (domain.Wallet, error)
-	UpdateAmount(ctx context.Context, tx *gorm.DB, walletID *uuid.UUID, balance float64) error
+	AddBalance(ctx context.Context, tx *gorm.DB, walletID *uuid.UUID, delta float64) error
 }
 
 type StatementPDFDecryptor interface {
@@ -1032,32 +1032,29 @@ type invoiceMovementItem struct {
 	delta float64
 }
 
-// invoiceTotal acumula, dentro de uma transação, o quanto os itens somam a uma fatura.
-type invoiceTotal struct {
-	amount float64 // total da fatura antes desta transação
-	delta  float64 // quanto os itens desta transação somam nela
-}
-
 // persistInvoiceMovements grava um conjunto de movimentos de cartão e os efeitos colaterais
 // deles — total de cada fatura tocada e limite do cartão — numa transação única: ou tudo
 // entra, ou nada entra. Antes as três escritas rodavam soltas, e as duas últimas ainda
 // descartavam o erro, então uma falha deixava a fatura e o limite dessincronizados dos
 // movimentos.
-//
-// Os deltas são acumulados em memória e aplicados num update só por fatura. Reler o total
-// entre updates não funcionaria: InvoiceRepository.FindByID lê fora da transação e não
-// enxergaria as escritas ainda não commitadas.
 func (u *StatementUseCase) persistInvoiceMovements(
 	ctx context.Context,
 	creditCardID uuid.UUID,
 	items []invoiceMovementItem,
 ) error {
 	return u.txManager.WithTransaction(ctx, func(tx *gorm.DB) error {
-		var (
-			order      []uuid.UUID
-			totals     = make(map[uuid.UUID]*invoiceTotal, len(items))
-			limitDelta float64
-		)
+		totals := make(deltaSet, len(items))
+		var limitDelta float64
+		for _, item := range items {
+			totals[*item.invoice.ID] += item.delta
+			limitDelta += item.delta
+		}
+
+		for _, invoiceID := range totals.sortedIDs() {
+			if _, err := u.invoiceRepo.AddAmount(ctx, tx, invoiceID, totals[invoiceID]); err != nil {
+				return fmt.Errorf("update invoice amount: %w", err)
+			}
+		}
 
 		for _, item := range items {
 			if item.linkTo != nil {
@@ -1066,24 +1063,6 @@ func (u *StatementUseCase) persistInvoiceMovements(
 				}
 			} else if _, err := u.movementRepo.Add(ctx, tx, item.movement); err != nil {
 				return fmt.Errorf("add movement: %w", err)
-			}
-
-			invoiceID := *item.invoice.ID
-			total, ok := totals[invoiceID]
-			if !ok {
-				total = &invoiceTotal{amount: item.invoice.Amount}
-				totals[invoiceID] = total
-				order = append(order, invoiceID)
-			}
-			total.delta += item.delta
-			limitDelta += item.delta
-		}
-
-		// Percorre na ordem de inserção, não na do mapa: sequência de updates previsível.
-		for _, invoiceID := range order {
-			total := totals[invoiceID]
-			if _, err := u.invoiceRepo.UpdateAmount(ctx, tx, invoiceID, total.amount+total.delta); err != nil {
-				return fmt.Errorf("update invoice amount: %w", err)
 			}
 		}
 
@@ -1149,7 +1128,7 @@ func (u *StatementUseCase) saveInstallmentSeries(
 		}
 
 		// A InvoiceUseCase.UpdateAmount barrava fatura paga (ErrInvoiceCannotModify);
-		// como o total agora é atualizado pelo repositório, a checagem vem explícita aqui.
+		// como o total é atualizado pelo repositório, a checagem vem explícita aqui.
 		if installmentInvoice.IsPaid {
 			log.Debug(
 				"confirm invoice: skipped installment — invoice already paid",
@@ -1598,19 +1577,14 @@ func (u *StatementUseCase) withBalance(ctx context.Context, write func(tx *gorm.
 		if err != nil {
 			return err
 		}
+		balances := make(deltaSet, len(deltas))
 		for _, d := range deltas {
-			if d.walletID == nil || d.amount == 0 {
+			if d.walletID == nil {
 				continue
 			}
-			wallet, err := u.walletRepo.FindByID(ctx, d.walletID)
-			if err != nil {
-				return fmt.Errorf("find wallet: %w", err)
-			}
-			if err := u.walletRepo.UpdateAmount(ctx, tx, d.walletID, wallet.Balance+d.amount); err != nil {
-				return fmt.Errorf("update wallet balance: %w", err)
-			}
+			balances[*d.walletID] += d.amount
 		}
-		return nil
+		return balances.addBalances(ctx, tx, u.walletRepo)
 	})
 }
 

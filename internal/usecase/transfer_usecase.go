@@ -114,12 +114,9 @@ func (u *Transfer) Execute(ctx context.Context, input TransferInput) (TransferOu
 		}
 
 		if input.IsPaid {
-			if err := u.updateWalletBalance(ctx, tx, &input.OriginWalletID, -input.Amount); err != nil {
-				return fmt.Errorf("error updating origin wallet balance: %w", err)
-			}
-
-			if err := u.updateWalletBalance(ctx, tx, &input.DestinationWalletID, input.Amount); err != nil {
-				return fmt.Errorf("error updating destination wallet balance: %w", err)
+			balances := deltaSet{input.OriginWalletID: -input.Amount, input.DestinationWalletID: input.Amount}
+			if err := balances.addBalances(ctx, tx, u.walletRepo); err != nil {
+				return err
 			}
 		}
 
@@ -153,17 +150,6 @@ func (u *Transfer) validateInput(input TransferInput) error {
 	}
 
 	return nil
-}
-
-func (u *Transfer) updateWalletBalance(ctx context.Context, tx *gorm.DB, walletID *uuid.UUID, amount float64) error {
-	wallet, err := u.walletRepo.FindByID(ctx, walletID)
-	if err != nil {
-		return err
-	}
-
-	newBalance := wallet.Balance + amount
-
-	return u.walletRepo.UpdateAmount(ctx, tx, walletID, newBalance)
 }
 
 func (u *Transfer) buildDescription(description, originWallet, destinationWallet string) string {

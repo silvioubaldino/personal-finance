@@ -183,20 +183,20 @@ func (r *CreditCardRepository) UpdateLimitDelta(ctx context.Context, tx *gorm.DB
 		return domain.CreditCard{}, fmt.Errorf("error updating credit card limit: %w: %s", ErrDatabaseError, err.Error())
 	}
 
+	var reloaded CreditCardDB
+	query = BuildBaseQuery(ctx, tx, tableName)
+	query = r.appendPreloads(query)
+	if err := query.First(&reloaded, fmt.Sprintf("%s.id = ?", tableName), id).Error; err != nil {
+		return domain.CreditCard{}, fmt.Errorf("error reloading credit card: %w: %s", ErrDatabaseError, err.Error())
+	}
+
 	if isLocalTx {
 		if err := tx.Commit().Error; err != nil {
 			return domain.CreditCard{}, fmt.Errorf("error committing transaction: %w: %s", ErrDatabaseError, err.Error())
 		}
 	}
 
-	// Reload to get updated values
-	query = BuildBaseQuery(ctx, r.db, tableName)
-	query = r.appendPreloads(query)
-	if err := query.First(&dbModel, fmt.Sprintf("%s.id = ?", tableName), id).Error; err != nil {
-		return domain.CreditCard{}, fmt.Errorf("error reloading credit card: %w: %s", ErrDatabaseError, err.Error())
-	}
-
-	return dbModel.ToDomain(), nil
+	return reloaded.ToDomain(), nil
 }
 
 func (r *CreditCardRepository) Delete(ctx context.Context, tx *gorm.DB, id uuid.UUID) error {

@@ -100,6 +100,16 @@ func (m *MockMovementRepository) PayByInvoiceID(_ context.Context, tx *gorm.DB, 
 	return args.Error(0)
 }
 
+func (m *MockMovementRepository) FindByIDForUpdate(_ context.Context, tx *gorm.DB, id uuid.UUID) (domain.Movement, error) {
+	args := m.Called(tx, id)
+	return args.Get(0).(domain.Movement), args.Error(1)
+}
+
+func (m *MockMovementRepository) FindByPairIDForUpdate(_ context.Context, tx *gorm.DB, pairID uuid.UUID) (domain.MovementList, error) {
+	args := m.Called(tx, pairID)
+	return args.Get(0).(domain.MovementList), args.Error(1)
+}
+
 func (m *MockMovementRepository) RevertPayByInvoiceID(_ context.Context, tx *gorm.DB, invoiceID uuid.UUID) error {
 	args := m.Called(tx, invoiceID)
 	return args.Error(0)
@@ -163,8 +173,8 @@ func (m *MockWalletRepository) Update(_ context.Context, wallet domain.Wallet) (
 	return args.Get(0).(domain.Wallet), args.Error(1)
 }
 
-func (m *MockWalletRepository) UpdateAmount(_ context.Context, tx *gorm.DB, walletID *uuid.UUID, amout float64) error {
-	args := m.Called(tx, walletID, amout)
+func (m *MockWalletRepository) AddBalance(_ context.Context, tx *gorm.DB, walletID *uuid.UUID, delta float64) error {
+	args := m.Called(tx, walletID, delta)
 	return args.Error(0)
 }
 
@@ -312,8 +322,13 @@ func (m *MockInvoiceRepository) FindOpenByCreditCard(_ context.Context, creditCa
 	return args.Get(0).([]domain.Invoice), args.Error(1)
 }
 
-func (m *MockInvoiceRepository) UpdateAmount(_ context.Context, tx *gorm.DB, id uuid.UUID, amount float64) (domain.Invoice, error) {
-	args := m.Called(tx, id, amount)
+func (m *MockInvoiceRepository) FindByIDForUpdate(_ context.Context, tx *gorm.DB, id uuid.UUID) (domain.Invoice, error) {
+	args := m.Called(tx, id)
+	return args.Get(0).(domain.Invoice), args.Error(1)
+}
+
+func (m *MockInvoiceRepository) AddAmount(_ context.Context, tx *gorm.DB, id uuid.UUID, delta float64) (domain.Invoice, error) {
+	args := m.Called(tx, id, delta)
 	return args.Get(0).(domain.Invoice), args.Error(1)
 }
 

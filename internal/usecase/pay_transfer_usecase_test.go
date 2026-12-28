@@ -45,15 +45,13 @@ func TestPayTransfer_Settle(t *testing.T) {
 		"should settle both legs and move both balances when transfer is pending": {
 			action: pay,
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
-				mockMovRepo.On("FindByPairID", pairID).Return(transferPair(false), nil)
+				mockMovRepo.On("FindByPairIDForUpdate", mock.Anything, pairID).Return(transferPair(false), nil)
 
 				originWallet := fixture.WalletMock(fixture.WithWalletID(originWalletID), fixture.WithWalletBalance(1000.0))
-				destWallet := fixture.WalletMock(fixture.WithWalletID(destinationWalletID), fixture.WithWalletBalance(500.0))
 				mockWalletRepo.On("FindByID", &originWalletID).Return(originWallet, nil)
-				mockWalletRepo.On("FindByID", &destinationWalletID).Return(destWallet, nil)
 
-				mockWalletRepo.On("UpdateAmount", mock.Anything, &originWalletID, 500.0).Return(nil).Once()
-				mockWalletRepo.On("UpdateAmount", mock.Anything, &destinationWalletID, 1000.0).Return(nil).Once()
+				mockWalletRepo.On("AddBalance", mock.Anything, &originWalletID, -500.0).Return(nil).Once()
+				mockWalletRepo.On("AddBalance", mock.Anything, &destinationWalletID, 500.0).Return(nil).Once()
 
 				mockMovRepo.On("UpdateIsPaid", mock.Anything, originID, mock.MatchedBy(func(m domain.Movement) bool {
 					return m.IsPaid
@@ -69,15 +67,13 @@ func TestPayTransfer_Settle(t *testing.T) {
 		"should revert both legs and undo both balances when transfer is paid": {
 			action: revert,
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
-				mockMovRepo.On("FindByPairID", pairID).Return(transferPair(true), nil)
+				mockMovRepo.On("FindByPairIDForUpdate", mock.Anything, pairID).Return(transferPair(true), nil)
 
-				originWallet := fixture.WalletMock(fixture.WithWalletID(originWalletID), fixture.WithWalletBalance(500.0))
 				destWallet := fixture.WalletMock(fixture.WithWalletID(destinationWalletID), fixture.WithWalletBalance(1000.0))
-				mockWalletRepo.On("FindByID", &originWalletID).Return(originWallet, nil)
 				mockWalletRepo.On("FindByID", &destinationWalletID).Return(destWallet, nil)
 
-				mockWalletRepo.On("UpdateAmount", mock.Anything, &originWalletID, 1000.0).Return(nil).Once()
-				mockWalletRepo.On("UpdateAmount", mock.Anything, &destinationWalletID, 500.0).Return(nil).Once()
+				mockWalletRepo.On("AddBalance", mock.Anything, &originWalletID, 500.0).Return(nil).Once()
+				mockWalletRepo.On("AddBalance", mock.Anything, &destinationWalletID, -500.0).Return(nil).Once()
 
 				mockMovRepo.On("UpdateIsPaid", mock.Anything, originID, mock.MatchedBy(func(m domain.Movement) bool {
 					return !m.IsPaid
@@ -93,14 +89,16 @@ func TestPayTransfer_Settle(t *testing.T) {
 		"should return ErrMovementAlreadyPaid when paying a settled transfer": {
 			action: pay,
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
-				mockMovRepo.On("FindByPairID", pairID).Return(transferPair(true), nil)
+				mockMovRepo.On("FindByPairIDForUpdate", mock.Anything, pairID).Return(transferPair(true), nil)
+				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)
 			},
 			expected: expected{err: ErrMovementAlreadyPaid},
 		},
 		"should return ErrMovementNotPaid when reverting a pending transfer": {
 			action: revert,
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
-				mockMovRepo.On("FindByPairID", pairID).Return(transferPair(false), nil)
+				mockMovRepo.On("FindByPairIDForUpdate", mock.Anything, pairID).Return(transferPair(false), nil)
+				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)
 			},
 			expected: expected{err: ErrMovementNotPaid},
 		},
@@ -111,19 +109,18 @@ func TestPayTransfer_Settle(t *testing.T) {
 					{ID: &originID, Amount: -500, WalletID: &originWalletID, IsPaid: true, TypePayment: domain.TypePaymentInternalTransfer, PairID: &pairID},
 					{ID: &destID, Amount: 500, WalletID: &destinationWalletID, IsPaid: false, TypePayment: domain.TypePaymentInternalTransfer, PairID: &pairID},
 				}
-				mockMovRepo.On("FindByPairID", pairID).Return(pair, nil)
+				mockMovRepo.On("FindByPairIDForUpdate", mock.Anything, pairID).Return(pair, nil)
+				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)
 			},
 			expected: expected{err: ErrTransferPairInconsistentPayment},
 		},
 		"should return ErrInsufficientBalance when origin cannot cover the transfer": {
 			action: pay,
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
-				mockMovRepo.On("FindByPairID", pairID).Return(transferPair(false), nil)
+				mockMovRepo.On("FindByPairIDForUpdate", mock.Anything, pairID).Return(transferPair(false), nil)
 
 				originWallet := fixture.WalletMock(fixture.WithWalletID(originWalletID), fixture.WithWalletBalance(100.0))
-				destWallet := fixture.WalletMock(fixture.WithWalletID(destinationWalletID), fixture.WithWalletBalance(500.0))
 				mockWalletRepo.On("FindByID", &originWalletID).Return(originWallet, nil)
-				mockWalletRepo.On("FindByID", &destinationWalletID).Return(destWallet, nil)
 
 				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)
 			},
@@ -132,11 +129,9 @@ func TestPayTransfer_Settle(t *testing.T) {
 		"should return ErrInsufficientBalance when destination no longer holds the transferred amount": {
 			action: revert,
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
-				mockMovRepo.On("FindByPairID", pairID).Return(transferPair(true), nil)
+				mockMovRepo.On("FindByPairIDForUpdate", mock.Anything, pairID).Return(transferPair(true), nil)
 
-				originWallet := fixture.WalletMock(fixture.WithWalletID(originWalletID), fixture.WithWalletBalance(500.0))
 				destWallet := fixture.WalletMock(fixture.WithWalletID(destinationWalletID), fixture.WithWalletBalance(200.0))
-				mockWalletRepo.On("FindByID", &originWalletID).Return(originWallet, nil)
 				mockWalletRepo.On("FindByID", &destinationWalletID).Return(destWallet, nil)
 
 				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)
@@ -146,9 +141,10 @@ func TestPayTransfer_Settle(t *testing.T) {
 		"should return ErrTransferPairNotFound when pair has less than two movements": {
 			action: pay,
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
-				mockMovRepo.On("FindByPairID", pairID).Return(domain.MovementList{
+				mockMovRepo.On("FindByPairIDForUpdate", mock.Anything, pairID).Return(domain.MovementList{
 					{ID: &originID, Amount: -500, TypePayment: domain.TypePaymentInternalTransfer, PairID: &pairID},
 				}, nil)
+				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)
 			},
 			expected: expected{err: ErrTransferPairNotFound},
 		},
