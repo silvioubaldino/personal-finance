@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"time"
 
 	"personal-finance/internal/bootstrap/environment"
 	"personal-finance/internal/bootstrap/registry"
+	"personal-finance/internal/bootstrap/statement"
 	"personal-finance/internal/infrastructure/push"
 	mcpserver "personal-finance/internal/mcp"
 	"personal-finance/internal/mcp/oauth"
@@ -36,7 +38,7 @@ func SetupJobs(jobs gin.IRoutes, reg *registry.Registry) {
 	oauth.New(reg.GetDB(), oauth.Config{}).RegisterJobs(jobs)
 }
 
-func NewEngine(reg *registry.Registry, logger log.Logger) (*gin.Engine, error) {
+func NewEngine(reg *registry.Registry, logger log.Logger, claims oauth.ClaimsReader) (*gin.Engine, error) {
 	cfg, err := oauth.LoadConfig(environment.IsProduction(), os.Getenv)
 	if err != nil {
 		return nil, err
@@ -54,7 +56,7 @@ func NewEngine(reg *registry.Registry, logger log.Logger) (*gin.Engine, error) {
 	r.Use(metrics.HTTPMetricsMiddleware())
 	health.Register(r, reg.GetDB())
 
-	srv := oauth.New(reg.GetDB(), cfg)
+	srv := oauth.New(reg.GetDB(), cfg).WithPlans(oauth.NewPlans(claims, time.Now))
 	srv.RegisterPublic(r)
 
 	h := mcpserver.NewHandler(mcpserver.Options{Config: cfg, Verifier: srv, Deps: deps(reg, cfg)})
@@ -111,7 +113,7 @@ func writeServices(tx *gorm.DB) mcpserver.WriteServices {
 		reg.GetSubCategoryRepository(), invoiceRepo, &invoiceService, creditCardRepo, txManager, limitsValidator)
 	transferService := usecase.NewTransfer(movementRepo, walletRepo, txManager, limitsValidator)
 	importService := usecase.NewStatementUseCase(nil, nil, movementRepo, reg.GetCategoryRepository(), limitsValidator, nil,
-		&invoiceService, invoiceRepo, creditCardRepo, txManager, walletRepo)
+		&invoiceService, invoiceRepo, creditCardRepo, txManager, reg.GetImportRepository(), statement.PaymentInvoices)
 
 	return mcpserver.WriteServices{
 		Tx:       tx,

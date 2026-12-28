@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,6 +28,7 @@ func registerImportSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^I (import|extract) the (protected )?(invoice|statement) "([^"]*)" (?:into|for) `+importTargetRe+`(?: with password "([^"]*)")?$`, importFixture)
 	sc.Step(`^I (import|extract) an? (invoice|statement) (?:into|for) `+importTargetRe+`(?: declaring total (-?\d+(?:\.\d+)?))? read as:$`, importInline)
 	sc.Step(`^I confirm the import$`, confirmImport)
+	registerImportConcurrencySteps(sc)
 	sc.Step(`^the AI suggests category "([^"]*)" for "([^"]*)"$`, theAISuggestsCategory)
 
 	sc.Step(`^I accept the suggested link for "([^"]*)"$`, acceptSuggestedLink)
@@ -35,6 +37,11 @@ func registerImportSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^I re-include "([^"]*)"$`, reInclude)
 	sc.Step(`^I link the line "([^"]*)" to the recurrent (?:expense|income) "([^"]*)"$`, linkToRecurrence)
 
+	sc.Step(`^I mark the line "([^"]*)" as the (settlement|advance payment) of the invoice of card "([^"]*)" due in `+monthRe+`$`, markInvoicePayment)
+
+	sc.Step(`^the import warns that the available limit is (-?\d+(?:\.\d+)?)$`, theImportWarnsAboutTheLimit)
+	sc.Step(`^the import has no warnings$`, theImportHasNoWarnings)
+	sc.Step(`^the import registered (\d+) invoice payments? without errors$`, theImportRegisteredPayments)
 	sc.Step(`^the extraction marks:$`, theExtractionMarks)
 	sc.Step(`^the import created (\d+) and skipped (\d+)$`, theImportCreatedAndSkipped)
 	sc.Step(`^the invoice of card "([^"]*)" due in `+monthRe+` matches the document total$`, theInvoiceMatchesTheDocumentTotal)
@@ -154,27 +161,29 @@ func classify(w *world.World) error {
 
 func confirm(w *world.World) error {
 	state := w.Import
-	var (
-		path string
-		body map[string]any
-	)
-	if state.Kind == "invoice" {
-		path = "/v2/statements/confirm-invoice"
-		body = map[string]any{"credit_card_id": state.TargetID, "movements": state.Payload}
-	} else {
-		path = "/v2/statements/confirm"
-		body = map[string]any{"wallet_id": state.TargetID, "movements": state.Payload}
-	}
-	resp, err := w.Act(http.MethodPost, path, body)
+	req := confirmRequest(state)
+	resp, err := w.Act(req.Method, req.Path, req.Body)
 	if err != nil || !resp.OK() {
 		return err
 	}
-	var result domain.StatementConfirmResult
+	var result world.ConfirmResult
 	if err := resp.Decode(&result); err != nil {
 		return err
 	}
 	state.Result = &result
 	return nil
+}
+
+func confirmRequest(state *world.ImportState) world.Request {
+	path, target := "/v2/statements/confirm", "wallet_id"
+	if state.Kind == "invoice" {
+		path, target = "/v2/statements/confirm-invoice", "credit_card_id"
+	}
+	return world.Request{
+		Method: http.MethodPost,
+		Path:   path,
+		Body:   map[string]any{target: state.TargetID, "movements": state.Payload},
+	}
 }
 
 func confirmImport(ctx context.Context) error {
@@ -265,6 +274,63 @@ func linkToRecurrence(ctx context.Context, description, recurrent string) error 
 	}
 	id := ref.RecurrentID
 	item.RecurrenceID = &id
+	return nil
+}
+
+func markInvoicePayment(ctx context.Context, description, kind, card, month string) error {
+	w := world.From(ctx)
+	item, err := payloadItem(w, description)
+	if err != nil {
+		return err
+	}
+	inv, err := invoiceOf(w, card, month)
+	if err != nil {
+		return err
+	}
+	link := &domain.InvoicePaymentLink{InvoiceID: *inv.ID, Kind: domain.InvoicePaymentKindSettlement}
+	if kind == "advance payment" {
+		link.Kind = domain.InvoicePaymentKindAdvance
+	}
+	item.InvoicePayment = link
+	return nil
+}
+
+func theImportWarnsAboutTheLimit(ctx context.Context, limit string) error {
+	w := world.From(ctx)
+	if w.Import == nil || w.Import.Result == nil {
+		return errors.New("no confirmed import")
+	}
+	amount, err := money(limit)
+	if err != nil {
+		return err
+	}
+	want := []domain.ExtractWarning{{Type: domain.WarningCreditLimitExceeded, Detected: fmt.Sprintf("%.2f", amount)}}
+	if got := w.Import.Result.Warnings; !slices.Equal(got, want) {
+		return fmt.Errorf("expected warnings %+v, got %+v", want, got)
+	}
+	return nil
+}
+
+func theImportHasNoWarnings(ctx context.Context) error {
+	w := world.From(ctx)
+	if w.Import == nil || w.Import.Result == nil {
+		return errors.New("no confirmed import")
+	}
+	if got := w.Import.Result.Warnings; len(got) > 0 {
+		return fmt.Errorf("expected no warnings, got %+v", got)
+	}
+	return nil
+}
+
+func theImportRegisteredPayments(ctx context.Context, count string) error {
+	w := world.From(ctx)
+	if w.Import == nil || w.Import.Result == nil {
+		return errors.New("no confirmed import")
+	}
+	want, _ := strconv.Atoi(count)
+	if r := w.Import.Result; r.InvoicePaymentsCreated != want || len(r.Errors) > 0 {
+		return fmt.Errorf("expected %d invoice payments and no errors, got %d errors=%v", want, r.InvoicePaymentsCreated, r.Errors)
+	}
 	return nil
 }
 

@@ -136,6 +136,10 @@ func (r *Registry) GetDeviceRepository() *repository.DeviceRepository {
 	return r.deviceRepository
 }
 
+func (r *Registry) GetImportRepository() *repository.ImportRepository {
+	return repository.NewImportRepository()
+}
+
 func (r *Registry) GetPlanLimitsValidator() *PlanLimitsValidator {
 	if r.planLimitsValidator == nil {
 		r.planLimitsValidator = NewPlanLimitsValidator(

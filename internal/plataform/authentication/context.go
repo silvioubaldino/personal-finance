@@ -55,6 +55,13 @@ func NewAuthContext(userID, email string, plan Plan, role Role, mpSubscriptionID
 	}
 }
 
+func EffectivePlan(plan Plan, expiresAt int64, now time.Time) Plan {
+	if plan != PlanPlus || (expiresAt > 0 && now.Unix() > expiresAt) {
+		return PlanFree
+	}
+	return PlanPlus
+}
+
 func (a AuthContext) IsFree() bool {
 	return a.Plan == PlanFree
 }

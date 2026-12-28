@@ -79,26 +79,38 @@ func (v *PlanLimitsValidator) ValidateCreditCardCreation(ctx context.Context) er
 	return nil
 }
 
-func (v *PlanLimitsValidator) ValidateMovementCreation(ctx context.Context) error {
+func (v *PlanLimitsValidator) MovementUsageLimited(ctx context.Context) (bool, error) {
 	auth, ok := authentication.AuthFromContext(ctx)
 	if !ok {
-		return usecase.ErrUnauthorized
+		return false, usecase.ErrUnauthorized
 	}
 
-	if !auth.IsFree() {
-		return nil
+	return auth.IsFree(), nil
+}
+
+func (v *PlanLimitsValidator) CheckMovementUsage(used int64) error {
+	if used >= int64(authentication.GetFreePlanLimits().MovementsPerMonth) {
+		return usecase.ErrMovementLimitReached
 	}
 
-	limits := authentication.GetFreePlanLimits()
+	return nil
+}
+
+func (v *PlanLimitsValidator) ValidateMovementCreation(ctx context.Context) error {
+	limited, err := v.MovementUsageLimited(ctx)
+	if err != nil || !limited {
+		return err
+	}
+
 	now := clock.Now(ctx)
 	count, err := v.movementRepo.CountByUserIDAndMonth(ctx, now.Year(), now.Month())
 	if err != nil {
 		return err
 	}
 
-	if count >= int64(limits.MovementsPerMonth) {
+	if err := v.CheckMovementUsage(count); err != nil {
 		metrics.IncBusiness(ctx, "biz_plan_limit_hits_total", 1, metrics.String("limit_type", "movement"))
-		return usecase.ErrMovementLimitReached
+		return err
 	}
 
 	return nil

@@ -1,8 +1,14 @@
 package mcp
 
 import (
+	"context"
 	"fmt"
 	"testing"
+	"time"
+
+	"personal-finance/internal/bootstrap/registry"
+	"personal-finance/internal/domain"
+	"personal-finance/internal/plataform/authentication"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -239,4 +245,61 @@ func TestIntegration_Import_ActivityShowsLines(t *testing.T) {
 	assert.Equal(t, "prepare_statement_import", tool)
 	assert.Contains(t, changes, "Linha 1")
 	assert.Contains(t, changes, "UBER TRIP")
+}
+
+func TestIntegration_Import_ConflictWhileAnotherImportRuns(t *testing.T) {
+	f := newWFix(t)
+	token := f.connect(wUser, "finance:read", "finance:write")
+	line := f.stmtLine("UBER TRIP", 23.9)
+	prep := f.statementImport(token, line)
+	require.False(t, prep.IsError, prep.Message)
+
+	ctx := context.WithValue(context.Background(), authentication.UserID, wUser) //nolint:staticcheck
+	holder := f.db.Begin()
+	require.NoError(t, holder.Error)
+	defer holder.Rollback()
+	require.NoError(t, registry.NewRegistry(f.db).GetImportRepository().
+		LockAccount(ctx, holder, domain.ImportKindStatement, f.w1, time.Second))
+
+	blockedConfirm := f.confirm(token, prep)
+	blockedPrepare := f.statementImport(token, line)
+
+	for _, res := range []toolRes{blockedConfirm, blockedPrepare} {
+		assert.True(t, res.IsError)
+		assert.Equal(t, "conflict", res.Code)
+		assert.Contains(t, res.Message, "outro import desta conta")
+	}
+	assert.Zero(t, f.movements(wUser))
+	assert.Equal(t, 1000.0, f.balance(f.w1))
+
+	require.NoError(t, holder.Rollback().Error)
+	res := f.confirm(token, prep)
+	require.False(t, res.IsError, res.Message)
+	assert.Equal(t, int64(1), f.movements(wUser))
+}
+
+func TestIntegration_Import_InvoiceAboveLimitWarnsAndCommits(t *testing.T) {
+	f := newWFix(t)
+	token := f.connect(wUser, "finance:read", "finance:write")
+
+	prep := f.invoiceImport(token, nil, f.invLine("NOTEBOOK", 5350.2))
+
+	require.False(t, prep.IsError, prep.Message)
+	assert.Equal(t, []any{"O limite disponível do cartão fica em −R$ 350,20 depois deste import"}, prep.Out["warnings"])
+	assert.Equal(t, int64(0), f.movements(wUser))
+	assert.Equal(t, 5000.0, f.cardLimit())
+
+	res := f.confirm(token, prep)
+
+	require.False(t, res.IsError, res.Message)
+	assert.Equal(t, int64(1), f.movements(wUser))
+	assert.InDelta(t, -350.2, f.cardLimit(), 0.001)
+
+	manual := f.tool(token, "prepare_movements", map[string]any{"movements": []any{map[string]any{
+		"description": "Mercado", "amount": 10, "date": f.today, "category_id": f.catFood.String(), "credit_card_id": f.card.String(),
+	}}})
+
+	assert.True(t, manual.IsError)
+	assert.Equal(t, "invalid_input", manual.Code)
+	assert.Contains(t, manual.Message, "limite disponível do cartão insuficiente")
 }

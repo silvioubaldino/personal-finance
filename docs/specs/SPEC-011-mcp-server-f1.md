@@ -4,7 +4,7 @@ type: spec
 title: MCP server — F1: OAuth portado e tools de leitura (parte da api)
 status: draft
 created: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-26
 owner: Silvio Ubaldino
 parents: [AYD-008@context]
 children: []
@@ -131,9 +131,14 @@ Cenário: tools/list filtrado por escopo
   Então vê as tools de leitura, todas com readOnlyHint true
 
 Cenário: get_context devolve plano e carteira padrão
-  Dado um User com Subscription ativa
+  Dado um User com o claim plan "plus" no Firebase, sem Subscription
   Quando o cliente chama get_context
   Então a resposta traz hoje (America/Sao_Paulo), plano plus, Limits e uso, e a Wallet padrão
+
+Cenário: período pago vencido
+  Dado um User com o claim plan "plus" e plan_expires_at no passado
+  Quando o cliente chama qualquer tool
+  Então o plano considerado é free
 
 Cenário: tool devolve estruturado e texto
   Quando o cliente chama qualquer tool de leitura
@@ -211,8 +216,12 @@ Detalhes de F1 acordados para esta SPEC (dentro do contrato do AYD):
   `WEB_APP_URL`, `MCP_ALLOWED_REDIRECT_URIS` (padrão
   `https://claude.ai/api/mcp/auth_callback,https://chatgpt.com/connector_platform_oauth_redirect`),
   `MODE`, `RUN_MIGRATIONS`, `DB_MAX_OPEN_CONNS`, `DB_CONN_MAX_IDLE_TIME`.
-- Verify do `/mcp` em **uma query**: token válido ⋈ conexão não revogada ⋈ `users.mcp_enabled` ⋈ plano
-  (`Subscription` ativa → `plus`, senão `free`). Sem cache: a revogação vale na chamada seguinte.
+- Verify do `/mcp` em **uma query**: token válido ⋈ conexão não revogada ⋈ `users.mcp_enabled`. Sem
+  cache: a revogação vale na chamada seguinte.
+- Plano: claim `plan` do Firebase do dono da conexão, com a mesma regra de expiração do app
+  (`authentication.EffectivePlan`), em cache por 1 minuto; falha na consulta usa o último claim lido
+  e, sem nenhum, `free`.
+- O `api-mcp` precisa de `GOOGLE_PROJECT_ID` e de uma service account com `firebaseauth.users.get`.
 - O contexto de cada tool call recebe o `user_id` e o `AuthContext` (plano) do dono da conexão, para os
   usecases existentes funcionarem escopados e aplicarem `Limits`.
 - Rate limit em memória: 120 tool calls/min por conexão → `rate_limited`. Log estruturado de cada tool

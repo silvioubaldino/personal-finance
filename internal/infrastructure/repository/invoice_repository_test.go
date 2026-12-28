@@ -549,10 +549,10 @@ func TestInvoiceRepository_FindByMonthAndCreditCard(t *testing.T) {
 	}
 }
 
-func TestInvoiceRepository_UpdateAmount(t *testing.T) {
+func TestInvoiceRepository_AddAmount(t *testing.T) {
 	tests := map[string]struct {
 		prepareDB       func() (*InvoiceRepository, uuid.UUID)
-		newAmount       float64
+		delta           float64
 		expectedErr     error
 		expectedInvoice domain.Invoice
 	}{
@@ -567,9 +567,9 @@ func TestInvoiceRepository_UpdateAmount(t *testing.T) {
 
 				return repo, *invoice.ID
 			},
-			newAmount: 2000.0,
+			delta: 2000.0,
 			expectedInvoice: fixture.InvoiceMock(
-				fixture.WithInvoiceAmount(2000.0),
+				fixture.WithInvoiceAmount(500.0),
 			),
 			expectedErr: nil,
 		},
@@ -579,20 +579,23 @@ func TestInvoiceRepository_UpdateAmount(t *testing.T) {
 				repo := NewInvoiceRepository(db)
 				return repo, uuid.New()
 			},
-			newAmount:       2000.0,
+			delta:           2000.0,
 			expectedInvoice: domain.Invoice{},
 			expectedErr:     fmt.Errorf("error finding invoice: %w: %s", ErrInvoiceNotFound, "record not found"),
 		},
 		"should fail when database query fails": {
 			prepareDB: func() (*InvoiceRepository, uuid.UUID) {
 				db := setupInvoiceTestDB()
+				invoice := fixture.InvoiceMock()
+				dbInvoice := FromInvoiceDomain(invoice)
+				_ = db.Create(&dbInvoice)
 				_ = db.Callback().Query().Before("gorm:query").Register("force_error", func(db *gorm.DB) {
 					_ = db.AddError(assert.AnError)
 				})
 				repo := NewInvoiceRepository(db)
-				return repo, uuid.New()
+				return repo, *invoice.ID
 			},
-			newAmount:       2000.0,
+			delta:           2000.0,
 			expectedInvoice: domain.Invoice{},
 			expectedErr:     fmt.Errorf("error finding invoice: %w: %s", ErrDatabaseError, assert.AnError.Error()),
 		},
@@ -611,7 +614,7 @@ func TestInvoiceRepository_UpdateAmount(t *testing.T) {
 
 				return repo, *invoice.ID
 			},
-			newAmount:       2000.0,
+			delta:           2000.0,
 			expectedInvoice: domain.Invoice{},
 			expectedErr:     fmt.Errorf("error updating invoice amount: %w: %s", ErrDatabaseError, assert.AnError.Error()),
 		},
@@ -622,11 +625,11 @@ func TestInvoiceRepository_UpdateAmount(t *testing.T) {
 			repo, id := tc.prepareDB()
 			ctx := createInvoiceTestContext()
 
-			result, err := repo.UpdateAmount(ctx, nil, id, tc.newAmount)
+			result, err := repo.AddAmount(ctx, nil, id, tc.delta)
 
 			assert.Equal(t, tc.expectedErr, err)
 			if tc.expectedErr == nil {
-				assert.Equal(t, tc.newAmount, result.Amount)
+				assert.Equal(t, tc.expectedInvoice.Amount, result.Amount)
 			}
 		})
 	}
@@ -696,11 +699,14 @@ func TestInvoiceRepository_UpdateStatus(t *testing.T) {
 		"should fail when database query fails": {
 			prepareDB: func() (*InvoiceRepository, uuid.UUID) {
 				db := setupInvoiceTestDB()
+				invoice := fixture.InvoiceMock()
+				dbInvoice := FromInvoiceDomain(invoice)
+				_ = db.Create(&dbInvoice)
 				_ = db.Callback().Query().Before("gorm:query").Register("force_error", func(db *gorm.DB) {
 					_ = db.AddError(assert.AnError)
 				})
 				repo := NewInvoiceRepository(db)
-				return repo, uuid.New()
+				return repo, *invoice.ID
 			},
 			isPaid:          true,
 			paymentDate:     &[]time.Time{time.Now()}[0],

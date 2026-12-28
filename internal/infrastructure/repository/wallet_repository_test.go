@@ -97,14 +97,15 @@ func TestWalletRepository_FindByID(t *testing.T) {
 	}
 }
 
-func TestWalletRepository_UpdateAmount(t *testing.T) {
+func TestWalletRepository_AddBalance(t *testing.T) {
 	walletInvalidID := uuid.New()
 
 	tests := map[string]struct {
-		prepareDB    func() (*WalletRepository, *uuid.UUID)
-		inputTx      func(repository *WalletRepository) *gorm.DB
-		inputBalance float64
-		expectedErr  error
+		prepareDB       func() (*WalletRepository, *uuid.UUID)
+		inputTx         func(repository *WalletRepository) *gorm.DB
+		inputDelta      float64
+		expectedBalance float64
+		expectedErr     error
 	}{
 		"should update wallet amount successfully": {
 			prepareDB: func() (*WalletRepository, *uuid.UUID) {
@@ -122,8 +123,9 @@ func TestWalletRepository_UpdateAmount(t *testing.T) {
 				tx := repository.db.Begin()
 				return tx
 			},
-			inputBalance: 2500.0,
-			expectedErr:  nil,
+			inputDelta:      2500.0,
+			expectedBalance: 3500.0,
+			expectedErr:     nil,
 		},
 		"should update wallet amount with nil transaction": {
 			prepareDB: func() (*WalletRepository, *uuid.UUID) {
@@ -140,8 +142,9 @@ func TestWalletRepository_UpdateAmount(t *testing.T) {
 			inputTx: func(repository *WalletRepository) *gorm.DB {
 				return nil
 			},
-			inputBalance: 1750.0,
-			expectedErr:  nil,
+			inputDelta:      1750.0,
+			expectedBalance: 2750.0,
+			expectedErr:     nil,
 		},
 		"should return error when wallet not found": {
 			prepareDB: func() (*WalletRepository, *uuid.UUID) {
@@ -153,7 +156,7 @@ func TestWalletRepository_UpdateAmount(t *testing.T) {
 			inputTx: func(repository *WalletRepository) *gorm.DB {
 				return nil
 			},
-			inputBalance: 0,
+			inputDelta: 0,
 			expectedErr: fmt.Errorf("wallet: %w: %s",
 				errors.New("resource not found"),
 				"wallet not found in repository",
@@ -176,7 +179,7 @@ func TestWalletRepository_UpdateAmount(t *testing.T) {
 			inputTx: func(repository *WalletRepository) *gorm.DB {
 				return nil
 			},
-			inputBalance: 0,
+			inputDelta: 0,
 			expectedErr: fmt.Errorf("wallet: %w: %s",
 				errors.New("resource not found"),
 				"wallet not found in repository",
@@ -201,7 +204,8 @@ func TestWalletRepository_UpdateAmount(t *testing.T) {
 			inputTx: func(repository *WalletRepository) *gorm.DB {
 				return nil
 			},
-			inputBalance: 1000.0,
+			inputDelta:      1000.0,
+			expectedBalance: 1000.0,
 			expectedErr: fmt.Errorf("error updating wallet amount: %w: %s",
 				errors.New("internal system error"),
 				assert.AnError.Error(),
@@ -220,7 +224,7 @@ func TestWalletRepository_UpdateAmount(t *testing.T) {
 				}
 			}()
 
-			err := repo.UpdateAmount(ctx, tx, id, tc.inputBalance)
+			err := repo.AddBalance(ctx, tx, id, tc.inputDelta)
 			if tx != nil {
 				tx.Commit()
 			}
@@ -228,7 +232,7 @@ func TestWalletRepository_UpdateAmount(t *testing.T) {
 			assert.Equal(t, tc.expectedErr, err)
 
 			updatedWallet, _ := repo.FindByID(ctx, id)
-			assert.Equal(t, tc.inputBalance, updatedWallet.Balance)
+			assert.Equal(t, tc.expectedBalance, updatedWallet.Balance)
 		})
 	}
 }

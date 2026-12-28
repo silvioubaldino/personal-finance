@@ -242,6 +242,11 @@ func (InvoiceDB) TableName() string {
 }
 
 func (i InvoiceDB) ToDomain() domain.Invoice {
+	walletID, wallet := i.WalletID, i.Wallet
+	if !i.IsPaid && i.CreditCard.DefaultWalletID != nil {
+		walletID, wallet = i.CreditCard.DefaultWalletID, i.CreditCard.DefaultWallet
+	}
+
 	return domain.Invoice{
 		ID:           i.ID,
 		CreditCardID: i.CreditCardID,
@@ -252,8 +257,8 @@ func (i InvoiceDB) ToDomain() domain.Invoice {
 		PaymentDate:  i.PaymentDate,
 		Amount:       i.Amount,
 		IsPaid:       i.IsPaid,
-		WalletID:     i.WalletID,
-		Wallet:       i.Wallet.ToDomain(),
+		WalletID:     walletID,
+		Wallet:       wallet.ToDomain(),
 		UserID:       i.UserID,
 		DateCreate:   i.DateCreate,
 		DateUpdate:   i.DateUpdate,

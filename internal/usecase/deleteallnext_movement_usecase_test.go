@@ -49,12 +49,13 @@ func TestMovement_DeleteAllNext(t *testing.T) {
 					}).Return(nil)
 
 				mockMovRepo.On("FindByID", fixture.MovementID).Return(existingMovement, nil)
-				mockInvoiceRepo.On("FindByID", *existingMovement.CreditCardInfo.InvoiceID).Return(invoice, nil)
+				mockMovRepo.On("FindByIDForUpdate", mock.Anything, fixture.MovementID).Return(existingMovement, nil)                    /*lock*/
+				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, *existingMovement.CreditCardInfo.InvoiceID).Return(invoice, nil) /*lock*/
 
 				newAmount := invoice.Amount - existingMovement.Amount
 				updatedInvoice := invoice
 				updatedInvoice.Amount = newAmount
-				mockInvoiceRepo.On("UpdateAmount", mock.Anything, *invoice.ID, newAmount).Return(updatedInvoice, nil)
+				mockInvoiceRepo.On("AddAmount", mock.Anything, *invoice.ID, -existingMovement.Amount).Return(updatedInvoice, nil)
 
 				creditCard := fixture.CreditCardMock()
 				mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, -existingMovement.Amount).Return(creditCard, nil)
@@ -112,14 +113,16 @@ func TestMovement_DeleteAllNext(t *testing.T) {
 					}).Return(nil)
 
 				mockMovRepo.On("FindByID", fixture.MovementID).Return(existingMovement, nil)
+				mockMovRepo.On("FindByIDForUpdate", mock.Anything, fixture.MovementID).Return(existingMovement, nil) /*lock*/
 				mockMovRepo.On("FindByInstallmentGroupFromNumber", groupID, installmentNumber).Return(installments, nil)
 
-				mockInvoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
-				mockInvoiceRepo.On("UpdateAmount", mock.Anything, fixture.InvoiceID, mock.Anything).Return(invoice, nil)
+				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil) /*lock*/
+				mockInvoiceRepo.On("AddAmount", mock.Anything, fixture.InvoiceID, 200.0).Return(invoice, nil)
 
 				creditCard := fixture.CreditCardMock()
-				mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, mock.Anything).Return(creditCard, nil)
+				mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, 200.0).Return(creditCard, nil)
 
+				mockMovRepo.On("FindByIDForUpdate", mock.Anything, installment3ID).Return(installment3, nil)
 				mockMovRepo.On("Delete", mock.Anything, mock.Anything).Return(nil)
 			},
 			expectedError: nil,
@@ -142,6 +145,7 @@ func TestMovement_DeleteAllNext(t *testing.T) {
 					}).Return(nil)
 
 				mockMovRepo.On("FindByID", fixture.MovementID).Return(existingMovement, nil)
+				mockMovRepo.On("FindByIDForUpdate", mock.Anything, fixture.MovementID).Return(existingMovement, nil) /*lock*/
 				mockMovRepo.On("Delete", mock.Anything, fixture.MovementID).Return(nil)
 			},
 			expectedError: nil,
@@ -168,8 +172,9 @@ func TestMovement_DeleteAllNext(t *testing.T) {
 					}).Return(nil)
 
 				mockMovRepo.On("FindByID", fixture.MovementID).Return(existingMovement, nil)
+				mockMovRepo.On("FindByIDForUpdate", mock.Anything, fixture.MovementID).Return(existingMovement, nil) /*lock*/
 				mockWalletRepo.On("FindByID", existingMovement.WalletID).Return(wallet, nil)
-				mockWalletRepo.On("UpdateAmount", mock.Anything, wallet.ID, wallet.Balance+existingMovement.ReverseAmount()).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, wallet.ID, existingMovement.ReverseAmount()).Return(nil)
 				mockMovRepo.On("Delete", mock.Anything, fixture.MovementID).Return(nil)
 			},
 			expectedError: nil,
@@ -198,6 +203,7 @@ func TestMovement_DeleteAllNext(t *testing.T) {
 					}).Return(nil)
 
 				mockMovRepo.On("FindByID", fixture.MovementID).Return(existingMovement, nil)
+				mockMovRepo.On("FindByIDForUpdate", mock.Anything, fixture.MovementID).Return(existingMovement, nil) /*lock*/
 				mockRecurrentRepo.On("FindByID", fixture.RecurrentID).Return(recurrent, nil)
 
 				// Truncate: update recurrent to end at February 2023 (month before deleted March)
@@ -235,6 +241,7 @@ func TestMovement_DeleteAllNext(t *testing.T) {
 					}).Return(nil)
 
 				mockMovRepo.On("FindByID", fixture.MovementID).Return(existingMovement, nil)
+				mockMovRepo.On("FindByIDForUpdate", mock.Anything, fixture.MovementID).Return(existingMovement, nil) /*lock*/
 				mockRecurrentRepo.On("FindByID", fixture.RecurrentID).Return(recurrent, nil)
 
 				// Single month: delete physical movement, clean up all recurrent movements, delete recurrent
@@ -345,8 +352,8 @@ func TestMovement_DeleteAllNext(t *testing.T) {
 				mockMovRepo.On("FindByID", fixture.MovementID).Return(existingMovement, nil)
 				mockMovRepo.On("FindByInstallmentGroupFromNumber", groupID, installmentNumber).Return(installments, nil)
 
-				mockInvoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice1, nil).Once()
-				mockInvoiceRepo.On("FindByID", installment3InvoiceID).Return(invoice2, nil).Once()
+				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice1, nil).Once()     /*lock*/
+				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, installment3InvoiceID).Return(invoice2, nil).Once() /*lock*/
 			},
 			expectedError: ErrInvoiceAlreadyPaid,
 		},
@@ -462,8 +469,12 @@ func TestMovement_DeleteAllNextCreditCard_LaterInvoicePaid(t *testing.T) {
 		Return(domain.MovementList{existingMovement, installment3}, nil)
 	mockInvoiceRepo.On("FindByID", installment2InvoiceID).
 		Return(fixture.InvoiceMock(fixture.WithInvoiceIsPaid(false)), nil)
+	mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, installment2InvoiceID).
+		Return(fixture.InvoiceMock(fixture.WithInvoiceIsPaid(false)), nil) /*lock*/
 	mockInvoiceRepo.On("FindByID", installment3InvoiceID).
 		Return(fixture.InvoiceMock(fixture.WithInvoiceIsPaid(true)), nil)
+	mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, installment3InvoiceID).
+		Return(fixture.InvoiceMock(fixture.WithInvoiceIsPaid(true)), nil) /*lock*/
 
 	useCase := &Movement{
 		movementRepo:   mockMovRepo,
@@ -479,6 +490,6 @@ func TestMovement_DeleteAllNextCreditCard_LaterInvoicePaid(t *testing.T) {
 	assert.NotErrorIs(t, err, ErrInvoiceAlreadyPaid)
 	// nothing is removed or re-accounted when the rejection happens
 	mockMovRepo.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything, mock.Anything)
-	mockInvoiceRepo.AssertNotCalled(t, "UpdateAmount", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	mockInvoiceRepo.AssertNotCalled(t, "AddAmount", mock.Anything, mock.Anything, mock.Anything)
 	mockCreditCardRepo.AssertNotCalled(t, "UpdateLimitDelta", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }

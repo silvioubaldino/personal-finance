@@ -17,6 +17,7 @@ func registerCreditCardSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^a credit card "([^"]*)" with limit `+amountRe+`, closing day (\d+) and due day (\d+), paid from wallet "([^"]*)"$`, aCreditCard)
 	sc.Step(`^(?:I make )?a credit card purchase "([^"]*)" of `+amountRe+` on "(\d{4}-\d{2}-\d{2})" on card "([^"]*)" under category "([^"]*)"$`, aPurchase)
 	sc.Step(`^(?:I make )?a credit card purchase "([^"]*)" in (\d+) installments of `+amountRe+` starting "(\d{4}-\d{2}-\d{2})" on card "([^"]*)" under category "([^"]*)"$`, anInstallmentPurchase)
+	sc.Step(`^I register a credit "([^"]*)" of `+amountRe+` on "(\d{4}-\d{2}-\d{2})" on card "([^"]*)" under category "([^"]*)"$`, aCardCredit)
 	sc.Step(`^the available limit of card "([^"]*)" is (-?\d+(?:\.\d+)?)$`, theAvailableLimitIs)
 }
 
@@ -115,6 +116,14 @@ func aPurchase(ctx context.Context, desc, amount, date, card, category string) e
 		return err
 	}
 	return purchase(ctx, desc, value, date, card, category, 0)
+}
+
+func aCardCredit(ctx context.Context, desc, amount, date, card, category string) error {
+	value, err := money(amount)
+	if err != nil {
+		return err
+	}
+	return purchase(ctx, desc, -value, date, card, category, 0)
 }
 
 func anInstallmentPurchase(ctx context.Context, desc, count, amount, date, card, category string) error {

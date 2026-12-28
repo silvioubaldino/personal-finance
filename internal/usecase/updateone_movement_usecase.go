@@ -43,7 +43,12 @@ func (u *Movement) UpdateOne(ctx context.Context, id uuid.UUID, newMovement doma
 		}
 
 		if existingMovement.IsCreditCardMovement() {
-			err = u.handleCreditCardMovementUpdate(ctx, tx, &existingMovement, &newMovement)
+			err = u.adjustCreditCardPurchase(ctx, tx, &existingMovement, &newMovement)
+			if err != nil {
+				return err
+			}
+		} else if existingMovement.ID != nil {
+			existingMovement, err = u.movementRepo.FindByIDForUpdate(ctx, tx, id)
 			if err != nil {
 				return err
 			}
@@ -123,13 +128,11 @@ func (u *Movement) handlePaid(ctx context.Context, tx *gorm.DB, existingMovement
 	isDiffAmount := existingMovement.Amount != newMovement.Amount && newMovement.Amount != 0
 
 	if idDiffWallet {
-		err := u.updateWalletBalance(ctx, tx, existingMovement.WalletID, existingMovement.ReverseAmount())
-		if err != nil {
-			return err
-		}
-		err = u.updateWalletBalance(ctx, tx, newMovement.WalletID, newMovement.Amount)
-		if err != nil {
-			return err
+		changes := deltaSet{*existingMovement.WalletID: existingMovement.ReverseAmount(), *newMovement.WalletID: newMovement.Amount}
+		for _, walletID := range changes.sortedIDs() {
+			if err := u.updateWalletBalance(ctx, tx, &walletID, changes[walletID]); err != nil {
+				return err
+			}
 		}
 		return nil
 	}
@@ -146,26 +149,94 @@ func (u *Movement) handlePaid(ctx context.Context, tx *gorm.DB, existingMovement
 	return nil
 }
 
-func (u *Movement) handleCreditCardMovementUpdate(
+func (u *Movement) adjustCreditCardPurchase(
 	ctx context.Context,
 	tx *gorm.DB,
-	existingMovement *domain.Movement,
-	newMovement *domain.Movement,
+	existingMovement, newMovement *domain.Movement,
 ) error {
+	target, err := u.resolveTargetInvoice(ctx, existingMovement, newMovement)
+	if err != nil {
+		return err
+	}
+
+	ledger := newCardLedger()
+	if err := u.handleCreditCardMovementUpdate(ctx, tx, ledger, existingMovement, newMovement, target); err != nil {
+		return err
+	}
+
+	return ledger.apply(ctx, tx, u.invoiceRepo, u.creditCardRepo)
+}
+
+func (u *Movement) resolveTargetInvoice(
+	ctx context.Context,
+	existingMovement, newMovement *domain.Movement,
+) (*domain.Invoice, error) {
 	if existingMovement.IsPaid {
-		return errFrozenPurchase()
+		return nil, errFrozenPurchase()
 	}
 
 	if newMovement.IsPaid {
-		return ErrCreditMovementShouldNotBePaid
+		return nil, ErrCreditMovementShouldNotBePaid
 	}
 
 	invoice, err := u.invoiceRepo.FindByID(ctx, *existingMovement.CreditCardInfo.InvoiceID)
 	if err != nil {
-		return fmt.Errorf("error finding invoice: %w", err)
+		return nil, fmt.Errorf("error finding invoice: %w", err)
 	}
 
 	if invoice.IsPaid {
+		return nil, errFrozenPurchase()
+	}
+
+	if newMovement.Date == nil || existingMovement.Date == nil || newMovement.Date.Equal(*existingMovement.Date) {
+		return nil, nil
+	}
+
+	found, err := u.invoiceUseCase.FindOrCreateInvoiceForMovement(
+		ctx, nil, existingMovement.CreditCardInfo.CreditCardID, *newMovement.Date,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("error finding/creating invoice: %w", err)
+	}
+
+	if found.ID == nil || *found.ID == *invoice.ID {
+		return nil, nil
+	}
+
+	return &found, nil
+}
+
+func (u *Movement) handleCreditCardMovementUpdate(
+	ctx context.Context,
+	tx *gorm.DB,
+	ledger *cardLedger,
+	existingMovement, newMovement *domain.Movement,
+	target *domain.Invoice,
+) error {
+	ids := []uuid.UUID{*existingMovement.CreditCardInfo.InvoiceID}
+	if target != nil {
+		ids = append(ids, *target.ID)
+	}
+	if err := ledger.lock(ctx, tx, u.invoiceRepo, ids...); err != nil {
+		return err
+	}
+
+	locked, err := u.movementRepo.FindByIDForUpdate(ctx, tx, *existingMovement.ID)
+	if err != nil {
+		return fmt.Errorf("error finding movement: %w", err)
+	}
+	*existingMovement = locked
+
+	if existingMovement.IsPaid {
+		return errFrozenPurchase()
+	}
+
+	invoiceID := *existingMovement.CreditCardInfo.InvoiceID
+	if err := ledger.lock(ctx, tx, u.invoiceRepo, invoiceID); err != nil {
+		return err
+	}
+
+	if ledger.locked[invoiceID].IsPaid {
 		return errFrozenPurchase()
 	}
 
@@ -175,71 +246,27 @@ func (u *Movement) handleCreditCardMovementUpdate(
 	}
 	delta := newAmount - existingMovement.Amount
 
-	targetInvoice := invoice
-	if newMovement.Date != nil && existingMovement.Date != nil && !newMovement.Date.Equal(*existingMovement.Date) {
-		found, err := u.invoiceUseCase.FindOrCreateInvoiceForMovement(
-			ctx, nil, existingMovement.CreditCardInfo.CreditCardID, *newMovement.Date,
-		)
-		if err != nil {
-			return fmt.Errorf("error finding/creating invoice: %w", err)
-		}
-		targetInvoice = found
-	}
-
 	if delta != 0 {
 		if err := u.validateCreditLimit(ctx, existingMovement.CreditCardInfo.CreditCardID, delta); err != nil {
 			return err
 		}
+		ledger.limits[*existingMovement.CreditCardInfo.CreditCardID] += delta
 	}
 
-	if targetInvoice.ID != nil && *targetInvoice.ID != *invoice.ID {
-		return u.moveCreditCardMovementToInvoice(ctx, tx, existingMovement, newMovement, invoice, targetInvoice, newAmount, delta)
+	if target == nil || *target.ID == invoiceID {
+		ledger.amounts[invoiceID] += delta
+		return nil
 	}
 
-	_, err = u.invoiceRepo.UpdateAmount(ctx, tx, *existingMovement.CreditCardInfo.InvoiceID, invoice.Amount+delta)
-	if err != nil {
-		return fmt.Errorf("error updating invoice amount: %w", err)
-	}
-
-	if delta != 0 {
-		_, err = u.creditCardRepo.UpdateLimitDelta(ctx, tx, *existingMovement.CreditCardInfo.CreditCardID, delta)
-		if err != nil {
-			return fmt.Errorf("error updating credit card limit: %w", err)
-		}
-	}
-
-	return nil
-}
-
-// moveCreditCardMovementToInvoice transfere a compra para a fatura da nova data:
-// tira o valor antigo da fatura de origem, soma o novo na de destino e ajusta o limite pela diferença.
-func (u *Movement) moveCreditCardMovementToInvoice(
-	ctx context.Context,
-	tx *gorm.DB,
-	existingMovement, newMovement *domain.Movement,
-	from, to domain.Invoice,
-	newAmount, delta float64,
-) error {
-	if to.IsPaid {
+	if ledger.locked[*target.ID].IsPaid {
 		return errFrozenPurchase()
 	}
 
-	if _, err := u.invoiceRepo.UpdateAmount(ctx, tx, *from.ID, from.Amount-existingMovement.Amount); err != nil {
-		return fmt.Errorf("error updating invoice amount: %w", err)
-	}
-
-	if _, err := u.invoiceRepo.UpdateAmount(ctx, tx, *to.ID, to.Amount+newAmount); err != nil {
-		return fmt.Errorf("error updating invoice amount: %w", err)
-	}
-
-	if delta != 0 {
-		if _, err := u.creditCardRepo.UpdateLimitDelta(ctx, tx, *existingMovement.CreditCardInfo.CreditCardID, delta); err != nil {
-			return fmt.Errorf("error updating credit card limit: %w", err)
-		}
-	}
+	ledger.amounts[invoiceID] -= existingMovement.Amount
+	ledger.amounts[*target.ID] += newAmount
 
 	info := *existingMovement.CreditCardInfo
-	info.InvoiceID = to.ID
+	info.InvoiceID = target.ID
 	newMovement.CreditCardInfo = &info
 
 	return nil

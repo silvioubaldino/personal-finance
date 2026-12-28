@@ -47,16 +47,6 @@ func (u *UpdateTransfer) Execute(ctx context.Context, input UpdateTransferInput)
 		return TransferOutput{}, err
 	}
 
-	pairMovements, err := u.movementRepo.FindByPairID(ctx, input.PairID)
-	if err != nil {
-		return TransferOutput{}, fmt.Errorf("error finding pair movements: %w", err)
-	}
-
-	oldOrigin, oldDestination, err := identifyTransferPair(pairMovements)
-	if err != nil {
-		return TransferOutput{}, err
-	}
-
 	originWallet, err := u.walletRepo.FindByID(ctx, &input.OriginWalletID)
 	if err != nil {
 		return TransferOutput{}, fmt.Errorf("error finding origin wallet: %w", err)
@@ -71,40 +61,44 @@ func (u *UpdateTransfer) Execute(ctx context.Context, input UpdateTransferInput)
 	inCategoryID := uuid.MustParse(domain.InternalTransferInCategoryID)
 	newDescription := u.buildDescription(input.Description, originWallet.Description, destinationWallet.Description)
 
-	newOrigin := oldOrigin
-	newOrigin.Description = newDescription
-	newOrigin.Amount = -input.Amount
-	newOrigin.Date = &input.Date
-	newOrigin.WalletID = &input.OriginWalletID
-	newOrigin.CategoryID = &outCategoryID
-
-	newDestination := oldDestination
-	newDestination.Description = newDescription
-	newDestination.Amount = input.Amount
-	newDestination.Date = &input.Date
-	newDestination.WalletID = &input.DestinationWalletID
-	newDestination.CategoryID = &inCategoryID
-
 	var result TransferOutput
 
 	err = u.txManager.WithTransaction(ctx, func(tx *gorm.DB) error {
-		var balances *walletBalanceChanges
+		pairMovements, err := u.movementRepo.FindByPairIDForUpdate(ctx, tx, input.PairID)
+		if err != nil {
+			return fmt.Errorf("error finding pair movements: %w", err)
+		}
 
+		oldOrigin, oldDestination, err := identifyTransferPair(pairMovements)
+		if err != nil {
+			return err
+		}
+
+		newOrigin := oldOrigin
+		newOrigin.Description = newDescription
+		newOrigin.Amount = -input.Amount
+		newOrigin.Date = &input.Date
+		newOrigin.WalletID = &input.OriginWalletID
+		newOrigin.CategoryID = &outCategoryID
+
+		newDestination := oldDestination
+		newDestination.Description = newDescription
+		newDestination.Amount = input.Amount
+		newDestination.Date = &input.Date
+		newDestination.WalletID = &input.DestinationWalletID
+		newDestination.CategoryID = &inCategoryID
+
+		balances := make(deltaSet)
 		if oldOrigin.IsPaid {
 			// Reverting the old legs and applying the new ones are accumulated together, so a
 			// wallet touched by both — the usual case, where only the amount changed — ends up
-			// with a single net write instead of two writes that overwrite each other.
-			balances = newWalletBalanceChanges(u.walletRepo)
-			if err := balances.addAll(ctx, []walletBalanceChange{
-				{walletID: oldOrigin.WalletID, delta: -oldOrigin.Amount},
-				{walletID: oldDestination.WalletID, delta: -oldDestination.Amount},
-				{walletID: &input.OriginWalletID, delta: -input.Amount},
-				{walletID: &input.DestinationWalletID, delta: input.Amount},
-			}); err != nil {
-				return err
-			}
+			// with a single net write.
+			balances[*oldOrigin.WalletID] -= oldOrigin.Amount
+			balances[*oldDestination.WalletID] -= oldDestination.Amount
+			balances[input.OriginWalletID] -= input.Amount
+			balances[input.DestinationWalletID] += input.Amount
 
-			if balances.balanceOf(&input.OriginWalletID) < 0 {
+			if originWallet.Balance+balances[input.OriginWalletID] < 0 {
 				return ErrInsufficientBalance
 			}
 		}
@@ -119,10 +113,8 @@ func (u *UpdateTransfer) Execute(ctx context.Context, input UpdateTransferInput)
 			return fmt.Errorf("error updating destination movement: %w", err)
 		}
 
-		if oldOrigin.IsPaid {
-			if err := balances.flush(ctx, tx); err != nil {
-				return err
-			}
+		if err := balances.addBalances(ctx, tx, u.walletRepo); err != nil {
+			return err
 		}
 
 		result = TransferOutput{

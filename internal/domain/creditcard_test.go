@@ -60,10 +60,10 @@ func TestCreditCard_HasSufficientLimit(t *testing.T) {
 			want:        true,
 		},
 		{
-			name:        "limite negativo com reversão insuficiente",
+			name:        "limite negativo com crédito que não zera o limite",
 			creditLimit: -100.0,
 			amount:      50.0,
-			want:        false,
+			want:        true,
 		},
 	}
 

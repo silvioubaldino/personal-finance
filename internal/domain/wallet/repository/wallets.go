@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type Repository interface {
@@ -19,7 +20,7 @@ type Repository interface {
 	FindByID(ctx context.Context, id *uuid.UUID) (model.Wallet, error)
 	Update(ctx context.Context, id *uuid.UUID, wallet model.Wallet) (model.Wallet, error)
 	Delete(ctx context.Context, id *uuid.UUID) error
-	UpdateConsistent(_ context.Context, tx *gorm.DB, wallet model.Wallet) (model.Wallet, error)
+	AddBalance(ctx context.Context, tx *gorm.DB, walletID *uuid.UUID, delta float64) error
 }
 
 type PgRepository struct {
@@ -32,31 +33,34 @@ func NewPgRepository(gorm *gorm.DB) Repository {
 
 func (p PgRepository) RecalculateBalance(ctx context.Context, walletID *uuid.UUID) error {
 	userID := ctx.Value(authentication.UserID).(string)
-	var recalculatedBalance float64
-	wallet, err := p.FindByID(ctx, walletID)
-	if err != nil {
-		return err
-	}
 
-	result := p.Gorm.
-		Table("movements").
-		Where(fmt.Sprintf("%s.user_id=?", "movements"), userID).
-		Select("COALESCE(sum(amount), 0) as balance").
-		Where("wallet_id=?", walletID).
-		Where("date BETWEEN ? AND ?", wallet.InitialDate, time.Now()).
-		Where("is_paid = ?", true).
-		Scan(&recalculatedBalance)
-	if err := result.Error; err != nil {
-		return fmt.Errorf("repository error: %w", err)
-	}
+	return p.Gorm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var wallet model.Wallet
+		locked := tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).Where("user_id=?", userID).First(&wallet, walletID)
+		if err := locked.Error; err != nil {
+			return err
+		}
 
-	wallet.Balance = wallet.InitialBalance + recalculatedBalance
-	_, err = p.Update(ctx, walletID, wallet)
-	if err != nil {
-		return err
-	}
+		var recalculatedBalance float64
+		result := tx.
+			Table("movements").
+			Where(fmt.Sprintf("%s.user_id=?", "movements"), userID).
+			Select("COALESCE(sum(amount), 0) as balance").
+			Where("wallet_id=?", walletID).
+			Where("date BETWEEN ? AND ?", wallet.InitialDate, time.Now()).
+			Where("is_paid = ?", true).
+			Scan(&recalculatedBalance)
+		if err := result.Error; err != nil {
+			return fmt.Errorf("repository error: %w", err)
+		}
 
-	return nil
+		return tx.Model(&model.Wallet{}).
+			Where("id = ? AND user_id = ?", walletID, userID).
+			Updates(map[string]interface{}{
+				"balance":     wallet.InitialBalance + recalculatedBalance,
+				"date_update": time.Now(),
+			}).Error
+	})
 }
 
 func (p PgRepository) Add(ctx context.Context, wallet model.Wallet) (model.Wallet, error) {
@@ -107,8 +111,10 @@ func (p PgRepository) Update(ctx context.Context, id *uuid.UUID, wallet model.Wa
 	if wallet.Description != "" {
 		w.Description = wallet.Description
 	}
+	columns := map[string]interface{}{}
 	if wallet.Balance != w.Balance && wallet.Balance != 0 {
 		w.Balance = wallet.Balance
+		columns["balance"] = w.Balance
 	}
 	var shouldRecalculate bool
 	if wallet.InitialBalance != w.InitialBalance && wallet.InitialBalance != 0 {
@@ -120,7 +126,11 @@ func (p PgRepository) Update(ctx context.Context, id *uuid.UUID, wallet model.Wa
 		shouldRecalculate = true
 	}
 	w.DateUpdate = time.Now()
-	result := p.Gorm.Save(&w)
+	columns["description"] = w.Description
+	columns["initial_balance"] = w.InitialBalance
+	columns["initial_date"] = w.InitialDate
+	columns["date_update"] = w.DateUpdate
+	result := p.Gorm.Model(&model.Wallet{}).Where("id = ? AND user_id = ?", id, w.UserID).Updates(columns)
 
 	if shouldRecalculate {
 		if err := p.RecalculateBalance(ctx, id); err != nil {
@@ -141,17 +151,19 @@ func (p PgRepository) Delete(_ context.Context, id *uuid.UUID) error {
 	return nil
 }
 
-func (p PgRepository) UpdateConsistent(ctx context.Context, tx *gorm.DB, wallet model.Wallet) (model.Wallet, error) {
-	w, err := p.FindByID(ctx, wallet.ID)
-	if err != nil {
-		return model.Wallet{}, err
-	}
-	w.Description = wallet.Description
-	w.Balance = wallet.Balance
-	w.DateUpdate = time.Now()
-	result := tx.Save(&w)
+func (p PgRepository) AddBalance(ctx context.Context, tx *gorm.DB, walletID *uuid.UUID, delta float64) error {
+	userID := ctx.Value(authentication.UserID).(string)
+	result := tx.Model(&model.Wallet{}).
+		Where("id = ? AND user_id = ?", walletID, userID).
+		Updates(map[string]interface{}{
+			"balance":     gorm.Expr("COALESCE(balance, 0) + ?", delta),
+			"date_update": time.Now(),
+		})
 	if result.Error != nil {
-		return model.Wallet{}, result.Error
+		return result.Error
 	}
-	return w, nil
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }

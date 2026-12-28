@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"personal-finance/internal/domain"
+	"personal-finance/internal/infrastructure/repository"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -245,8 +246,7 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 				invoiceUC   = &MockStatementInvoiceUseCase{}
 				invoiceRepo = &MockInvoiceRepository{}
 				ccRepo      = &MockStatementCreditCardRepository{}
-				txManager   = &MockTransactionManager{}
-				uc          = newStatementUseCaseWithInvoice(visionGw, classGw, movRepo, catRepo, invoiceUC, invoiceRepo, ccRepo, txManager)
+				uc          = newStatementUseCaseWithInvoice(visionGw, classGw, movRepo, catRepo, invoiceUC, invoiceRepo, ccRepo)
 				sourceType  = map[domain.DocumentType]string{domain.DocStatement: "statement", domain.DocInvoice: "invoice"}[tc.input.gatewayResult.DocumentType]
 			)
 			defer movRepo.AssertExpectations(t)
@@ -369,7 +369,7 @@ func TestStatementUseCase_Extract_InvoicePaymentMatch(t *testing.T) {
 				visionGw  = &MockStatementVisionGateway{}
 				invoiceUC = &MockStatementInvoiceUseCase{}
 				uc        = newStatementUseCaseWithInvoice(visionGw, &MockStatementClassificationGateway{}, &MockStatementMovementRepository{},
-					&MockStatementCategoryRepository{}, invoiceUC, &MockInvoiceRepository{}, &MockStatementCreditCardRepository{}, &MockTransactionManager{})
+					&MockStatementCategoryRepository{}, invoiceUC, &MockInvoiceRepository{}, &MockStatementCreditCardRepository{})
 			)
 			docType := tc.sourceDoc
 			if docType == "" {
@@ -405,7 +405,6 @@ func TestStatementUseCase_Confirm_InvoicePaymentLines(t *testing.T) {
 
 	tests := map[string]struct {
 		movement        domain.ExtractedMovement
-		existingHashes  map[string]bool
 		mockSetup       func(invoiceUC *MockStatementInvoiceUseCase)
 		expectedCreated int
 		expectedSkipped int
@@ -419,7 +418,7 @@ func TestStatementUseCase_Confirm_InvoicePaymentLines(t *testing.T) {
 				invoiceUC.On("FindByID", invoiceID).Return(openInvoice, nil)
 				invoiceUC.On("AdvancePayment", invoiceID, mock.MatchedBy(func(in AdvancePaymentInput) bool {
 					return in.Amount == -150 && *in.WalletID == walletID && in.PaymentDate.Equal(date) &&
-						in.IdempotencyHash != nil && *in.IdempotencyHash != ""
+						in.AllowNegativeBalance && in.IdempotencyHash != nil && *in.IdempotencyHash != ""
 				})).Return(openInvoice, nil)
 			},
 			expectedPayment: 1,
@@ -430,7 +429,7 @@ func TestStatementUseCase_Confirm_InvoicePaymentLines(t *testing.T) {
 				invoiceUC.On("FindByID", invoiceID).Return(openInvoice, nil)
 				invoiceUC.On("PayInvoice", invoiceID, mock.MatchedBy(func(in PayInvoiceInput) bool {
 					return in.WalletID == walletID && *in.Amount == -1503.90 && in.PaymentDate.Equal(date) &&
-						in.IdempotencyHash != nil
+						in.AllowNegativeBalance && in.IdempotencyHash != nil
 				})).Return(openInvoice, nil)
 			},
 			expectedPayment: 1,
@@ -481,7 +480,7 @@ func TestStatementUseCase_Confirm_InvoicePaymentLines(t *testing.T) {
 		"invoice not found is rejected": {
 			movement: line(advanceLink, -150),
 			mockSetup: func(invoiceUC *MockStatementInvoiceUseCase) {
-				invoiceUC.On("FindByID", invoiceID).Return(domain.Invoice{}, errors.New("not found"))
+				invoiceUC.On("FindByID", invoiceID).Return(domain.Invoice{}, repository.ErrInvoiceNotFound)
 			},
 			expectedSkipped: 1,
 			expectedErrors:  1,
@@ -533,17 +532,9 @@ func TestStatementUseCase_Confirm_InvoicePaymentLines(t *testing.T) {
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			var (
-				movRepo   = &MockStatementMovementRepository{}
-				invoiceUC = &MockStatementInvoiceUseCase{}
-				uc        = newStatementUseCaseWithInvoice(&MockStatementVisionGateway{}, &MockStatementClassificationGateway{}, movRepo,
-					&MockStatementCategoryRepository{}, invoiceUC, &MockInvoiceRepository{}, &MockStatementCreditCardRepository{}, &MockTransactionManager{})
-			)
-			existing := tc.existingHashes
-			if existing == nil {
-				existing = map[string]bool{}
-			}
-			movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(existing, nil)
+			store := &fakeImportStore{}
+			invoiceUC := &MockStatementInvoiceUseCase{}
+			uc := newConfirmUseCase(store, invoiceUC, nil)
 			tc.mockSetup(invoiceUC)
 
 			result, err := uc.Confirm(authedCtx(), domain.StatementConfirmInput{
@@ -559,7 +550,7 @@ func TestStatementUseCase_Confirm_InvoicePaymentLines(t *testing.T) {
 			if tc.errorContains != "" {
 				assert.Contains(t, result.Errors[0], tc.errorContains)
 			}
-			movRepo.AssertNotCalled(t, "Add", mock.Anything, mock.Anything)
+			assert.Empty(t, store.movements)
 			invoiceUC.AssertExpectations(t)
 		})
 	}
@@ -573,13 +564,9 @@ func TestStatementUseCase_Confirm_InvoicePaymentLine_Reimport(t *testing.T) {
 		InvoicePayment: &domain.InvoicePaymentLink{InvoiceID: invoiceID, Kind: domain.InvoicePaymentKindAdvance},
 	}
 
-	movRepo := &MockStatementMovementRepository{}
 	invoiceUC := &MockStatementInvoiceUseCase{}
-	uc := newStatementUseCaseWithInvoice(&MockStatementVisionGateway{}, &MockStatementClassificationGateway{}, movRepo,
-		&MockStatementCategoryRepository{}, invoiceUC, &MockInvoiceRepository{}, &MockStatementCreditCardRepository{}, &MockTransactionManager{})
-
 	hash := domain.ComputeIdempotencyHash("user-123", walletID.String(), time.Date(2026, 1, 11, 0, 0, 0, 0, time.UTC), -150, "PAGAMENTO FATURA")
-	movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{hash: true}, nil)
+	uc := newConfirmUseCase(&fakeImportStore{existing: map[string]bool{hash: true}}, invoiceUC, nil)
 
 	result, err := uc.Confirm(authedCtx(), domain.StatementConfirmInput{WalletID: walletID, Movements: []domain.ExtractedMovement{movement}})
 
@@ -587,5 +574,40 @@ func TestStatementUseCase_Confirm_InvoicePaymentLine_Reimport(t *testing.T) {
 	assert.Equal(t, 1, result.Skipped)
 	assert.Equal(t, 0, result.InvoicePaymentsCreated)
 	assert.Empty(t, result.Errors)
+	assert.Equal(t, 1, result.AlreadyImported)
 	invoiceUC.AssertNotCalled(t, "FindByID", mock.Anything)
+}
+
+func TestStatementUseCase_Confirm_InvoicePaymentLine_UnexpectedFailure(t *testing.T) {
+	invoiceID := uuid.New()
+	openInvoice := domain.Invoice{ID: &invoiceID, Amount: -1503.90}
+	movement := domain.ExtractedMovement{
+		Date: "2026-01-11", Description: "PAGAMENTO FATURA", Amount: -150,
+		InvoicePayment: &domain.InvoicePaymentLink{InvoiceID: invoiceID, Kind: domain.InvoicePaymentKindAdvance},
+	}
+
+	tests := map[string]func(invoiceUC *MockStatementInvoiceUseCase){
+		"invoice lookup failure": func(invoiceUC *MockStatementInvoiceUseCase) {
+			invoiceUC.On("FindByID", invoiceID).Return(domain.Invoice{}, assert.AnError)
+		},
+		"payment failure": func(invoiceUC *MockStatementInvoiceUseCase) {
+			invoiceUC.On("FindByID", invoiceID).Return(openInvoice, nil)
+			invoiceUC.On("AdvancePayment", invoiceID, mock.Anything).Return(domain.Invoice{}, assert.AnError)
+		},
+	}
+
+	for name, mockSetup := range tests {
+		t.Run(name, func(t *testing.T) {
+			invoiceUC := &MockStatementInvoiceUseCase{}
+			mockSetup(invoiceUC)
+			uc := newConfirmUseCase(&fakeImportStore{}, invoiceUC, nil)
+
+			result, err := uc.Confirm(authedCtx(), domain.StatementConfirmInput{
+				WalletID: uuid.New(), Movements: []domain.ExtractedMovement{movement},
+			})
+
+			assert.ErrorIs(t, err, assert.AnError)
+			assert.Zero(t, result)
+		})
+	}
 }

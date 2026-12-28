@@ -38,6 +38,14 @@ func (u *Movement) UpdateAllNext(ctx context.Context, id uuid.UUID, newMovement 
 			return u.updateAllNextCreditCard(ctx, tx, id, &existingMovement, newMovement, &result)
 		}
 
+		if existingMovement.ID != nil && !existingMovement.IsCreditCardMovement() {
+			locked, err := u.movementRepo.FindByIDForUpdate(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			existingMovement = locked
+		}
+
 		recurrent, recErr := u.resolveRecurrent(ctx, &existingMovement, id)
 		if recErr != nil {
 			return recErr
@@ -103,10 +111,37 @@ func (u *Movement) updateAllNextRecurrent(
 		return fmt.Errorf("error creating new recurrent: %w", err)
 	}
 
+	ledger := newCardLedger()
+	var following domain.MovementList
+
 	// 2. Update or create the physical movement for the current month
 	if existingMovement.ID != nil {
 		if existingMovement.IsCreditCardMovement() {
-			if err := u.handleCreditCardMovementUpdate(ctx, tx, existingMovement, &newMovement); err != nil {
+			target, err := u.resolveTargetInvoice(ctx, existingMovement, &newMovement)
+			if err != nil {
+				return err
+			}
+
+			invoiceIDs := []uuid.UUID{*existingMovement.CreditCardInfo.InvoiceID}
+			if target != nil {
+				invoiceIDs = append(invoiceIDs, *target.ID)
+			}
+			if !deletingOldChain {
+				following, err = u.findFollowingInChain(ctx, *recurrent.ID, *existingMovement.ID)
+				if err != nil {
+					return err
+				}
+				for _, m := range following {
+					if m.CreditCardInfo != nil && m.CreditCardInfo.InvoiceID != nil {
+						invoiceIDs = append(invoiceIDs, *m.CreditCardInfo.InvoiceID)
+					}
+				}
+			}
+			if err := ledger.lock(ctx, tx, u.invoiceRepo, invoiceIDs...); err != nil {
+				return err
+			}
+
+			if err := u.handleCreditCardMovementUpdate(ctx, tx, ledger, existingMovement, &newMovement, target); err != nil {
 				return err
 			}
 		} else if existingMovement.IsPaid {
@@ -132,9 +167,13 @@ func (u *Movement) updateAllNextRecurrent(
 
 	// 3. Update subsequent physical credit card movements in the old chain
 	if existingMovement.IsCreditCardMovement() && !deletingOldChain && existingMovement.ID != nil {
-		if err := u.updateFollowingCreditCardMovementsInChain(ctx, tx, *recurrent.ID, *existingMovement.ID, *createdRecurrent.ID, existingMovement.Amount, newMovement.Amount); err != nil {
+		if err := u.updateFollowingCreditCardMovementsInChain(ctx, tx, ledger, following, *createdRecurrent.ID, newMovement.Amount); err != nil {
 			return err
 		}
+	}
+
+	if err := ledger.apply(ctx, tx, u.invoiceRepo, u.creditCardRepo); err != nil {
+		return err
 	}
 
 	// 4. Retire old chain — current movement FK already updated, clean up any other orphaned movements
@@ -189,39 +228,46 @@ func (u *Movement) movePaidFollowingToChain(
 	return nil
 }
 
+func (u *Movement) findFollowingInChain(ctx context.Context, recurrentID, excludeMovementID uuid.UUID) (domain.MovementList, error) {
+	movements, err := u.movementRepo.FindAllByRecurrentID(ctx, recurrentID)
+	if err != nil {
+		return nil, fmt.Errorf("error finding following credit card movements: %w", err)
+	}
+
+	following := make(domain.MovementList, 0, len(movements))
+	for _, m := range movements {
+		if m.ID != nil && *m.ID != excludeMovementID {
+			following = append(following, m)
+		}
+	}
+
+	return following, nil
+}
+
 func (u *Movement) updateFollowingCreditCardMovementsInChain(
 	ctx context.Context,
 	tx *gorm.DB,
-	oldRecurrentID, excludeMovementID, newRecurrentID uuid.UUID,
-	oldAmount, newAmount float64,
+	ledger *cardLedger,
+	following domain.MovementList,
+	newRecurrentID uuid.UUID,
+	newAmount float64,
 ) error {
-	movements, err := u.movementRepo.FindAllByRecurrentID(ctx, oldRecurrentID)
-	if err != nil {
-		return fmt.Errorf("error finding following credit card movements: %w", err)
-	}
-
-	delta := newAmount - oldAmount
-
-	for i := range movements {
-		m := &movements[i]
-		if m.ID == nil || *m.ID == excludeMovementID {
-			continue
-		}
-
-		if delta != 0 && m.CreditCardInfo != nil && m.CreditCardInfo.InvoiceID != nil {
-			invoice, err := u.invoiceRepo.FindByID(ctx, *m.CreditCardInfo.InvoiceID)
+	for i := range following {
+		m := &following[i]
+		if m.CreditCardInfo != nil && m.CreditCardInfo.InvoiceID != nil {
+			locked, err := u.movementRepo.FindByIDForUpdate(ctx, tx, *m.ID)
 			if err != nil {
+				return fmt.Errorf("error finding following movement: %w", err)
+			}
+			*m = locked
+
+			invoiceID := *m.CreditCardInfo.InvoiceID
+			if err := ledger.lock(ctx, tx, u.invoiceRepo, invoiceID); err != nil {
 				return fmt.Errorf("error finding invoice for movement %s: %w", m.ID, err)
 			}
-			if !invoice.IsPaid {
-				_, err = u.invoiceRepo.UpdateAmount(ctx, tx, *m.CreditCardInfo.InvoiceID, invoice.Amount+delta)
-				if err != nil {
-					return fmt.Errorf("error updating invoice amount: %w", err)
-				}
-				_, err = u.creditCardRepo.UpdateLimitDelta(ctx, tx, *m.CreditCardInfo.CreditCardID, delta)
-				if err != nil {
-					return fmt.Errorf("error updating credit card limit: %w", err)
-				}
+			if !ledger.locked[invoiceID].IsPaid {
+				ledger.amounts[invoiceID] += newAmount - m.Amount
+				ledger.limits[*m.CreditCardInfo.CreditCardID] += newAmount - m.Amount
 			}
 		}
 
@@ -326,14 +372,35 @@ func (u *Movement) updateAllNextCreditCard(
 		installments = found
 	}
 
-	for _, installment := range installments {
-		current := installment
-		next := newMovement
-		if *current.ID != id {
-			next = propagateToNextInstallment(current, newMovement)
+	changes := make([]domain.Movement, len(installments))
+	targets := make([]*domain.Invoice, len(installments))
+	invoiceIDs := make([]uuid.UUID, 0, len(installments)+1)
+	for i := range installments {
+		changes[i] = newMovement
+		if *installments[i].ID != id {
+			changes[i] = propagateToNextInstallment(installments[i], newMovement)
 		}
 
-		if err := u.handleCreditCardMovementUpdate(ctx, tx, &current, &next); err != nil {
+		target, err := u.resolveTargetInvoice(ctx, &installments[i], &changes[i])
+		if err != nil {
+			return err
+		}
+		targets[i] = target
+
+		invoiceIDs = append(invoiceIDs, *installments[i].CreditCardInfo.InvoiceID)
+		if target != nil {
+			invoiceIDs = append(invoiceIDs, *target.ID)
+		}
+	}
+
+	ledger := newCardLedger()
+	if err := ledger.lock(ctx, tx, u.invoiceRepo, invoiceIDs...); err != nil {
+		return err
+	}
+
+	for i := range installments {
+		current, next := installments[i], changes[i]
+		if err := u.handleCreditCardMovementUpdate(ctx, tx, ledger, &current, &next, targets[i]); err != nil {
 			return err
 		}
 
@@ -346,7 +413,7 @@ func (u *Movement) updateAllNextCreditCard(
 		}
 	}
 
-	return nil
+	return ledger.apply(ctx, tx, u.invoiceRepo, u.creditCardRepo)
 }
 
 // propagateToNextInstallment aplica à parcela seguinte só os campos que valem para toda

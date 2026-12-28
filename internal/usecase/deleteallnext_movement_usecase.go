@@ -32,6 +32,11 @@ func (u *Movement) DeleteAllNext(ctx context.Context, id uuid.UUID, date time.Ti
 			return u.deleteAllNextCreditCard(ctx, tx, id, &existingMovement)
 		}
 
+		existingMovement, err = u.movementRepo.FindByIDForUpdate(ctx, tx, id)
+		if err != nil {
+			return fmt.Errorf("error finding movement: %w", err)
+		}
+
 		if existingMovement.RecurrentID != nil {
 			return u.deleteAllNextFromRecurrentChain(ctx, tx, &existingMovement, date)
 		}
@@ -70,9 +75,10 @@ func (u *Movement) deleteAllNextFromRecurrentChain(ctx context.Context, tx *gorm
 		effectiveDate = *movement.Date
 	}
 
+	balances := make(deltaSet)
 	if movement.IsPaid {
-		if err := u.updateWalletBalance(ctx, tx, movement.WalletID, movement.ReverseAmount()); err != nil {
-			return fmt.Errorf("error reverting wallet balance: %w", err)
+		if err := u.revertBalanceLater(ctx, balances, movement); err != nil {
+			return err
 		}
 	}
 
@@ -81,7 +87,21 @@ func (u *Movement) deleteAllNextFromRecurrentChain(ctx context.Context, tx *gorm
 		return fmt.Errorf("error deleting movement: %w", err)
 	}
 
-	return u.truncateRecurrentChain(ctx, tx, &recurrent, effectiveDate, movement.ID)
+	if err := u.truncateRecurrentChain(ctx, tx, &recurrent, effectiveDate, movement.ID, balances); err != nil {
+		return err
+	}
+
+	return balances.addBalances(ctx, tx, u.walletRepo)
+}
+
+func (u *Movement) revertBalanceLater(ctx context.Context, balances deltaSet, movement *domain.Movement) error {
+	walletID, err := u.checkWalletBalance(ctx, movement.WalletID, movement.ReverseAmount())
+	if err != nil {
+		return fmt.Errorf("error reverting wallet balance: %w", err)
+	}
+
+	balances[*walletID] += movement.ReverseAmount()
+	return nil
 }
 
 func (u *Movement) truncateRecurrentByID(ctx context.Context, tx *gorm.DB, id uuid.UUID, date time.Time) error {
@@ -94,11 +114,16 @@ func (u *Movement) truncateRecurrentByID(ctx context.Context, tx *gorm.DB, id uu
 		return ErrDateRequired
 	}
 
-	return u.truncateRecurrentChain(ctx, tx, &recurrent, date, nil)
+	balances := make(deltaSet)
+	if err := u.truncateRecurrentChain(ctx, tx, &recurrent, date, nil, balances); err != nil {
+		return err
+	}
+
+	return balances.addBalances(ctx, tx, u.walletRepo)
 }
 
-func (u *Movement) truncateRecurrentChain(ctx context.Context, tx *gorm.DB, recurrent *domain.RecurrentMovement, date time.Time, deletedID *uuid.UUID) error {
-	if err := u.removeMaterializedFrom(ctx, tx, *recurrent.ID, date, deletedID); err != nil {
+func (u *Movement) truncateRecurrentChain(ctx context.Context, tx *gorm.DB, recurrent *domain.RecurrentMovement, date time.Time, deletedID *uuid.UUID, balances deltaSet) error {
+	if err := u.removeMaterializedFrom(ctx, tx, *recurrent.ID, date, deletedID, balances); err != nil {
 		return err
 	}
 
@@ -144,51 +169,40 @@ func (u *Movement) handleCreditCardDeleteAllNext(
 		return fmt.Errorf("error finding installments: %w", err)
 	}
 
+	invoiceIDs := make([]uuid.UUID, 0, len(installments))
 	for _, installment := range installments {
 		if installment.CreditCardInfo == nil || installment.CreditCardInfo.InvoiceID == nil {
 			return ErrUnsupportedMovementTypeV2
 		}
+		invoiceIDs = append(invoiceIDs, *installment.CreditCardInfo.InvoiceID)
+	}
 
-		invoice, err := u.invoiceRepo.FindByID(ctx, *installment.CreditCardInfo.InvoiceID)
-		if err != nil {
-			return fmt.Errorf("error finding invoice: %w", err)
-		}
-
-		if invoice.IsPaid {
+	ledger := newCardLedger()
+	if err := ledger.lock(ctx, tx, u.invoiceRepo, invoiceIDs...); err != nil {
+		return err
+	}
+	for _, id := range invoiceIDs {
+		if ledger.locked[id].IsPaid {
 			return errFrozenPurchase()
 		}
 	}
 
 	for _, installment := range installments {
-		invoice, err := u.invoiceRepo.FindByID(ctx, *installment.CreditCardInfo.InvoiceID)
-		if err != nil {
-			return fmt.Errorf("error finding invoice: %w", err)
+		if err := u.chargeBackPurchase(ctx, tx, ledger, *installment.ID); err != nil {
+			return err
 		}
-
-		newAmount := invoice.Amount - installment.Amount
-		_, err = u.invoiceRepo.UpdateAmount(ctx, tx, *installment.CreditCardInfo.InvoiceID, newAmount)
-		if err != nil {
-			return fmt.Errorf("error updating invoice amount: %w", err)
-		}
-
-		_, err = u.creditCardRepo.UpdateLimitDelta(ctx, tx, *installment.CreditCardInfo.CreditCardID, -installment.Amount)
-		if err != nil {
-			return fmt.Errorf("error updating credit card limit: %w", err)
-		}
-
-		err = u.movementRepo.Delete(ctx, tx, *installment.ID)
-		if err != nil {
+		if err := u.movementRepo.Delete(ctx, tx, *installment.ID); err != nil {
 			return fmt.Errorf("error deleting installment: %w", err)
 		}
 	}
 
-	return nil
+	return ledger.apply(ctx, tx, u.invoiceRepo, u.creditCardRepo)
 }
 
 // removeMaterializedFrom deletes the materialized movements of a recurrent chain dated
 // from the month of date onwards, refunding the wallet for the ones already paid.
 // deletedID is a movement already deleted in the same transaction (reads do not see it).
-func (u *Movement) removeMaterializedFrom(ctx context.Context, tx *gorm.DB, recurrentID uuid.UUID, date time.Time, deletedID *uuid.UUID) error {
+func (u *Movement) removeMaterializedFrom(ctx context.Context, tx *gorm.DB, recurrentID uuid.UUID, date time.Time, deletedID *uuid.UUID, balances deltaSet) error {
 	movements, err := u.movementRepo.FindAllByRecurrentID(ctx, recurrentID)
 	if err != nil {
 		return fmt.Errorf("error finding movements for recurrent: %w", err)
@@ -200,9 +214,14 @@ func (u *Movement) removeMaterializedFrom(ctx context.Context, tx *gorm.DB, recu
 			continue
 		}
 
-		if m.IsPaid {
-			if err := u.updateWalletBalance(ctx, tx, m.WalletID, m.ReverseAmount()); err != nil {
-				return fmt.Errorf("error reverting wallet balance: %w", err)
+		locked, err := u.movementRepo.FindByIDForUpdate(ctx, tx, *m.ID)
+		if err != nil {
+			return fmt.Errorf("error finding movement: %w", err)
+		}
+
+		if locked.IsPaid {
+			if err := u.revertBalanceLater(ctx, balances, &locked); err != nil {
+				return err
 			}
 		}
 

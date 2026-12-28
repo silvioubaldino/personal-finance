@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"testing"
+	"time"
 
 	"personal-finance/internal/domain"
 
@@ -10,7 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 )
 
 func TestStatementUseCase_SuggestCategoryFromHistory(t *testing.T) {
@@ -66,23 +66,31 @@ func TestStatementUseCase_ImportHashes(t *testing.T) {
 	}
 }
 
-func TestStatementUseCase_Confirm_FlagsPlanLimit(t *testing.T) {
-	walletID := uuid.New()
-	movRepo := new(MockStatementMovementRepository)
-	movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-	movRepo.On("Add", (*gorm.DB)(nil), mock.Anything).Return(domain.Movement{}, nil).Once()
-	limits := new(MockPlanLimitsValidator)
-	limits.On("ValidateMovementCreation", mock.Anything).Return(nil).Once()
-	limits.On("ValidateMovementCreation", mock.Anything).Return(ErrMovementLimitReached).Once()
-	uc := NewStatementUseCase(nil, nil, movRepo, nil, limits, nil, nil, nil, nil, nil, nil)
+type capLimits struct{ max int64 }
 
-	res, err := uc.Confirm(authedCtx(), domain.StatementConfirmInput{WalletID: walletID, Movements: []domain.ExtractedMovement{
-		{Description: "A", Amount: -1, Date: "2026-12-10"},
-		{Description: "B", Amount: -2, Date: "2026-12-10"},
+func (capLimits) MovementUsageLimited(context.Context) (bool, error) { return true, nil }
+
+func (c capLimits) CheckMovementUsage(used int64) error {
+	if used >= c.max {
+		return ErrMovementLimitReached
+	}
+	return nil
+}
+
+func TestStatementUseCase_Confirm_FlagsPlanLimit(t *testing.T) {
+	store := &fakeImportStore{count: 49}
+	uc := newConfirmUseCase(store, nil, capLimits{max: 50})
+	today := time.Now().Format(time.DateOnly)
+
+	res, err := uc.Confirm(authedCtx(), domain.StatementConfirmInput{WalletID: uuid.New(), Movements: []domain.ExtractedMovement{
+		{Description: "A", Amount: -1, Date: today},
+		{Description: "B", Amount: -2, Date: today},
+		{Description: "C", Amount: -3, Date: today},
 	}})
 
 	require.NoError(t, err)
 	assert.True(t, res.LimitReached)
 	assert.Equal(t, 1, res.Created)
 	assert.Len(t, res.Errors, 1)
+	assert.Len(t, store.movements, 1)
 }

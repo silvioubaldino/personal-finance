@@ -17,8 +17,7 @@ superseded_by: null
 
 > **Escopo:** somente a **Fase F3 — Endurecer** do `AYD-008@context`, sobre a F1 (`SPEC-011`) e a F2
 > (`SPEC-012`). Abertura geral é F4. Nada aqui vai a produção antes da F4: segue atrás de
-> `users.mcp_enabled`. Plano por claim do Firebase fica fora (o `/mcp` segue com o plano só pela
-> `Subscription`).
+> `users.mcp_enabled`. Plano por claim do Firebase ficou fora da F3 (entrou depois: ver `SPEC-011`).
 
 ## Objetivo
 

@@ -2236,8 +2236,9 @@ paths:
       tags: [Statements V2]
       summary: Confirmar e importar movimentações do extrato
       description: |
-        Persiste as movimentações revisadas e classificadas. Movimentações duplicadas
-        (mesmo hash de idempotência) são ignoradas automaticamente.
+        Persiste as movimentações revisadas e classificadas, numa única transação.
+        Movimentações duplicadas (mesmo hash de idempotência) são ignoradas automaticamente,
+        e reenviar o mesmo payload é sempre seguro.
       requestBody:
         required: true
         content:
@@ -2253,6 +2254,10 @@ paths:
                 $ref: "#/components/schemas/StatementConfirmResult"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "409":
+          description: |
+            `error.type: import_in_progress`. Outro import da mesma conta não terminou em 10 s;
+            nada foi gravado.
 
   # ─────────────────────────────────────────
   # V1 LEGACY — MOVEMENTS
@@ -3535,6 +3540,8 @@ components:
         credit_limit:
           type: number
           format: double
+          description: |
+            Limite disponível. Negativo só é aceito na atualização e quando igual ao valor atual do cartão.
           example: 5000.00
         closing_day:
           type: integer
@@ -4158,7 +4165,10 @@ components:
           description: Quantidade de movimentações importadas
         skipped:
           type: integer
-          description: Quantidade ignoradas por duplicidade (hash idempotente)
+          description: Quantidade ignoradas (inclui linhas fora do import, pagamentos já registrados e duplicatas)
+        already_imported:
+          type: integer
+          description: Parte de `skipped` que já existia pelo hash idempotente (série já importada soma as parcelas restantes)
         invoice_payments_created:
           type: integer
           description: Quitações e adiantamentos de fatura criados a partir de linhas com `invoice_payment` (não contam em `created`)
@@ -4166,7 +4176,22 @@ components:
           type: array
           items:
             type: string
-          description: Mensagens de erro para movimentações que falharam
+          description: Linhas recusadas antes da gravação
+        warnings:
+          type: array
+          description: |
+            Avisos não fatais; ausente quando não há aviso. Só o `confirm-invoice` emite:
+            `credit_limit_exceeded`, com `detected` igual ao limite disponível depois do import
+            (ex.: `-350.20`).
+          items:
+            type: object
+            properties:
+              type:
+                type: string
+                example: credit_limit_exceeded
+              detected:
+                type: string
+                example: "-350.20"
 
     # ── COUPON ───────────────────────────────
 

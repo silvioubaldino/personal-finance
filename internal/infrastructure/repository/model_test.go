@@ -99,3 +99,61 @@ func TestCategoryDBMethods(t *testing.T) {
 		assert.Equal(t, domainCategory.DateUpdate.Unix(), resultDomain.DateUpdate.Unix())
 	})
 }
+
+func TestInvoiceDBToDomainWallet(t *testing.T) {
+	var (
+		storedID  = uuid.New()
+		defaultID = uuid.New()
+	)
+
+	type (
+		input struct {
+			isPaid          bool
+			defaultWalletID *uuid.UUID
+		}
+		expected struct {
+			walletID    uuid.UUID
+			description string
+		}
+	)
+
+	tests := map[string]struct {
+		input    input
+		expected expected
+	}{
+		"should suggest the card default wallet when invoice is open": {
+			input:    input{isPaid: false, defaultWalletID: &defaultID},
+			expected: expected{walletID: defaultID, description: "default"},
+		},
+		"should keep the paying wallet when invoice is paid": {
+			input:    input{isPaid: true, defaultWalletID: &defaultID},
+			expected: expected{walletID: storedID, description: "stored"},
+		},
+		"should keep the stored wallet when card has no default wallet": {
+			input:    input{isPaid: false},
+			expected: expected{walletID: storedID, description: "stored"},
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			dbInvoice := InvoiceDB{
+				IsPaid:   tc.input.isPaid,
+				WalletID: &storedID,
+				Wallet:   WalletDB{ID: &storedID, Description: "stored"},
+				CreditCard: CreditCardDB{
+					DefaultWalletID: tc.input.defaultWalletID,
+					DefaultWallet:   WalletDB{ID: &defaultID, Description: "default"},
+				},
+			}
+
+			// Act
+			result := dbInvoice.ToDomain()
+
+			// Assert
+			assert.Equal(t, tc.expected.walletID, *result.WalletID)
+			assert.Equal(t, tc.expected.description, result.Wallet.Description)
+		})
+	}
+}

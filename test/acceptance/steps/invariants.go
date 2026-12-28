@@ -112,7 +112,11 @@ func cardLimitMatchesInvoices(w *world.World) error {
 		err := w.DB().Raw(`
 			SELECT COALESCE(c.credit_limit, 0) AS "limit",
 			       COALESCE((
-			           SELECT SUM(i.amount) FROM invoices i
+			           SELECT SUM(i.amount - COALESCE((
+			               SELECT SUM(m.amount) FROM movements m
+			               WHERE m.invoice_id = i.id AND m.user_id = i.user_id
+			                 AND m.type_payment = 'invoice_advance_payment'
+			           ), 0)) FROM invoices i
 			           WHERE i.credit_card_id = c.id AND i.user_id = c.user_id AND NOT i.is_paid
 			       ), 0) AS unpaid
 			FROM credit_cards c

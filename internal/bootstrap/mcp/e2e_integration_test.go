@@ -52,7 +52,7 @@ func TestIntegration_E2E_ConnectAndRead(t *testing.T) {
 
 	t.Setenv("MCP_PUBLIC_BASE_URL", eBase)
 	t.Setenv("WEB_APP_URL", eWeb)
-	engine, err := NewEngine(registry.NewRegistry(db), log.New(log.WithLevel("error")))
+	engine, err := NewEngine(registry.NewRegistry(db), log.New(log.WithLevel("error")), stubClaims{})
 	require.NoError(t, err)
 	app := appRoutes(db, eUser)
 
@@ -102,6 +102,38 @@ func TestIntegration_E2E_ConnectAndRead(t *testing.T) {
 	assert.Equal(t, http.StatusNoContent, del.Code)
 	rec = do(engine, rpcReq(access, "tools/list", nil))
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+}
+
+func TestIntegration_E2E_PlusAccountContext(t *testing.T) {
+	dsn := os.Getenv("MCP_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("MCP_TEST_DATABASE_URL não definida")
+	}
+	log.SetGlobalLogger(log.New(log.WithLevel("error")))
+	gin.SetMode(gin.TestMode)
+	require.NoError(t, database.RunMigrations(dsn, "file://../../../db/migrations/"))
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	seed(t, db)
+
+	t.Setenv("MCP_PUBLIC_BASE_URL", eBase)
+	t.Setenv("WEB_APP_URL", eWeb)
+	engine, err := NewEngine(registry.NewRegistry(db), log.New(log.WithLevel("error")), stubClaims{eUser: authentication.PlanPlus})
+	require.NoError(t, err)
+	clientID := register(t, engine)
+	code := approve(t, appRoutes(db, eUser), authorize(t, engine, clientID))
+	access := exchange(t, engine, clientID, code)
+
+	_, out := call(t, engine, access, "tools/call", map[string]any{"name": "get_context", "arguments": map[string]any{}})
+
+	content := out["structuredContent"].(map[string]any)
+	assert.Equal(t, "plus", content["plan"])
+	assert.Equal(t, map[string]any{
+		"wallets": float64(0), "credit_cards": float64(0), "movements_per_month": float64(0), "recurrences_per_month": float64(0),
+	}, content["limits"])
 }
 
 func seed(t *testing.T, db *gorm.DB) {
@@ -229,7 +261,7 @@ func TestIntegration_E2E_EngineHardening(t *testing.T) {
 	require.NoError(t, err)
 	t.Setenv("MCP_PUBLIC_BASE_URL", eBase)
 	t.Setenv("WEB_APP_URL", eWeb)
-	engine, err := NewEngine(registry.NewRegistry(db), log.New(log.WithLevel("error")))
+	engine, err := NewEngine(registry.NewRegistry(db), log.New(log.WithLevel("error")), stubClaims{})
 	require.NoError(t, err)
 
 	serve := func(method, path, origin, xff string) *httptest.ResponseRecorder {

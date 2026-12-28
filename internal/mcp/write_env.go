@@ -58,6 +58,7 @@ type (
 	StatementImporter interface {
 		ApplyImportRules(ctx context.Context, result *domain.StatementExtractResult, creditCardID *uuid.UUID)
 		SuggestCategoryFromHistory(ctx context.Context, description string) (*uuid.UUID, *uuid.UUID, error)
+		LockImport(ctx context.Context, kind domain.ImportKind, accountID uuid.UUID) error
 		ImportHashes(ctx context.Context, scopeKey string, movements []domain.ExtractedMovement) ([]string, map[string]bool, error)
 		Confirm(ctx context.Context, input domain.StatementConfirmInput) (domain.StatementConfirmResult, error)
 		ConfirmInvoice(ctx context.Context, input domain.InvoiceConfirmInput) (domain.StatementConfirmResult, error)
@@ -117,7 +118,7 @@ func (d Deps) mapWriteErr(err error) error {
 		return limitReached("limite de recorrências do mês no plano free atingido")
 	case errors.Is(err, usecase.ErrInsufficientBalance), errors.Is(err, domain.ErrWalletInsufficient):
 		return invalidInput("saldo insuficiente na carteira")
-	case errors.Is(err, usecase.ErrInsufficientCreditLimit), errors.Is(err, domain.ErrCreditLimitInsufficient):
+	case errors.Is(err, domain.ErrCreditLimitInsufficient):
 		return invalidInput("limite disponível do cartão insuficiente")
 	case errors.Is(err, usecase.ErrCreditCardNoDefaultWallet), errors.Is(err, usecase.ErrInvoiceWithoutWallet):
 		return invalidInput("o cartão não tem carteira padrão; ajuste no app")
@@ -131,6 +132,8 @@ func (d Deps) mapWriteErr(err error) error {
 		return invalidInput("compras no cartão ficam pendentes até o pagamento da fatura")
 	case errors.Is(err, usecase.ErrSameWalletTransfer):
 		return invalidInput("as carteiras de origem e destino devem ser diferentes")
+	case errors.Is(err, usecase.ErrImportInProgress):
+		return &ToolError{Code: "conflict", Message: "outro import desta conta ainda está em andamento; aguarde alguns segundos e prepare de novo"}
 	case errors.Is(err, usecase.ErrInvoiceAlreadyPaid):
 		return invalidInput("a fatura já está paga; importe no app")
 	case errors.Is(err, domain.ErrConflict):

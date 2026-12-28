@@ -1,15 +1,18 @@
 package repository
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	recurrentRepository "personal-finance/internal/domain/recurrentmovement/repository"
 	"personal-finance/internal/domain/wallet/repository"
@@ -309,6 +312,15 @@ func (p PgRepository) UpdateIsPaid(ctx context.Context, id uuid.UUID, newMovemen
 }
 
 func (p PgRepository) update(ctx context.Context, tx *gorm.DB, movementFound model.Movement, strategy *strategy) (model.Movement, error) {
+	userID := ctx.Value(authentication.UserID).(string)
+	current, err := lockMovement(tx, userID, *movementFound.ID)
+	if err != nil {
+		return model.Movement{}, err
+	}
+	if strategy.updateStrategies != updateStrategyPay && strategy.updateStrategies != updateStrategyRevertPay {
+		movementFound.IsPaid = current.IsPaid
+	}
+
 	result := tx.
 		Select([]string{
 			"id",
@@ -329,134 +341,86 @@ func (p PgRepository) update(ctx context.Context, tx *gorm.DB, movementFound mod
 	if err := result.Error; err != nil {
 		return model.Movement{}, err
 	}
-	err := p.updateWallet(ctx, tx, *strategy)
-	if err != nil {
+	if err := p.moveWalletBalance(ctx, tx, current, movementFound); err != nil {
 		return model.Movement{}, err
 	}
 
-	tx = result.Scan(&movementFound)
+	result.Scan(&movementFound)
 
 	return movementFound, nil
 }
 
-func (p PgRepository) updateWallet(ctx context.Context, tx *gorm.DB, strategy strategy) error {
-	originalWallet, err := p.walletRepo.FindByID(ctx, strategy.originalMovement.WalletID)
-	if err != nil {
-		return err
+func (p PgRepository) moveWalletBalance(ctx context.Context, tx *gorm.DB, before, after model.Movement) error {
+	deltas := map[uuid.UUID]float64{}
+	if before.IsPaid && before.WalletID != nil {
+		deltas[*before.WalletID] -= before.Amount
+	}
+	if after.IsPaid && after.WalletID != nil {
+		deltas[*after.WalletID] += after.Amount
 	}
 
-	switch strategy.updateStrategies {
-	case updateStrategyPay:
-		originalWallet.Balance += strategy.newMovement.Amount
-		_, err = p.walletRepo.UpdateConsistent(ctx, tx, originalWallet)
-		if err != nil {
-			return err
-		}
-		return nil
-
-	case updateStrategyRevertPay:
-		originalWallet.Balance -= strategy.newMovement.Amount
-		_, err = p.walletRepo.UpdateConsistent(ctx, tx, originalWallet)
-		if err != nil {
-			return err
-		}
-		return nil
-
-	case updateStrategyDifferentAmount:
-		originalWallet.Balance += strategy.newMovement.Amount - strategy.originalMovement.Amount
-		_, err = p.walletRepo.UpdateConsistent(ctx, tx, originalWallet)
-		if err != nil {
-			return err
-		}
-		return nil
-
-	case updateStrategyDifferentWallet:
-		originalWallet.Balance -= strategy.originalMovement.Amount
-		_, err = p.walletRepo.UpdateConsistent(ctx, tx, originalWallet)
-		if err != nil {
-			return err
-		}
-
-		newWallet, err := p.walletRepo.FindByID(ctx, strategy.newMovement.WalletID)
-		if err != nil {
-			return err
-		}
-		if strategy.newMovement.Amount == 0 {
-			strategy.newMovement.Amount = strategy.originalMovement.Amount
-		}
-		newWallet.Balance += strategy.newMovement.Amount
-
-		_, err = p.walletRepo.UpdateConsistent(ctx, tx, newWallet)
-		if err != nil {
-			return err
-		}
-		return nil
-	case "":
-		return nil
-	default:
-		return fmt.Errorf("invalid strategy")
+	walletIDs := make([]uuid.UUID, 0, len(deltas))
+	for id := range deltas {
+		walletIDs = append(walletIDs, id)
 	}
-}
+	slices.SortFunc(walletIDs, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
 
-func (p PgRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	userID := ctx.Value(authentication.UserID).(string)
-	movement, err := p.FindByID(ctx, id)
-	if err != nil {
-		return err
-	}
-
-	if !movement.IsPaid {
-		if err := p.gorm.Where("user_id=?", userID).Delete(&model.Movement{}, id).Error; err != nil {
-			return handleError("repository error", err)
+	for _, id := range walletIDs {
+		if deltas[id] == 0 {
+			continue
 		}
-		return nil
-	}
-
-	gormTransactionErr := p.gorm.Transaction(func(tx *gorm.DB) error {
-		if err := p.gorm.Where("user_id=?", userID).Delete(&model.Movement{}, id).Error; err != nil {
-			return handleError("repository error", err)
-		}
-		err = p.updateWallet(
-			ctx,
-			tx,
-			strategy{
-				originalMovement: movement,
-				newMovement:      movement,
-				updateStrategies: updateStrategyRevertPay,
-			})
-		if err != nil {
+		if err := p.walletRepo.AddBalance(ctx, tx, &id, deltas[id]); err != nil {
 			return err
 		}
-		return nil
-	})
-	if gormTransactionErr != nil {
-		return handleError("repository error", handleError("repository error", gormTransactionErr))
 	}
 	return nil
 }
 
-func (p PgRepository) DeleteOneRecurrent(ctx context.Context, id *uuid.UUID, movement model.Movement, recurrent, newRecurrent model.RecurrentMovement) error {
+func (p PgRepository) Delete(ctx context.Context, id uuid.UUID) error {
+	if _, err := p.FindByID(ctx, id); err != nil {
+		return err
+	}
+
+	if err := p.deleteRevertingWallet(ctx, id); err != nil {
+		return handleError("repository error", err)
+	}
+	return nil
+}
+
+func (p PgRepository) deleteRevertingWallet(ctx context.Context, id uuid.UUID) error {
 	userID := ctx.Value(authentication.UserID).(string)
-	gormTransactionErr := p.gorm.Transaction(func(tx *gorm.DB) error {
-		if movement.ID != nil {
-			if err := p.gorm.Where("user_id=?", userID).Delete(&model.Movement{}, movement.ID).Error; err != nil {
-				return handleError("repository error", err)
-			}
-			if movement.IsPaid {
-				err := p.updateWallet(
-					ctx,
-					tx,
-					strategy{
-						originalMovement: movement,
-						newMovement:      movement,
-						updateStrategies: updateStrategyRevertPay,
-					})
-				if err != nil {
-					return err
-				}
-			}
+
+	return p.gorm.Transaction(func(tx *gorm.DB) error {
+		current, err := lockMovement(tx, userID, id)
+		if err != nil {
+			return handleError("repository error", err)
 		}
 
+		if err := tx.Where("user_id=?", userID).Delete(&model.Movement{}, id).Error; err != nil {
+			return handleError("repository error", err)
+		}
+
+		if !current.IsPaid {
+			return nil
+		}
+		return p.walletRepo.AddBalance(ctx, tx, current.WalletID, -current.Amount)
+	})
+}
+
+func lockMovement(tx *gorm.DB, userID string, id uuid.UUID) (model.Movement, error) {
+	var current model.Movement
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id=?", userID).First(&current, id).Error
+	return current, err
+}
+
+func (p PgRepository) DeleteOneRecurrent(ctx context.Context, id *uuid.UUID, movement model.Movement, recurrent, newRecurrent model.RecurrentMovement) error {
+	if movement.ID != nil {
+		if err := p.deleteRevertingWallet(ctx, *movement.ID); err != nil {
+			return handleError("repository error", err)
+		}
+	}
+
+	gormTransactionErr := p.gorm.Transaction(func(tx *gorm.DB) error {
 		_, err := p.recurrentRepo.Update(ctx, tx, id, recurrent)
 		if err != nil {
 			return err
@@ -476,28 +440,13 @@ func (p PgRepository) DeleteOneRecurrent(ctx context.Context, id *uuid.UUID, mov
 }
 
 func (p PgRepository) DeleteAllNextRecurrent(ctx context.Context, id *uuid.UUID, movement model.Movement, recurrent model.RecurrentMovement) error {
-	userID := ctx.Value(authentication.UserID).(string)
+	if movement.ID != nil {
+		if err := p.deleteRevertingWallet(ctx, *movement.ID); err != nil {
+			return handleError("repository error", err)
+		}
+	}
 
 	gormTransactionErr := p.gorm.Transaction(func(tx *gorm.DB) error {
-		if movement.ID != nil {
-			if err := p.gorm.Where("user_id=?", userID).Delete(&model.Movement{}, movement.ID).Error; err != nil {
-				return handleError("repository error", err)
-			}
-			if movement.IsPaid {
-				err := p.updateWallet(
-					ctx,
-					tx,
-					strategy{
-						originalMovement: movement,
-						newMovement:      movement,
-						updateStrategies: updateStrategyRevertPay,
-					})
-				if err != nil {
-					return err
-				}
-			}
-		}
-
 		if recurrent.InitialDate.Month() == recurrent.EndDate.Month() && recurrent.InitialDate.Year() == recurrent.EndDate.Year() {
 			err := p.recurrentRepo.Delete(ctx, id)
 			if err != nil {
@@ -599,12 +548,7 @@ func (p PgRepository) addUpdatingWalletConsistent(ctx context.Context, tx *gorm.
 		return model.Movement{}, handleError("repository error", err)
 	}
 
-	wallet, err := p.walletRepo.FindByID(ctx, movement.WalletID)
-	if err != nil {
-		return model.Movement{}, err
-	}
-	wallet.Balance += movement.Amount
-	_, err = p.walletRepo.UpdateConsistent(ctx, tx, wallet)
+	err = p.walletRepo.AddBalance(ctx, tx, movement.WalletID, movement.Amount)
 	if err != nil {
 		return model.Movement{}, err
 	}

@@ -32,6 +32,11 @@ func (u *Movement) DeleteOne(ctx context.Context, id uuid.UUID, date time.Time) 
 			return u.deleteCreditCardMovement(ctx, tx, id, &existingMovement)
 		}
 
+		existingMovement, err = u.movementRepo.FindByIDForUpdate(ctx, tx, id)
+		if err != nil {
+			return fmt.Errorf("error finding movement: %w", err)
+		}
+
 		if existingMovement.RecurrentID != nil {
 			return u.deleteOneFromRecurrentChain(ctx, tx, id, &existingMovement, date)
 		}
@@ -159,25 +164,44 @@ func (u *Movement) handleCreditCardMovementDelete(
 		return ErrUnsupportedMovementTypeV2
 	}
 
-	invoice, err := u.invoiceRepo.FindByID(ctx, *existingMovement.CreditCardInfo.InvoiceID)
-	if err != nil {
-		return fmt.Errorf("error finding invoice: %w", err)
+	ledger := newCardLedger()
+	invoiceID := *existingMovement.CreditCardInfo.InvoiceID
+	if err := ledger.lock(ctx, tx, u.invoiceRepo, invoiceID); err != nil {
+		return err
 	}
-
-	if invoice.IsPaid {
+	if ledger.locked[invoiceID].IsPaid {
 		return errFrozenPurchase()
 	}
 
-	newAmount := invoice.Amount - existingMovement.Amount
-	_, err = u.invoiceRepo.UpdateAmount(ctx, tx, *existingMovement.CreditCardInfo.InvoiceID, newAmount)
-	if err != nil {
-		return fmt.Errorf("error updating invoice amount: %w", err)
+	if err := u.chargeBackPurchase(ctx, tx, ledger, *existingMovement.ID); err != nil {
+		return err
 	}
 
-	_, err = u.creditCardRepo.UpdateLimitDelta(ctx, tx, *existingMovement.CreditCardInfo.CreditCardID, -existingMovement.Amount)
+	return ledger.apply(ctx, tx, u.invoiceRepo, u.creditCardRepo)
+}
+
+func (u *Movement) chargeBackPurchase(ctx context.Context, tx *gorm.DB, ledger *cardLedger, id uuid.UUID) error {
+	locked, err := u.movementRepo.FindByIDForUpdate(ctx, tx, id)
 	if err != nil {
-		return fmt.Errorf("error updating credit card limit: %w", err)
+		return fmt.Errorf("error finding movement: %w", err)
 	}
+	if locked.IsPaid {
+		return errFrozenPurchase()
+	}
+	if locked.CreditCardInfo == nil || locked.CreditCardInfo.InvoiceID == nil {
+		return ErrUnsupportedMovementTypeV2
+	}
+
+	invoiceID := *locked.CreditCardInfo.InvoiceID
+	if err := ledger.lock(ctx, tx, u.invoiceRepo, invoiceID); err != nil {
+		return err
+	}
+	if ledger.locked[invoiceID].IsPaid {
+		return errFrozenPurchase()
+	}
+
+	ledger.amounts[invoiceID] -= locked.Amount
+	ledger.limits[*locked.CreditCardInfo.CreditCardID] -= locked.Amount
 
 	return nil
 }
