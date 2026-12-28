@@ -1935,7 +1935,7 @@
                   "type": "number"
                 },
                 "category_id": {
-                  "description": "UUID de list_categories; deixe vazio salvo se o usuário escolheu: o app usa o histórico dele",
+                  "description": "UUID de list_categories, sempre categoria de despesa, também em estorno; deixe vazio salvo se o usuário escolheu: o app usa o histórico dele",
                   "type": "string"
                 },
                 "date": {

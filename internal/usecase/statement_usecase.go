@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -687,6 +688,15 @@ func (u *StatementUseCase) Classify(ctx context.Context, input domain.StatementC
 		)
 	}
 
+	switch input.SourceType {
+	case "", domain.DocStatement, domain.DocInvoice:
+	default:
+		return domain.StatementClassifyResult{}, domain.WrapInvalidInput(
+			domain.New("source_type must be statement or invoice"),
+			"validate input",
+		)
+	}
+
 	categories, err := u.categoryRepo.FindAll(ctx)
 	if err != nil {
 		return domain.StatementClassifyResult{}, fmt.Errorf("fetch categories: %w", err)
@@ -703,7 +713,7 @@ func (u *StatementUseCase) Classify(ctx context.Context, input domain.StatementC
 			continue
 		}
 
-		if catID != nil {
+		if catID != nil && allowsCategory(input.SourceType, m.Amount, catID, categories) {
 			suggestions[i] = domain.CategorySuggestion{
 				Description:   m.Description,
 				CategoryID:    catID,
@@ -723,7 +733,7 @@ func (u *StatementUseCase) Classify(ctx context.Context, input domain.StatementC
 			toClassify[j] = input.Movements[idx]
 		}
 
-		aiSuggestions, err := u.classificationGateway.ClassifyMovements(ctx, toClassify, categories)
+		aiSuggestions, err := u.classificationGateway.ClassifyMovements(ctx, toClassify, offeredCategories(input.SourceType, categories))
 		if err != nil {
 			// Non-fatal: return what we have from history, AI slots remain zero-value
 			return domain.StatementClassifyResult{Suggestions: suggestions}, nil
@@ -731,12 +741,44 @@ func (u *StatementUseCase) Classify(ctx context.Context, input domain.StatementC
 
 		for j, idx := range needsAI {
 			if j < len(aiSuggestions) {
-				suggestions[idx] = aiSuggestions[j]
+				suggestions[idx] = compatibleSuggestion(input.SourceType, input.Movements[idx], aiSuggestions[j], categories)
 			}
 		}
 	}
 
 	return domain.StatementClassifyResult{Suggestions: suggestions}, nil
+}
+
+func allowsCategory(sourceType domain.DocumentType, amount float64, categoryID *uuid.UUID, categories []domain.Category) bool {
+	if sourceType == "" {
+		return true
+	}
+	if categoryID == nil {
+		return false
+	}
+	isIncome := sourceType == domain.DocStatement && amount > 0
+	return slices.ContainsFunc(categories, func(c domain.Category) bool {
+		return c.ID != nil && *c.ID == *categoryID && c.IsIncome == isIncome
+	})
+}
+
+func offeredCategories(sourceType domain.DocumentType, categories []domain.Category) []domain.Category {
+	if sourceType != domain.DocInvoice {
+		return categories
+	}
+	return slices.DeleteFunc(slices.Clone(categories), func(c domain.Category) bool { return c.IsIncome })
+}
+
+func compatibleSuggestion(
+	sourceType domain.DocumentType,
+	movement domain.ExtractedMovement,
+	suggestion domain.CategorySuggestion,
+	categories []domain.Category,
+) domain.CategorySuggestion {
+	if allowsCategory(sourceType, movement.Amount, suggestion.CategoryID, categories) {
+		return suggestion
+	}
+	return domain.CategorySuggestion{Description: movement.Description, Source: "ai"}
 }
 
 func hashValidLines(userID, scopeKey string, dates []time.Time, amounts []float64, descriptions []string, valid []bool) []string {

@@ -415,8 +415,8 @@ Corrigidos em PRs próprios, empilhados sobre o da suíte, cada um tirando as ta
 cenários: **R2 e R5** (hash: ordinal da linha idêntica e descrição sem espaços — D2, D5 e
 Q1-b), **R1 e R7** (parcela posicionada na fatura importada — D3 — e raiz sem `()`), **R3 e
 R4** (hash na linha vinculada a recorrência; data ilegível como erro do item — D4). Import em
-fatura paga passa a ser bloqueado (D6). Seguem `@wip`: **R6** (adiado) e o estorno
-classificado como receita, que virou task no Jira do api.
+fatura paga passa a ser bloqueado (D6). Segue `@wip`: **R6** (adiado). O estorno classificado
+como receita foi corrigido na SPEC-019.
 
 #### Achados da execução, já corrigidos
 

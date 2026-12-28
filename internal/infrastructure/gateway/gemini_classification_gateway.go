@@ -128,6 +128,7 @@ func buildCategoriesJSON(categories []domain.Category) (string, error) {
 	type catJSON struct {
 		ID            string       `json:"id"`
 		Name          string       `json:"name"`
+		IsIncome      bool         `json:"is_income"`
 		SubCategories []subCatJSON `json:"subcategories"`
 	}
 
@@ -146,6 +147,7 @@ func buildCategoriesJSON(categories []domain.Category) (string, error) {
 		cats = append(cats, catJSON{
 			ID:            c.ID.String(),
 			Name:          c.Description,
+			IsIncome:      c.IsIncome,
 			SubCategories: subs,
 		})
 	}
@@ -162,6 +164,8 @@ func buildClassificationPrompt(categoriesJSON, movementsJSON string) string {
 
 Categorias disponíveis (use APENAS os IDs exatos abaixo, não invente IDs):
 %s
+
+Em cada categoria, "is_income" true indica categoria de receita e false indica categoria de despesa.
 
 Classifique cada transação abaixo. Retorne um array JSON com um objeto por transação, na mesma ordem, com os campos:
 - "index": o índice original da transação (começa em 0)

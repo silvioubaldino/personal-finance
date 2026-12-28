@@ -41,6 +41,13 @@ func (l invoiceLine) remainingInstallments() int {
 	return 1
 }
 
+func invoiceCategoryID(provided *uuid.UUID) uuid.UUID {
+	if provided != nil {
+		return *provided
+	}
+	return uuid.MustParse(domain.UncategorizedCategoryID)
+}
+
 type invoiceImport struct {
 	input        domain.InvoiceConfirmInput
 	card         domain.CreditCard
@@ -177,8 +184,7 @@ func (imp *invoiceImport) plan() {
 func (imp *invoiceImport) buildSeries(line invoiceLine, ordinal int) []domain.Movement {
 	date := imp.purchaseDate(line)
 	number, total := *line.item.InstallmentNumber, *line.item.TotalInstallments
-	categoryID := resolveCategoryID(line.item.CategoryID, line.item.Amount,
-		uuid.MustParse(domain.UncategorizedCategoryID), uuid.MustParse(domain.UncategorizedIncomeCategoryID))
+	categoryID := invoiceCategoryID(line.item.CategoryID)
 	hash := line.hash
 	cardID := imp.input.CreditCardID
 
@@ -458,8 +464,7 @@ func (imp *invoiceImport) addSingle(line invoiceLine) error {
 	imp.consumeLimit(line.item.Amount)
 
 	date, hash, cardID, id := imp.purchaseDate(line), line.hash, imp.input.CreditCardID, uuid.New()
-	categoryID := resolveCategoryID(line.item.CategoryID, line.item.Amount,
-		uuid.MustParse(domain.UncategorizedCategoryID), uuid.MustParse(domain.UncategorizedIncomeCategoryID))
+	categoryID := invoiceCategoryID(line.item.CategoryID)
 
 	slot.receive(line.item.Amount)
 	imp.movements = append(imp.movements, domain.Movement{
