@@ -203,13 +203,15 @@ func (u *StatementUseCase) Extract(
 func (u *StatementUseCase) ApplyImportRules(ctx context.Context, result *domain.StatementExtractResult, creditCardID *uuid.UUID) {
 	// Itens que não pertencem à fatura (camadas 2 e 3 do AYD-004): marca o
 	// pagamento da fatura anterior e confere a soma contra o total declarado.
-	u.markItemsNotBelongingToInvoice(ctx, result, creditCardID)
+	mismatch := u.markItemsNotBelongingToInvoice(ctx, result, creditCardID)
 
 	u.suggestInvoicePaymentMatches(ctx, result)
 
 	// Enriquecimentos que dependem do cartão de destino (Fase 6): competência
 	// futura e vínculo com séries de parcelas já registradas.
 	u.enrichInvoiceExtraction(ctx, result, creditCardID)
+
+	appendPossibleSignErrorWarning(result, mismatch)
 }
 
 func (u *StatementUseCase) SuggestCategoryFromHistory(ctx context.Context, description string) (*uuid.UUID, *uuid.UUID, error) {
@@ -232,9 +234,9 @@ func (u *StatementUseCase) markItemsNotBelongingToInvoice(
 	ctx context.Context,
 	result *domain.StatementExtractResult,
 	creditCardID *uuid.UUID,
-) {
+) *totalMismatch {
 	if result.DocumentType != domain.DocInvoice {
-		return
+		return nil
 	}
 
 	paymentIdx := markInvoicePaymentLines(ctx, result.Movements, u.previousInvoicePaidAmount(ctx, result, creditCardID))
@@ -263,7 +265,7 @@ func (u *StatementUseCase) markItemsNotBelongingToInvoice(
 		})
 	}
 
-	appendTotalMismatchWarning(ctx, result)
+	return appendTotalMismatchWarning(ctx, result)
 }
 
 // previousInvoicePaidAmount devolve, em módulo, quanto foi pago da fatura anterior à
@@ -401,9 +403,9 @@ func markInvoicePaymentLines(
 // Compara **módulos**: o modelo é inconsistente no sinal do total (já devolveu
 // "6035.06" positivo para uma fatura de itens negativos), e o que se quer checar
 // aqui é se o conjunto de linhas extraídas está completo — não o sinal.
-func appendTotalMismatchWarning(ctx context.Context, result *domain.StatementExtractResult) {
+func appendTotalMismatchWarning(ctx context.Context, result *domain.StatementExtractResult) *totalMismatch {
 	if result.InvoiceMeta == nil || result.InvoiceMeta.TotalAmount == nil {
-		return
+		return nil
 	}
 
 	var sum float64
@@ -416,7 +418,7 @@ func appendTotalMismatchWarning(ctx context.Context, result *domain.StatementExt
 
 	declared := *result.InvoiceMeta.TotalAmount
 	if domain.InvoiceTotalReconciles(sum, declared) {
-		return
+		return nil
 	}
 
 	log.WarnContext(ctx, "extract: soma dos itens diverge do total da fatura",
@@ -427,6 +429,31 @@ func appendTotalMismatchWarning(ctx context.Context, result *domain.StatementExt
 		Type:     domain.WarningTotalAmountMismatch,
 		Expected: strconv.FormatFloat(declared, 'f', 2, 64),
 		Detected: strconv.FormatFloat(sum, 'f', 2, 64),
+	})
+	return &totalMismatch{sum: sum, declared: declared}
+}
+
+type totalMismatch struct {
+	sum      float64
+	declared float64
+}
+
+func appendPossibleSignErrorWarning(result *domain.StatementExtractResult, mismatch *totalMismatch) {
+	if mismatch == nil {
+		return
+	}
+
+	index, ok := domain.PossibleSignErrorIndex(result.Movements, mismatch.sum, mismatch.declared)
+	if !ok {
+		return
+	}
+
+	amount := result.Movements[index].Amount
+	result.Warnings = append(result.Warnings, domain.ExtractWarning{
+		Type:          domain.WarningPossibleSignError,
+		MovementIndex: &index,
+		Expected:      strconv.FormatFloat(-amount, 'f', 2, 64),
+		Detected:      strconv.FormatFloat(amount, 'f', 2, 64),
 	})
 }
 

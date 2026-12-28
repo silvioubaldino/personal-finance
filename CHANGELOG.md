@@ -13,6 +13,8 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+- Fixed credits and refunds being imported as expenses when the document prints an explicit sign; invoice extraction now returns `possible_sign_error` pointing to the line whose sign may be swapped [PR#274](https://github.com/silvioubaldino/personal-finance/pull/274)
+
 ## Release - v1.29.0 - 28-12-2026
 
 - Fixed open invoices keeping the old wallet after the card's default wallet changes [PR#272](https://github.com/silvioubaldino/personal-finance/pull/272)

@@ -36,6 +36,7 @@ const (
 	WarningAdvancePaymentDetected   = "advance_payment_detected"
 	WarningInvoicePaymentMatchFound = "invoice_payment_match_found"
 	WarningCreditLimitExceeded      = "credit_limit_exceeded"
+	WarningPossibleSignError        = "possible_sign_error"
 )
 
 const (
@@ -92,9 +93,10 @@ const (
 
 // ExtractWarning é um aviso não-fatal retornado na extração (ex.: divergência de tipo).
 type ExtractWarning struct {
-	Type     string `json:"type"`
-	Expected string `json:"expected,omitempty"`
-	Detected string `json:"detected,omitempty"`
+	Type          string `json:"type"`
+	MovementIndex *int   `json:"movement_index,omitempty"`
+	Expected      string `json:"expected,omitempty"`
+	Detected      string `json:"detected,omitempty"`
 }
 
 // InvoiceMeta contém os metadados da fatura extraídos pelo modelo de visão.
@@ -340,6 +342,59 @@ func ClassifyInvoicePaymentLines(amounts []float64, previousPaid *float64) []str
 
 func InvoiceTotalReconciles(sum, declared float64) bool {
 	return math.Abs(math.Abs(sum)-math.Abs(declared)) <= InvoiceTotalTolerance
+}
+
+var printedValueRegex = regexp.MustCompile(
+	`(?:([+−–-]) ?)?(?:(?:R\$|US\$) ?)?(?:([+−–-]) ?)?\d+(?:[.,]\d+)*(?: ?([+−–-]))?(?: ?[CDcd])?$`,
+)
+
+func ApplyPrintedSign(amount float64, amountText string, documentType DocumentType) float64 {
+	if amount == 0 {
+		return amount
+	}
+	switch printedSign(amountText) {
+	case "":
+		return amount
+	case "+":
+		return math.Abs(amount)
+	}
+	if documentType != DocStatement {
+		return amount
+	}
+	return -math.Abs(amount)
+}
+
+func printedSign(amountText string) string {
+	match := printedValueRegex.FindStringSubmatch(strings.Join(strings.Fields(amountText), " "))
+	if match == nil {
+		return ""
+	}
+	for _, sign := range []string{match[2], match[1], match[3]} {
+		if sign != "" {
+			return sign
+		}
+	}
+	return ""
+}
+
+func PossibleSignErrorIndex(movements []ExtractedMovement, sum, declared float64) (int, bool) {
+	diff := signedCents(sum) - signedCents(-math.Abs(declared))
+
+	var candidates []int
+	for i, m := range movements {
+		cents := signedCents(m.Amount)
+		if !m.Excluded && cents != 0 && diff == 2*cents {
+			candidates = append(candidates, i)
+		}
+	}
+	if len(candidates) != 1 {
+		return 0, false
+	}
+	return candidates[0], true
+}
+
+func signedCents(value float64) int64 {
+	return int64(math.Round(value * 100))
 }
 
 // installmentSuffixRegex casa o sufixo de parcela nos formatos que os bancos
