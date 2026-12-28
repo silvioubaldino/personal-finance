@@ -153,7 +153,7 @@ func (r *ImportRepository) LockPaymentInvoices(ctx context.Context, tx *gorm.DB,
 
 func findInvoices(query *gorm.DB) ([]domain.Invoice, error) {
 	var dbInvoices []InvoiceDB
-	if err := query.Order("invoices.id").Find(&dbInvoices).Error; err != nil {
+	if err := query.Preload("CreditCard.DefaultWallet").Preload("Wallet").Order("invoices.id").Find(&dbInvoices).Error; err != nil {
 		return nil, fmt.Errorf("error finding invoices: %w: %w", ErrDatabaseError, err)
 	}
 
