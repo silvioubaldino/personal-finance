@@ -4048,6 +4048,9 @@ components:
         amount:
           type: number
           format: double
+          description: |
+            O sinal é o sentido da linha: negativo é compra/saída, positivo é crédito, estorno ou entrada.
+            No `extract`, um `+` impresso junto ao valor força positivo e, só no extrato, um `-` força negativo.
           example: -89.90
         recurrence_id:
           type: string
@@ -4093,9 +4096,46 @@ components:
             invoice_id: {type: string, format: uuid}
             kind: {type: string, enum: [settlement, advance]}
 
+    ExtractWarning:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum:
+            - document_type_mismatch
+            - low_confidence
+            - invoice_payment_excluded
+            - advance_payment_detected
+            - total_amount_mismatch
+            - invoice_payment_match_found
+            - future_installment_excluded
+            - installment_match_found
+            - possible_sign_error
+          description: |
+            `possible_sign_error` — só em fatura, no máximo um, sempre junto de `total_amount_mismatch`:
+            a diferença para o total impresso é o dobro do valor de uma única linha. O valor da linha não é alterado.
+        movement_index:
+          type: integer
+          minimum: 0
+          description: Posição da linha em `movements`, a partir de 0. Só em `possible_sign_error`.
+        expected:
+          type: string
+          description: Valor esperado (em `possible_sign_error`, o valor da linha com o sentido trocado)
+          example: "35.90"
+        detected:
+          type: string
+          description: Valor encontrado (em `possible_sign_error`, o valor da linha como extraída)
+          example: "-35.90"
+
     StatementExtractResult:
       type: object
       properties:
+        warnings:
+          type: array
+          description: Avisos não fatais; ausente quando não há aviso
+          items:
+            $ref: "#/components/schemas/ExtractWarning"
         movements:
           type: array
           items:
