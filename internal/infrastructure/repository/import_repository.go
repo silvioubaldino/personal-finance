@@ -37,7 +37,7 @@ func (r *ImportRepository) Savepoint(ctx context.Context, tx *gorm.DB, fn func(t
 
 func (r *ImportRepository) LockAccount(ctx context.Context, tx *gorm.DB, kind domain.ImportKind, accountID uuid.UUID, wait time.Duration) error {
 	key := fmt.Sprintf("import:%s:%s:%s", authentication.UserIDFromContext(ctx), kind, accountID)
-	db := tx.WithContext(ctx)
+	db := unprepared(ctx, tx)
 
 	var previous, applied string
 	timeout := fmt.Sprintf("%dms", wait.Milliseconds())
@@ -65,7 +65,7 @@ func (r *ImportRepository) FindCreditCard(ctx context.Context, tx *gorm.DB, id u
 	var dbModel CreditCardDB
 	tableName := dbModel.TableName()
 
-	err := BuildBaseQuery(ctx, tx, tableName).First(&dbModel, fmt.Sprintf("%s.id = ?", tableName), id).Error
+	err := BuildBaseQuery(ctx, unprepared(ctx, tx), tableName).First(&dbModel, fmt.Sprintf("%s.id = ?", tableName), id).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return domain.CreditCard{}, fmt.Errorf("error finding credit card: %w: %s", ErrCreditCardNotFound, err.Error())
@@ -77,15 +77,15 @@ func (r *ImportRepository) FindCreditCard(ctx context.Context, tx *gorm.DB, id u
 }
 
 func (r *ImportRepository) FindWallet(ctx context.Context, tx *gorm.DB, id uuid.UUID) (domain.Wallet, error) {
-	return NewWalletRepository(tx).FindByID(ctx, &id)
+	return NewWalletRepository(unprepared(ctx, tx)).FindByID(ctx, &id)
 }
 
 func (r *ImportRepository) FindExistingHashes(ctx context.Context, tx *gorm.DB, hashes []string) (map[string]bool, error) {
-	return NewMovementRepository(tx).FindExistingHashes(ctx, authentication.UserIDFromContext(ctx), hashes)
+	return NewMovementRepository(unprepared(ctx, tx)).FindExistingHashes(ctx, authentication.UserIDFromContext(ctx), hashes)
 }
 
 func (r *ImportRepository) CountMovementsInMonth(ctx context.Context, tx *gorm.DB, year int, month time.Month) (int64, error) {
-	return NewMovementRepository(tx).CountByUserIDAndMonth(ctx, year, month)
+	return NewMovementRepository(unprepared(ctx, tx)).CountByUserIDAndMonth(ctx, year, month)
 }
 
 func (r *ImportRepository) FindInstallments(ctx context.Context, tx *gorm.DB, keys []domain.InstallmentKey, forUpdate bool) (domain.MovementList, error) {
@@ -106,7 +106,7 @@ func (r *ImportRepository) FindInstallments(ctx context.Context, tx *gorm.DB, ke
 		MovementDB          `gorm:"embedded"`
 		InvoiceCreditCardID *uuid.UUID
 	}
-	if err := tx.WithContext(ctx).Raw(query, authentication.UserIDFromContext(ctx), pairs).Scan(&rows).Error; err != nil {
+	if err := unprepared(ctx, tx).Raw(query, authentication.UserIDFromContext(ctx), pairs).Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("error finding installments: %w: %w", ErrDatabaseError, err)
 	}
 
@@ -123,7 +123,7 @@ func (r *ImportRepository) FindInstallments(ctx context.Context, tx *gorm.DB, ke
 }
 
 func (r *ImportRepository) FindCardInvoices(ctx context.Context, tx *gorm.DB, creditCardID uuid.UUID, from, to time.Time, ids []uuid.UUID) ([]domain.Invoice, error) {
-	query := BuildBaseQuery(ctx, tx, "invoices")
+	query := BuildBaseQuery(ctx, unprepared(ctx, tx), "invoices")
 	inRange := "invoices.credit_card_id = ? AND invoices.period_end >= ? AND invoices.period_start <= ?"
 	if len(ids) > 0 {
 		query = query.Where("("+inRange+") OR invoices.id IN ?", creditCardID, from, to, ids)
@@ -135,14 +135,14 @@ func (r *ImportRepository) FindCardInvoices(ctx context.Context, tx *gorm.DB, cr
 }
 
 func (r *ImportRepository) LockInvoices(ctx context.Context, tx *gorm.DB, ids []uuid.UUID) ([]domain.Invoice, error) {
-	query := BuildBaseQuery(ctx, tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}), "invoices").
+	query := BuildBaseQuery(ctx, unprepared(ctx, tx).Clauses(clause.Locking{Strength: "NO KEY UPDATE"}), "invoices").
 		Where("invoices.id IN ?", ids)
 
 	return findInvoices(query)
 }
 
 func (r *ImportRepository) LockPaymentInvoices(ctx context.Context, tx *gorm.DB, ids []uuid.UUID) ([]domain.Invoice, error) {
-	query := BuildBaseQuery(ctx, tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}), "invoices").
+	query := BuildBaseQuery(ctx, unprepared(ctx, tx).Clauses(clause.Locking{Strength: "NO KEY UPDATE"}), "invoices").
 		Where(`invoices.id IN ? OR EXISTS (SELECT 1 FROM invoices r WHERE r.id IN ? AND r.user_id = invoices.user_id
 			AND r.credit_card_id = invoices.credit_card_id
 			AND r.due_date + 1 BETWEEN invoices.period_start AND invoices.period_end)`, ids, ids)
@@ -174,7 +174,7 @@ func (r *ImportRepository) FindOccurrences(ctx context.Context, tx *gorm.DB, key
 	}
 
 	var dbMovements []MovementDB
-	err := BuildBaseQuery(ctx, tx.Clauses(clause.Locking{Strength: "UPDATE"}), "movements").
+	err := BuildBaseQuery(ctx, unprepared(ctx, tx).Clauses(clause.Locking{Strength: "UPDATE"}), "movements").
 		Where(strings.Join(conditions, " OR "), args...).
 		Order("movements.id").
 		Find(&dbMovements).Error
@@ -200,7 +200,7 @@ func (r *ImportRepository) LockWallets(ctx context.Context, tx *gorm.DB, ids []u
 
 func lockRows(ctx context.Context, tx *gorm.DB, table string, ids []uuid.UUID) error {
 	query := fmt.Sprintf("SELECT id FROM %s WHERE user_id = ? AND id IN ? ORDER BY id FOR NO KEY UPDATE", table)
-	if err := tx.WithContext(ctx).Exec(query, authentication.UserIDFromContext(ctx), ids).Error; err != nil {
+	if err := unprepared(ctx, tx).Exec(query, authentication.UserIDFromContext(ctx), ids).Error; err != nil {
 		return fmt.Errorf("error locking %s: %w: %w", table, ErrDatabaseError, err)
 	}
 	return nil
@@ -216,7 +216,7 @@ func (r *ImportRepository) InsertInvoices(ctx context.Context, tx *gorm.DB, invo
 		rows[i] = FromInvoiceDomain(invoice)
 	}
 
-	if err := tx.WithContext(ctx).Omit(clause.Associations).Create(&rows).Error; err != nil {
+	if err := unprepared(ctx, tx).Omit(clause.Associations).Create(&rows).Error; err != nil {
 		return fmt.Errorf("error creating invoices: %w: %w", ErrDatabaseError, err)
 	}
 
@@ -233,7 +233,7 @@ func (r *ImportRepository) InsertMovements(ctx context.Context, tx *gorm.DB, mov
 		rows[i] = FromMovementDomain(movement)
 	}
 
-	err := tx.WithContext(ctx).Session(&gorm.Session{SkipDefaultTransaction: true}).
+	err := unprepared(ctx, tx).Session(&gorm.Session{SkipDefaultTransaction: true}).
 		Omit(clause.Associations).
 		CreateInBatches(&rows, movementInsertBatchSize).Error
 	if err != nil {
@@ -272,7 +272,7 @@ func (r *ImportRepository) AddWalletBalances(ctx context.Context, tx *gorm.DB, d
 
 func (r *ImportRepository) AddCreditLimit(ctx context.Context, tx *gorm.DB, creditCardID uuid.UUID, delta float64) error {
 	query := "UPDATE credit_cards SET credit_limit = credit_limit + ?, date_update = ? WHERE id = ? AND user_id = ?"
-	result := tx.WithContext(ctx).Exec(query, delta, time.Now(), creditCardID, authentication.UserIDFromContext(ctx))
+	result := unprepared(ctx, tx).Exec(query, delta, time.Now(), creditCardID, authentication.UserIDFromContext(ctx))
 	if result.Error != nil {
 		return fmt.Errorf("error updating credit card limit: %w: %w", ErrDatabaseError, result.Error)
 	}
@@ -317,7 +317,7 @@ func valuesOf(row string, values map[uuid.UUID]float64) (string, []any) {
 }
 
 func execMany(ctx context.Context, tx *gorm.DB, query string, expected int, notFound error, args []any) error {
-	result := tx.WithContext(ctx).Exec(query, append(args, authentication.UserIDFromContext(ctx))...)
+	result := unprepared(ctx, tx).Exec(query, append(args, authentication.UserIDFromContext(ctx))...)
 	if result.Error != nil {
 		return fmt.Errorf("error updating in batch: %w: %w", ErrDatabaseError, result.Error)
 	}

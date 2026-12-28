@@ -92,7 +92,8 @@ reenvio) e o alvo de idas e observabilidade de `AYD-010@context`. Requests inalt
 
 ### Abordagem técnica
 
-Carregar, decidir em memória, gravar em lote, tudo com a mesma `tx`. O lock é um
+Carregar, decidir em memória, gravar em lote, tudo com a mesma `tx`. As consultas do
+`ImportRepository` usam `pgx.QueryExecModeExec`, sem prepare, para custar uma ida cada uma. O lock é um
 `pg_advisory_xact_lock` sobre (`user_id`, tipo, conta), com `lock_timeout` restaurado logo após a
 aquisição. Ordem global de locks: conta, faturas (por ID), movimentos, cartão, carteiras (por ID).
 Pagamentos de fatura reaproveitam o usecase de fatura construído sobre a `tx`.
@@ -132,12 +133,24 @@ Pagamentos de fatura reaproveitam o usecase de fatura construído sobre a `tx`.
 - [ ] Fase 3: índice único parcial
 - [ ] Verificação da região do banco e do Cloud Run
 
+## Idas ao banco medidas
+
+Postgres real, pool novo com a configuração de produção, nenhum prepare. O total inclui
+`BEGIN`, `COMMIT` e o ping que o `database/sql` faz numa conexão ociosa.
+
+| Import | Comandos | Idas |
+|---|---|---|
+| Fatura, 10 ou 100 linhas, com séries 12x e vínculos | 15 | 16 |
+| Fatura nova, 60 linhas | 11 | 12 |
+| Pior caso, 10 linhas: faturas novas, séries e vínculos | 16 | 17 |
+| Pior caso, 100 linhas (720 movimentos, 2 blocos de insert) | 17 | 18 |
+| Extrato, 10 ou 100 linhas, com recorrências | 12 | 13 |
+
 ## A validar
 
 - Mudanças visíveis: falha inesperada (inclusive categoria inexistente) derruba o request inteiro;
   carteira inexistente no extrato responde `404`; parcelas já gravadas são detectadas por hash uma a
   uma; fatura que não receberia item não é mais criada.
 - O alvo de p95 só pode ser confirmado em produção.
-- A contagem de idas não inclui o prepare que o driver faz na primeira execução de cada SQL.
 - Lançamento manual simultâneo ainda pode criar duas faturas do mesmo período (AYD-009, Q2).
 - Se uma fatura sumir entre a leitura e o lock, o confirm responde `409 import_in_progress`.
