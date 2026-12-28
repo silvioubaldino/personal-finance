@@ -1083,7 +1083,7 @@ func TestStatementUseCase_ConfirmInvoice_InstallmentLink(t *testing.T) {
 		"should update only the installment amount and skip the whole series": {
 			movements: []domain.ExtractedMovement{linkedItem},
 			series:    domain.MovementList{registered},
-			expected: expected{skipped: 10, amounts: map[uuid.UUID]float64{registeredID: -120.50}, delta: -0.50},
+			expected:  expected{skipped: 10, amounts: map[uuid.UUID]float64{registeredID: -120.50}, delta: -0.50},
 		},
 		"should create the series when the linked group belongs to another card": {
 			movements: []domain.ExtractedMovement{linkedSeriesItem(groupID)},
