@@ -1,8 +1,14 @@
 package mcp
 
 import (
+	"context"
 	"fmt"
 	"testing"
+	"time"
+
+	"personal-finance/internal/bootstrap/registry"
+	"personal-finance/internal/domain"
+	"personal-finance/internal/plataform/authentication"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -239,4 +245,35 @@ func TestIntegration_Import_ActivityShowsLines(t *testing.T) {
 	assert.Equal(t, "prepare_statement_import", tool)
 	assert.Contains(t, changes, "Linha 1")
 	assert.Contains(t, changes, "UBER TRIP")
+}
+
+func TestIntegration_Import_ConflictWhileAnotherImportRuns(t *testing.T) {
+	f := newWFix(t)
+	token := f.connect(wUser, "finance:read", "finance:write")
+	line := f.stmtLine("UBER TRIP", 23.9)
+	prep := f.statementImport(token, line)
+	require.False(t, prep.IsError, prep.Message)
+
+	ctx := context.WithValue(context.Background(), authentication.UserID, wUser) //nolint:staticcheck
+	holder := f.db.Begin()
+	require.NoError(t, holder.Error)
+	defer holder.Rollback()
+	require.NoError(t, registry.NewRegistry(f.db).GetImportRepository().
+		LockAccount(ctx, holder, domain.ImportKindStatement, f.w1, time.Second))
+
+	blockedConfirm := f.confirm(token, prep)
+	blockedPrepare := f.statementImport(token, line)
+
+	for _, res := range []toolRes{blockedConfirm, blockedPrepare} {
+		assert.True(t, res.IsError)
+		assert.Equal(t, "conflict", res.Code)
+		assert.Contains(t, res.Message, "outro import desta conta")
+	}
+	assert.Zero(t, f.movements(wUser))
+	assert.Equal(t, 1000.0, f.balance(f.w1))
+
+	require.NoError(t, holder.Rollback().Error)
+	res := f.confirm(token, prep)
+	require.False(t, res.IsError, res.Message)
+	assert.Equal(t, int64(1), f.movements(wUser))
 }

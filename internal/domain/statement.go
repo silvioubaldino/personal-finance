@@ -182,6 +182,7 @@ type StatementConfirmInput struct {
 type StatementConfirmResult struct {
 	Created                int      `json:"created"`
 	Skipped                int      `json:"skipped"`
+	AlreadyImported        int      `json:"already_imported"`
 	InvoicePaymentsCreated int      `json:"invoice_payments_created"`
 	Errors                 []string `json:"errors,omitempty"`
 	LimitReached           bool     `json:"-"`
@@ -625,4 +626,22 @@ func SuggestInvoicePaymentMatch(line ExtractedMovement, invoices []OpenInvoiceFo
 
 func (m InvoicePaymentMatch) IsDecisionHighConfidence() bool {
 	return m.Confidence >= InvoicePaymentMatchConfidenceHigh
+}
+
+type ImportKind string
+
+const (
+	ImportKindInvoice   ImportKind = "invoice"
+	ImportKindStatement ImportKind = "statement"
+)
+
+type InstallmentKey struct {
+	GroupID uuid.UUID
+	Number  int
+}
+
+type OccurrenceKey struct {
+	RecurrentID uuid.UUID
+	Year        int
+	Month       time.Month
 }

@@ -394,28 +394,9 @@ type MockStatementMovementRepository struct {
 	mock.Mock
 }
 
-func (m *MockStatementMovementRepository) Add(_ context.Context, tx *gorm.DB, movement domain.Movement) (domain.Movement, error) {
-	args := m.Called(tx, movement)
-	return args.Get(0).(domain.Movement), args.Error(1)
-}
-
 func (m *MockStatementMovementRepository) FindExistingHashes(_ context.Context, userID string, hashes []string) (map[string]bool, error) {
 	args := m.Called(userID, hashes)
 	return args.Get(0).(map[string]bool), args.Error(1)
-}
-
-func (m *MockStatementMovementRepository) FindByRecurrentIDAndMonth(_ context.Context, recurrentID uuid.UUID, month time.Time) (*domain.Movement, error) {
-	args := m.Called(recurrentID, month)
-	result := args.Get(0)
-	if result == nil {
-		return nil, args.Error(1)
-	}
-	return result.(*domain.Movement), args.Error(1)
-}
-
-func (m *MockStatementMovementRepository) UpdateStatementLink(_ context.Context, tx *gorm.DB, id uuid.UUID, movement domain.Movement) (domain.Movement, error) {
-	args := m.Called(tx, id, movement)
-	return args.Get(0).(domain.Movement), args.Error(1)
 }
 
 func (m *MockStatementMovementRepository) FindRecentCategorizedByNormalizedDescription(_ context.Context, normalizedDesc string) (*uuid.UUID, *uuid.UUID, error) {
@@ -439,18 +420,8 @@ func (m *MockStatementMovementRepository) FindInstallmentCandidatesByCreditCard(
 	return args.Get(0).(domain.MovementList), args.Error(1)
 }
 
-func (m *MockStatementMovementRepository) FindByInstallmentGroupFromNumber(_ context.Context, groupID uuid.UUID, fromNumber int) (domain.MovementList, error) {
-	args := m.Called(groupID, fromNumber)
-	return args.Get(0).(domain.MovementList), args.Error(1)
-}
-
 func (m *MockStatementMovementRepository) FindInvoicePaymentByInvoiceID(_ context.Context, invoiceID uuid.UUID) (domain.Movement, error) {
 	args := m.Called(invoiceID)
-	return args.Get(0).(domain.Movement), args.Error(1)
-}
-
-func (m *MockStatementMovementRepository) UpdateAmount(_ context.Context, tx *gorm.DB, id uuid.UUID, amount float64) (domain.Movement, error) {
-	args := m.Called(tx, id, amount)
 	return args.Get(0).(domain.Movement), args.Error(1)
 }
 
@@ -467,11 +438,6 @@ func (m *MockStatementCategoryRepository) FindAll(_ context.Context) ([]domain.C
 
 type MockStatementInvoiceUseCase struct {
 	mock.Mock
-}
-
-func (m *MockStatementInvoiceUseCase) FindOrCreateInvoiceForMovement(_ context.Context, invoiceID *uuid.UUID, creditCardID *uuid.UUID, movementDate time.Time) (domain.Invoice, error) {
-	args := m.Called(invoiceID, creditCardID, movementDate)
-	return args.Get(0).(domain.Invoice), args.Error(1)
 }
 
 func (m *MockStatementInvoiceUseCase) FindUnpaid(_ context.Context) ([]domain.Invoice, error) {
@@ -500,11 +466,6 @@ type MockStatementCreditCardRepository struct {
 
 func (m *MockStatementCreditCardRepository) FindByID(_ context.Context, id uuid.UUID) (domain.CreditCard, error) {
 	args := m.Called(id)
-	return args.Get(0).(domain.CreditCard), args.Error(1)
-}
-
-func (m *MockStatementCreditCardRepository) UpdateLimitDelta(_ context.Context, tx *gorm.DB, id uuid.UUID, delta float64) (domain.CreditCard, error) {
-	args := m.Called(tx, id, delta)
 	return args.Get(0).(domain.CreditCard), args.Error(1)
 }
 
