@@ -118,7 +118,7 @@ func (d Deps) mapWriteErr(err error) error {
 		return limitReached("limite de recorrências do mês no plano free atingido")
 	case errors.Is(err, usecase.ErrInsufficientBalance), errors.Is(err, domain.ErrWalletInsufficient):
 		return invalidInput("saldo insuficiente na carteira")
-	case errors.Is(err, usecase.ErrInsufficientCreditLimit), errors.Is(err, domain.ErrCreditLimitInsufficient):
+	case errors.Is(err, domain.ErrCreditLimitInsufficient):
 		return invalidInput("limite disponível do cartão insuficiente")
 	case errors.Is(err, usecase.ErrCreditCardNoDefaultWallet), errors.Is(err, usecase.ErrInvoiceWithoutWallet):
 		return invalidInput("o cartão não tem carteira padrão; ajuste no app")

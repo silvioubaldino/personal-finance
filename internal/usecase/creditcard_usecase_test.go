@@ -509,3 +509,75 @@ func TestCreditCard_FindWithOpenInvoices(t *testing.T) {
 		})
 	}
 }
+
+func TestCreditCard_Update_NegativeCreditLimit(t *testing.T) {
+	type (
+		input struct {
+			limit float64
+		}
+		expected struct {
+			err error
+		}
+	)
+
+	tests := map[string]struct {
+		// input
+		input input
+		// mocks
+		mockSetup func(mockRepo *MockCreditCardRepository, mockTxManager *MockTransactionManager, card domain.CreditCard)
+		// expected
+		expected expected
+	}{
+		"should accept the current negative limit": {
+			input: input{limit: -350.20},
+			mockSetup: func(mockRepo *MockCreditCardRepository, mockTxManager *MockTransactionManager, card domain.CreditCard) {
+				mockRepo.On("FindByID", fixture.CreditCardID).Return(fixture.CreditCardMock(fixture.WithCreditCardLimit(-350.2000001)), nil)
+				mockRepo.On("Update", mock.Anything, fixture.CreditCardID, card).Return(card, nil)
+				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)
+			},
+			expected: expected{},
+		},
+		"should reject a different negative limit": {
+			input: input{limit: -10},
+			mockSetup: func(mockRepo *MockCreditCardRepository, _ *MockTransactionManager, _ domain.CreditCard) {
+				mockRepo.On("FindByID", fixture.CreditCardID).Return(fixture.CreditCardMock(fixture.WithCreditCardLimit(-350.20)), nil)
+			},
+			expected: expected{err: ErrInvalidCreditLimit},
+		},
+		"should return the error when the current card cannot be read": {
+			input: input{limit: -10},
+			mockSetup: func(mockRepo *MockCreditCardRepository, _ *MockTransactionManager, _ domain.CreditCard) {
+				mockRepo.On("FindByID", fixture.CreditCardID).Return(domain.CreditCard{}, assert.AnError)
+			},
+			expected: expected{err: assert.AnError},
+		},
+		"should not read the current card when the limit is not negative": {
+			input: input{limit: 0},
+			mockSetup: func(mockRepo *MockCreditCardRepository, mockTxManager *MockTransactionManager, card domain.CreditCard) {
+				mockRepo.On("Update", mock.Anything, fixture.CreditCardID, card).Return(card, nil)
+				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)
+			},
+			expected: expected{},
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			var (
+				mockRepo      = &MockCreditCardRepository{}
+				mockTxManager = &MockTransactionManager{}
+				card          = fixture.CreditCardMock(fixture.WithCreditCardLimit(tc.input.limit))
+				useCase       = NewCreditCard(mockRepo, &MockInvoiceRepository{}, &MockMovementRepository{}, mockTxManager, nil)
+			)
+			defer mockRepo.AssertExpectations(t)
+			tc.mockSetup(mockRepo, mockTxManager, card)
+
+			// Act
+			_, err := useCase.Update(context.Background(), fixture.CreditCardID, card)
+
+			// Assert
+			assert.ErrorIs(t, err, tc.expected.err)
+		})
+	}
+}

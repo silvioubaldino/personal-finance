@@ -17,10 +17,11 @@ import (
 )
 
 type AdvancePaymentInput struct {
-	Amount          float64
-	WalletID        *uuid.UUID
-	PaymentDate     *time.Time
-	IdempotencyHash *string
+	Amount               float64
+	WalletID             *uuid.UUID
+	PaymentDate          *time.Time
+	IdempotencyHash      *string
+	AllowNegativeBalance bool
 }
 
 func (uc Invoice) AdvancePayment(ctx context.Context, invoiceID uuid.UUID, input AdvancePaymentInput) (domain.Invoice, error) {
@@ -82,8 +83,8 @@ func (uc Invoice) AdvancePayment(ctx context.Context, invoiceID uuid.UUID, input
 			return fmt.Errorf("error finding wallet: %w", err)
 		}
 
-		if err := wallet.Pay(amount); err != nil {
-			return fmt.Errorf("error paying invoice in advance: %w", err)
+		if !input.AllowNegativeBalance && !wallet.HasSufficientBalance(amount) {
+			return fmt.Errorf("error paying invoice in advance: %w", domain.ErrWalletInsufficient)
 		}
 
 		movement := buildAdvancePaymentMovement(invoice, *walletID, amount, paymentDate)

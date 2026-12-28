@@ -231,10 +231,11 @@ func (uc Invoice) UpdateAmount(ctx context.Context, id uuid.UUID, amount float64
 }
 
 type PayInvoiceInput struct {
-	WalletID        uuid.UUID
-	PaymentDate     *time.Time
-	Amount          *float64
-	IdempotencyHash *string
+	WalletID             uuid.UUID
+	PaymentDate          *time.Time
+	Amount               *float64
+	IdempotencyHash      *string
+	AllowNegativeBalance bool
 }
 
 func (uc Invoice) Pay(ctx context.Context, id uuid.UUID, walletID uuid.UUID, paymentDate *time.Time, amount *float64) (domain.Invoice, error) {
@@ -294,8 +295,8 @@ func (uc Invoice) PayInvoice(ctx context.Context, id uuid.UUID, input PayInvoice
 			}
 		}
 
-		if err := wallet.Pay(paidAmount); err != nil {
-			return fmt.Errorf("error paying invoice: %w", err)
+		if !input.AllowNegativeBalance && !wallet.HasSufficientBalance(paidAmount) {
+			return fmt.Errorf("error paying invoice: %w", domain.ErrWalletInsufficient)
 		}
 
 		updatedInvoice, err := uc.repo.UpdateStatus(ctx, tx, id, true, paymentDate, &walletID)

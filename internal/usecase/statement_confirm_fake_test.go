@@ -29,6 +29,8 @@ type fakeImportStore struct {
 	insertErr    error
 	lockErr      error
 
+	concurrentLimitDelta float64
+
 	hashesAsked   []string
 	movements     domain.MovementList
 	newInvoices   []domain.Invoice
@@ -135,9 +137,9 @@ func (f *fakeImportStore) AddInvoiceAmounts(_ context.Context, _ *gorm.DB, delta
 	return nil
 }
 
-func (f *fakeImportStore) AddCreditLimit(_ context.Context, _ *gorm.DB, _ uuid.UUID, delta float64) error {
+func (f *fakeImportStore) AddCreditLimit(_ context.Context, _ *gorm.DB, _ uuid.UUID, delta float64) (float64, error) {
 	f.limitDelta += delta
-	return nil
+	return f.card.CreditLimit + f.concurrentLimitDelta + f.limitDelta, nil
 }
 
 func (f *fakeImportStore) AddWalletBalances(_ context.Context, _ *gorm.DB, deltas map[uuid.UUID]float64) error {

@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -404,14 +405,19 @@ func (imp *invoiceImport) rejectPaidTarget() error {
 	return nil
 }
 
-func (imp *invoiceImport) consumeLimit(amount float64) error {
-	if !imp.card.HasSufficientLimit(amount) {
-		return ErrInsufficientCreditLimit
-	}
-	imp.card.CreditLimit += amount
+func (imp *invoiceImport) consumeLimit(amount float64) {
 	imp.limit += amount
 	imp.limitMoved = true
-	return nil
+}
+
+func (imp *invoiceImport) warnExceededLimit(limit float64) {
+	if math.Round(imp.limit*100) >= 0 || math.Round(limit*100) >= 0 {
+		return
+	}
+	imp.result.Warnings = append(imp.result.Warnings, domain.ExtractWarning{
+		Type:     domain.WarningCreditLimitExceeded,
+		Detected: fmt.Sprintf("%.2f", limit),
+	})
 }
 
 func (imp *invoiceImport) link(line invoiceLine, target domain.Movement) error {
@@ -421,10 +427,7 @@ func (imp *invoiceImport) link(line invoiceLine, target domain.Movement) error {
 	}
 
 	delta := line.item.Amount - target.Amount
-	if err := imp.consumeLimit(delta); err != nil {
-		return err
-	}
-
+	imp.consumeLimit(delta)
 	slot.receive(delta)
 	imp.amounts[*target.ID] = line.item.Amount
 	target.Amount = line.item.Amount
@@ -452,9 +455,7 @@ func (imp *invoiceImport) addSingle(line invoiceLine) error {
 	}
 	slot := imp.book.resolve(imp.input.InvoiceID, imp.purchaseDate(line))
 
-	if err := imp.consumeLimit(line.item.Amount); err != nil {
-		return err
-	}
+	imp.consumeLimit(line.item.Amount)
 
 	date, hash, cardID, id := imp.purchaseDate(line), line.hash, imp.input.CreditCardID, uuid.New()
 	categoryID := resolveCategoryID(line.item.CategoryID, line.item.Amount,
@@ -518,9 +519,7 @@ func (imp *invoiceImport) addSeries(line invoiceLine) error {
 		return nil
 	}
 
-	if err := imp.consumeLimit(total); err != nil {
-		return err
-	}
+	imp.consumeLimit(total)
 
 	for i, item := range items {
 		slots[i].receive(item.Amount)
@@ -556,9 +555,11 @@ func (u *StatementUseCase) writeInvoiceImport(ctx context.Context, tx *gorm.DB, 
 		}
 	}
 	if imp.limitMoved {
-		if err := u.importStore.AddCreditLimit(ctx, tx, imp.input.CreditCardID, imp.limit); err != nil {
+		limit, err := u.importStore.AddCreditLimit(ctx, tx, imp.input.CreditCardID, imp.limit)
+		if err != nil {
 			return fmt.Errorf("update credit card limit: %w", err)
 		}
+		imp.warnExceededLimit(limit)
 	}
 
 	return nil

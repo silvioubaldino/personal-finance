@@ -45,10 +45,6 @@ func TestToAPIError(t *testing.T) {
 			err:          domain.WrapCreditLimitInsufficient(domain.New("amount exceeds limit"), "validate credit limit"),
 			expectedCode: http.StatusUnprocessableEntity,
 		},
-		"should keep usecase ErrInsufficientCreditLimit (statement import) mapped to 403": {
-			err:          usecase.ErrInsufficientCreditLimit,
-			expectedCode: http.StatusForbidden,
-		},
 		"should map invoice already paid on pay (domain conflict) to 409": {
 			err:          domain.WrapConflict(usecase.ErrInvoiceAlreadyPaid, "pay invoice"),
 			expectedCode: http.StatusConflict,

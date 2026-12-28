@@ -35,6 +35,7 @@ const (
 	WarningInstallmentMatchFound    = "installment_match_found"
 	WarningAdvancePaymentDetected   = "advance_payment_detected"
 	WarningInvoicePaymentMatchFound = "invoice_payment_match_found"
+	WarningCreditLimitExceeded      = "credit_limit_exceeded"
 )
 
 const (
@@ -180,12 +181,13 @@ type StatementConfirmInput struct {
 }
 
 type StatementConfirmResult struct {
-	Created                int      `json:"created"`
-	Skipped                int      `json:"skipped"`
-	AlreadyImported        int      `json:"already_imported"`
-	InvoicePaymentsCreated int      `json:"invoice_payments_created"`
-	Errors                 []string `json:"errors,omitempty"`
-	LimitReached           bool     `json:"-"`
+	Created                int              `json:"created"`
+	Skipped                int              `json:"skipped"`
+	AlreadyImported        int              `json:"already_imported"`
+	InvoicePaymentsCreated int              `json:"invoice_payments_created"`
+	Errors                 []string         `json:"errors,omitempty"`
+	Warnings               []ExtractWarning `json:"warnings,omitempty"`
+	LimitReached           bool             `json:"-"`
 }
 
 type CategorySuggestion struct {
