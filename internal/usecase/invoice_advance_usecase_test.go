@@ -152,6 +152,8 @@ func TestInvoice_AdvancePayment(t *testing.T) {
 			movementRepo := &MockMovementRepository{}
 
 			invoiceRepo.On("FindByID", fixture.InvoiceID).Return(tc.setup.invoice, nil)
+			invoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(tc.setup.invoice, nil).Maybe()
+			txManager.On("WithTransaction", mock.Anything).Return(nil).Maybe()
 			existing := tc.setup.existing
 			if existing == nil {
 				existing = domain.MovementList{}
@@ -161,7 +163,7 @@ func TestInvoice_AdvancePayment(t *testing.T) {
 			if tc.expectWrite {
 				wallet := fixture.WalletMock(fixture.WithWalletBalance(5000))
 				walletRepo.On("FindByID", &fixture.DefaultWalletID).Return(wallet, nil)
-				walletRepo.On("UpdateAmount", mock.Anything, &fixture.DefaultWalletID, 5000+tc.expectedDebit).Return(nil)
+				walletRepo.On("AddBalance", mock.Anything, &fixture.DefaultWalletID, tc.expectedDebit).Return(nil)
 				movementRepo.On("Add", mock.Anything, mock.MatchedBy(func(m domain.Movement) bool {
 					return m.TypePayment == domain.TypePaymentInvoiceAdvancePayment &&
 						m.IsPaid &&
@@ -170,7 +172,6 @@ func TestInvoice_AdvancePayment(t *testing.T) {
 						m.CreditCardInfo != nil && *m.CreditCardInfo.InvoiceID == fixture.InvoiceID
 				})).Return(domain.Movement{}, nil)
 				creditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, -tc.expectedDebit).Return(domain.CreditCard{}, nil)
-				txManager.On("WithTransaction", mock.Anything).Return(nil)
 			}
 
 			useCase := NewInvoice(invoiceRepo, creditCardRepo, walletRepo, movementRepo, txManager)
@@ -179,7 +180,7 @@ func TestInvoice_AdvancePayment(t *testing.T) {
 
 			if tc.expectedError != nil {
 				assert.ErrorIs(t, err, tc.expectedError)
-				walletRepo.AssertNotCalled(t, "UpdateAmount", mock.Anything, mock.Anything, mock.Anything)
+				walletRepo.AssertNotCalled(t, "AddBalance", mock.Anything, mock.Anything, mock.Anything)
 				movementRepo.AssertNotCalled(t, "Add", mock.Anything, mock.Anything)
 				return
 			}
@@ -212,6 +213,7 @@ func TestInvoice_AdvancePayment_Errors(t *testing.T) {
 		"should propagate wallet not found": {
 			mockSetup: func(invoiceRepo *MockInvoiceRepository, walletRepo *MockWalletRepository, movementRepo *MockMovementRepository) {
 				invoiceRepo.On("FindByID", fixture.InvoiceID).Return(fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate)), nil)
+				invoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate)), nil)
 				movementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(domain.MovementList{}, nil)
 				walletRepo.On("FindByID", &fixture.DefaultWalletID).Return(domain.Wallet{}, repository.ErrWalletNotFound)
 			},
@@ -220,6 +222,7 @@ func TestInvoice_AdvancePayment_Errors(t *testing.T) {
 		"should fail when the wallet has insufficient balance": {
 			mockSetup: func(invoiceRepo *MockInvoiceRepository, walletRepo *MockWalletRepository, movementRepo *MockMovementRepository) {
 				invoiceRepo.On("FindByID", fixture.InvoiceID).Return(fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate)), nil)
+				invoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate)), nil)
 				movementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(domain.MovementList{}, nil)
 				walletRepo.On("FindByID", &fixture.DefaultWalletID).Return(fixture.WalletMock(fixture.WithWalletBalance(10)), nil)
 			},
@@ -228,6 +231,7 @@ func TestInvoice_AdvancePayment_Errors(t *testing.T) {
 		"should propagate advance lookup failure": {
 			mockSetup: func(invoiceRepo *MockInvoiceRepository, walletRepo *MockWalletRepository, movementRepo *MockMovementRepository) {
 				invoiceRepo.On("FindByID", fixture.InvoiceID).Return(fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate)), nil)
+				invoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate)), nil)
 				movementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(domain.MovementList{}, errors.New("db down"))
 			},
 			expectedError: errors.New("db down"),
@@ -240,7 +244,9 @@ func TestInvoice_AdvancePayment_Errors(t *testing.T) {
 			walletRepo := &MockWalletRepository{}
 			movementRepo := &MockMovementRepository{}
 			tc.mockSetup(invoiceRepo, walletRepo, movementRepo)
-			useCase := NewInvoice(invoiceRepo, &MockCreditCardRepository{}, walletRepo, movementRepo, &MockTransactionManager{})
+			txManager := &MockTransactionManager{}
+			txManager.On("WithTransaction", mock.Anything).Return(nil).Maybe()
+			useCase := NewInvoice(invoiceRepo, &MockCreditCardRepository{}, walletRepo, movementRepo, txManager)
 
 			_, err := useCase.AdvancePayment(context.Background(), fixture.InvoiceID, input)
 
@@ -305,12 +311,14 @@ func TestInvoice_RevertAdvancePayment(t *testing.T) {
 			movementRepo := &MockMovementRepository{}
 
 			invoiceRepo.On("FindByID", fixture.InvoiceID).Return(tc.invoice, nil)
+			invoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(tc.invoice, nil).Maybe()
 			movementRepo.On("FindByID", advanceMovementID).Return(tc.movement, tc.movementErr).Maybe()
+			movementRepo.On("FindByIDForUpdate", mock.Anything, advanceMovementID).Return(tc.movement, tc.movementErr).Maybe()
 			movementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(domain.MovementList{}, nil).Maybe()
 
 			if tc.expectRevert {
 				walletRepo.On("FindByID", &fixture.DefaultWalletID).Return(fixture.WalletMock(fixture.WithWalletBalance(1000)), nil)
-				walletRepo.On("UpdateAmount", mock.Anything, &fixture.DefaultWalletID, 1150.0).Return(nil)
+				walletRepo.On("AddBalance", mock.Anything, &fixture.DefaultWalletID, 150.0).Return(nil)
 				movementRepo.On("Delete", mock.Anything, advanceMovementID).Return(nil)
 				creditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, -150.0).Return(domain.CreditCard{}, nil)
 				txManager.On("WithTransaction", mock.Anything).Return(nil)
@@ -431,29 +439,33 @@ func TestInvoice_Pay_OperatesOnRemainingAmount(t *testing.T) {
 
 			invoice := fixture.InvoiceMock(fixture.WithInvoiceAmount(tc.invoiceAmount))
 			invoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
+			invoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil).Maybe()
 			movementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(tc.advances, nil)
 			walletRepo.On("FindByID", &fixture.DefaultWalletID).Return(fixture.WalletMock(fixture.WithWalletBalance(5000)), nil)
 
 			if tc.expectedError == nil {
 				paid := fixture.InvoiceMock(fixture.WithInvoiceAmount(tc.invoiceAmount), fixture.WithInvoicePayment(payDate, fixture.DefaultWalletID))
-				walletRepo.On("UpdateAmount", mock.Anything, &fixture.DefaultWalletID, 5000+tc.expectedPaid).Return(nil)
+				walletRepo.On("AddBalance", mock.Anything, &fixture.DefaultWalletID, tc.expectedPaid).Return(nil)
 				invoiceRepo.On("UpdateStatus", mock.Anything, mock.Anything, fixture.InvoiceID, true, mock.Anything, &fixture.DefaultWalletID).Return(paid, nil)
 				movementRepo.On("Add", mock.Anything, mock.MatchedBy(func(m domain.Movement) bool {
 					return m.TypePayment == domain.TypePaymentInvoicePayment && m.Amount == tc.expectedPaid
 				})).Return(domain.Movement{}, nil)
 				creditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, -tc.expectedPaid).Return(domain.CreditCard{}, nil)
 				movementRepo.On("PayByInvoiceID", mock.Anything, fixture.InvoiceID).Return(nil)
-				txManager.On("WithTransaction", mock.Anything).Return(nil)
 
 				if tc.expectedRemain != 0 {
 					next := fixture.InvoiceMock(fixture.WithInvoiceAmount(0))
 					invoiceRepo.On("FindByMonthAndCreditCard", mock.Anything, fixture.CreditCardID).Return(next, nil)
-					invoiceRepo.On("UpdateAmount", mock.Anything, *next.ID, tc.expectedRemain).Return(next, nil)
+					invoiceRepo.On("AddAmount", mock.Anything, *next.ID, tc.expectedRemain).Return(next, nil)
 					movementRepo.On("Add", mock.Anything, mock.MatchedBy(func(m domain.Movement) bool {
 						return m.TypePayment == domain.TypePaymentInvoiceRemainder && m.Amount == tc.expectedRemain
 					})).Return(domain.Movement{}, nil)
 				}
 			}
+
+			txManager.On("WithTransaction", mock.Anything).Return(nil).Maybe()
+			invoiceRepo.On("FindByMonthAndCreditCard", mock.Anything, fixture.CreditCardID).
+				Return(domain.Invoice{}, repository.ErrInvoiceNotFound).Maybe()
 
 			useCase := NewInvoice(invoiceRepo, creditCardRepo, walletRepo, movementRepo, txManager)
 
@@ -488,16 +500,19 @@ func TestInvoice_RevertPayment_KeepsAdvancePayments(t *testing.T) {
 	paymentDate := time.Date(2023, 10, 22, 0, 0, 0, 0, time.UTC)
 	invoice := fixture.InvoiceMock(fixture.WithInvoicePayment(paymentDate, fixture.WalletID))
 	invoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
+	invoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil).Maybe()
 	invoiceRepo.On("UpdateStatus", mock.Anything, mock.Anything, fixture.InvoiceID, false, (*time.Time)(nil), (*uuid.UUID)(nil)).Return(invoice, nil)
 	movementRepo.On("FindInvoicePaymentByInvoiceID", fixture.InvoiceID).Return(fixture.MovementMock(
 		fixture.WithMovementAmount(-1000), fixture.WithMovementType(domain.TypePaymentInvoicePayment)), nil)
 	movementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(domain.MovementList{advanceMovement(-500, date)}, nil)
 	walletRepo.On("FindByID", &fixture.WalletID).Return(fixture.WalletMock(fixture.WithWalletBalance(2000)), nil)
-	walletRepo.On("UpdateAmount", mock.Anything, &fixture.WalletID, 3000.0).Return(nil)
+	walletRepo.On("AddBalance", mock.Anything, &fixture.WalletID, 1000.0).Return(nil)
 	movementRepo.On("DeleteByInvoiceID", mock.Anything, fixture.InvoiceID).Return(nil)
 	creditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, -1000.0).Return(domain.CreditCard{}, nil)
 	movementRepo.On("RevertPayByInvoiceID", mock.Anything, fixture.InvoiceID).Return(nil)
 	txManager.On("WithTransaction", mock.Anything).Return(nil)
+	invoiceRepo.On("FindByMonthAndCreditCard", mock.Anything, fixture.CreditCardID).
+		Return(domain.Invoice{}, repository.ErrInvoiceNotFound)
 
 	useCase := NewInvoice(invoiceRepo, creditCardRepo, walletRepo, movementRepo, txManager)
 

@@ -33,6 +33,33 @@ func String(key, value string) Label {
 
 type suppressKey struct{}
 
+type deferKey struct{}
+
+type deferred struct {
+	mu    sync.Mutex
+	calls []func(context.Context)
+}
+
+func (d *deferred) add(call func(context.Context)) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.calls = append(d.calls, call)
+}
+
+func WithDeferred(ctx context.Context) (context.Context, func()) {
+	buffer := &deferred{}
+	flush := func() {
+		buffer.mu.Lock()
+		calls := buffer.calls
+		buffer.calls = nil
+		buffer.mu.Unlock()
+		for _, call := range calls {
+			call(ctx)
+		}
+	}
+	return context.WithValue(ctx, deferKey{}, buffer), flush
+}
+
 func WithoutBusiness(ctx context.Context) context.Context {
 	return context.WithValue(ctx, suppressKey{}, true)
 }
@@ -50,6 +77,10 @@ func suppressed(ctx context.Context) bool {
 // cached by name.
 func IncBusiness(ctx context.Context, name string, value int64, labels ...Label) {
 	if suppressed(ctx) {
+		return
+	}
+	if buffer, ok := ctx.Value(deferKey{}).(*deferred); ok {
+		buffer.add(func(target context.Context) { IncBusiness(target, name, value, labels...) })
 		return
 	}
 	counter := businessCounter(name)

@@ -121,6 +121,11 @@ func toAPIError(err error) errorResponse {
 			"This category has subcategories associated with it. Delete the subcategories first.",
 			"category_has_subcategories")
 
+	case domain.Is(err, usecase.ErrImportInProgress):
+		return newErrorResponseTyped(http.StatusConflict,
+			"Another import for this account is still running. Try again in a moment.",
+			"import_in_progress")
+
 	case domain.Is(err, usecase.ErrInvoiceAlreadyPaid):
 		return newErrorResponse(http.StatusUnprocessableEntity, "Invoice is already paid")
 

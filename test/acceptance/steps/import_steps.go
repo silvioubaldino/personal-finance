@@ -27,6 +27,7 @@ func registerImportSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^I (import|extract) the (protected )?(invoice|statement) "([^"]*)" (?:into|for) `+importTargetRe+`(?: with password "([^"]*)")?$`, importFixture)
 	sc.Step(`^I (import|extract) an? (invoice|statement) (?:into|for) `+importTargetRe+`(?: declaring total (-?\d+(?:\.\d+)?))? read as:$`, importInline)
 	sc.Step(`^I confirm the import$`, confirmImport)
+	registerImportConcurrencySteps(sc)
 	sc.Step(`^the AI suggests category "([^"]*)" for "([^"]*)"$`, theAISuggestsCategory)
 
 	sc.Step(`^I accept the suggested link for "([^"]*)"$`, acceptSuggestedLink)
@@ -154,27 +155,29 @@ func classify(w *world.World) error {
 
 func confirm(w *world.World) error {
 	state := w.Import
-	var (
-		path string
-		body map[string]any
-	)
-	if state.Kind == "invoice" {
-		path = "/v2/statements/confirm-invoice"
-		body = map[string]any{"credit_card_id": state.TargetID, "movements": state.Payload}
-	} else {
-		path = "/v2/statements/confirm"
-		body = map[string]any{"wallet_id": state.TargetID, "movements": state.Payload}
-	}
-	resp, err := w.Act(http.MethodPost, path, body)
+	req := confirmRequest(state)
+	resp, err := w.Act(req.Method, req.Path, req.Body)
 	if err != nil || !resp.OK() {
 		return err
 	}
-	var result domain.StatementConfirmResult
+	var result world.ConfirmResult
 	if err := resp.Decode(&result); err != nil {
 		return err
 	}
 	state.Result = &result
 	return nil
+}
+
+func confirmRequest(state *world.ImportState) world.Request {
+	path, target := "/v2/statements/confirm", "wallet_id"
+	if state.Kind == "invoice" {
+		path, target = "/v2/statements/confirm-invoice", "credit_card_id"
+	}
+	return world.Request{
+		Method: http.MethodPost,
+		Path:   path,
+		Body:   map[string]any{target: state.TargetID, "movements": state.Payload},
+	}
 }
 
 func confirmImport(ctx context.Context) error {

@@ -24,9 +24,9 @@ func (m *Mock) Add(_ context.Context, wallet model.Wallet) (model.Wallet, error)
 	return args.Get(0).(model.Wallet), args.Error(1)
 }
 
-func (m *Mock) UpdateConsistent(_ context.Context, tx *gorm.DB, wallet model.Wallet) (model.Wallet, error) {
-	args := m.Called(tx, wallet)
-	return args.Get(0).(model.Wallet), args.Error(1)
+func (m *Mock) AddBalance(_ context.Context, tx *gorm.DB, id *uuid.UUID, delta float64) error {
+	args := m.Called(tx, id, delta)
+	return args.Error(0)
 }
 
 func (m *Mock) FindAll(_ context.Context) ([]model.Wallet, error) {

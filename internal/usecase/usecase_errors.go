@@ -7,6 +7,7 @@ import (
 )
 
 var (
+	ErrImportInProgress              = errors.New("another import for this account is still running")
 	ErrDateRequired                  = errors.New("date must be informed")
 	ErrMovementAlreadyPaid           = errors.New("movement already paid")
 	ErrMovementNotPaid               = errors.New("movement is not paid")

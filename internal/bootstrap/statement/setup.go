@@ -8,6 +8,7 @@ import (
 	"personal-finance/internal/usecase"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 type Gateways struct {
@@ -53,8 +54,16 @@ func Setup(r *gin.Engine, reg *registry.Registry, gateways Gateways) {
 		invoiceRepo,
 		creditCardRepo,
 		txManager,
-		walletRepo,
+		reg.GetImportRepository(),
+		PaymentInvoices,
 	)
 
 	api.NewStatementHandlers(r, statementUseCase)
+}
+
+func PaymentInvoices(tx *gorm.DB) usecase.StatementInvoiceUseCase {
+	reg := registry.NewRegistry(tx)
+	invoices := usecase.NewInvoice(reg.GetInvoiceRepository(), reg.GetCreditCardRepository(),
+		reg.GetWalletRepository(), reg.GetMovementRepository(), reg.GetTransactionManager())
+	return &invoices
 }

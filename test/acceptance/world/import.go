@@ -19,7 +19,13 @@ type ImportState struct {
 
 	Extraction domain.StatementExtractResult
 	Payload    []domain.ExtractedMovement
-	Result     *domain.StatementConfirmResult
+	Result     *ConfirmResult
+	Concurrent []ConfirmResult
+}
+
+type ConfirmResult struct {
+	domain.StatementConfirmResult
+	AlreadyImported *int `json:"already_imported"`
 }
 
 func (w *World) Upload(path, fileName string, file []byte, fields map[string]string) (harness.Response, error) {

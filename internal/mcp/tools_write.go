@@ -382,6 +382,7 @@ func (d Deps) confirmWrite(ctx context.Context, _ *sdk.CallToolRequest, in Confi
 
 	var res ConfirmWriteOut
 	expired := false
+	ctx, flushMetrics := metrics.WithDeferred(ctx)
 	txErr := d.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		row, err := lockWrite(ctx, tx, id, pr.ConnectionID)
 		if err != nil {
@@ -433,6 +434,7 @@ func (d Deps) confirmWrite(ctx context.Context, _ *sdk.CallToolRequest, in Confi
 	if txErr != nil {
 		return nil, ConfirmWriteOut{}, d.mapWriteErr(txErr)
 	}
+	flushMetrics()
 	if expired {
 		return nil, ConfirmWriteOut{}, confirmationNotFound()
 	}

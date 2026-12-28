@@ -402,6 +402,9 @@ type importRun struct {
 
 func (e *writeEnv) runImport(ctx context.Context, a importArgs) (*outcome, error) {
 	r := &importRun{a: a, lk: e.lookups(), status: make([]string, len(a.Lines)), links: map[int]importLink{}}
+	if err := e.lockImport(ctx, a); err != nil {
+		return nil, err
+	}
 	tr := e.tracker(r.lk)
 	var scope string
 	switch a.Kind {
@@ -516,6 +519,20 @@ func (e *writeEnv) runImport(ctx context.Context, a importArgs) (*outcome, error
 		o.AppURL = e.d.appURL("/credit-cards")
 	}
 	return o, nil
+}
+
+func (e *writeEnv) lockImport(ctx context.Context, a importArgs) error {
+	kind, account := domain.ImportKindStatement, a.WalletID
+	if a.Kind == importInvoice {
+		kind, account = domain.ImportKindInvoice, a.CreditCardID
+	}
+	if account == nil {
+		return invalidInput("tipo de import desconhecido")
+	}
+	if err := e.svc.Import.LockImport(ctx, kind, *account); err != nil {
+		return e.fail(err)
+	}
+	return nil
 }
 
 func (e *writeEnv) importPrechecks(ctx context.Context, r *importRun) error {

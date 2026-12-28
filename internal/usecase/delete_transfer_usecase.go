@@ -33,33 +33,15 @@ func NewDeleteTransfer(
 // time: half a transfer is an invalid state (one wallet balance would stay moved while the
 // other reverts).
 func (u *DeleteTransfer) Execute(ctx context.Context, pairID uuid.UUID) error {
-	pairMovements, err := u.movementRepo.FindByPairID(ctx, pairID)
-	if err != nil {
-		return fmt.Errorf("error finding pair movements: %w", err)
-	}
-
-	origin, destination, err := identifyTransferPair(pairMovements)
-	if err != nil {
-		return err
-	}
-
 	return u.txManager.WithTransaction(ctx, func(tx *gorm.DB) error {
-		if origin.IsPaid {
-			originWallet, err := u.walletRepo.FindByID(ctx, origin.WalletID)
-			if err != nil {
-				return fmt.Errorf("error finding origin wallet: %w", err)
-			}
-			if err := u.walletRepo.UpdateAmount(ctx, tx, origin.WalletID, originWallet.Balance-origin.Amount); err != nil {
-				return fmt.Errorf("error reverting origin wallet balance: %w", err)
-			}
+		pairMovements, err := u.movementRepo.FindByPairIDForUpdate(ctx, tx, pairID)
+		if err != nil {
+			return fmt.Errorf("error finding pair movements: %w", err)
+		}
 
-			destWallet, err := u.walletRepo.FindByID(ctx, destination.WalletID)
-			if err != nil {
-				return fmt.Errorf("error finding destination wallet: %w", err)
-			}
-			if err := u.walletRepo.UpdateAmount(ctx, tx, destination.WalletID, destWallet.Balance-destination.Amount); err != nil {
-				return fmt.Errorf("error reverting destination wallet balance: %w", err)
-			}
+		origin, destination, err := identifyTransferPair(pairMovements)
+		if err != nil {
+			return err
 		}
 
 		if err := u.movementRepo.Delete(ctx, tx, *origin.ID); err != nil {
@@ -70,6 +52,14 @@ func (u *DeleteTransfer) Execute(ctx context.Context, pairID uuid.UUID) error {
 			return fmt.Errorf("error deleting destination movement: %w", err)
 		}
 
-		return nil
+		if !origin.IsPaid {
+			return nil
+		}
+
+		balances := make(deltaSet)
+		balances[*origin.WalletID] -= origin.Amount
+		balances[*destination.WalletID] -= destination.Amount
+
+		return balances.addBalances(ctx, tx, u.walletRepo)
 	})
 }

@@ -34,3 +34,20 @@ Feature: Statement lines linked to a recurrent movement
       | 2026-08-08 | CONTA DE LUZ ENEL | -187.42 |
     Then the import created 0 and skipped 1
     And the balance of wallet "Checking" is 2812.58
+
+  Scenario: A line already imported as a plain movement is skipped when resent with a recurrence link
+    Given I import a statement into wallet "Checking" read as:
+      | date       | description       | amount  |
+      | 2026-08-08 | CONTA DE LUZ ENEL | -187.42 |
+    And I extract a statement for wallet "Checking" read as:
+      | date       | description       | amount  |
+      | 2026-08-08 | CONTA DE LUZ ENEL | -187.42 |
+    And I link the line "CONTA DE LUZ ENEL" to the recurrent expense "Electricity"
+    When I confirm the import
+    Then the import created 0 and skipped 1
+    And the movements of wallet "Checking" in "2026-08" are:
+      | description       | amount  | paid |
+      | CONTA DE LUZ ENEL | -187.42 | yes  |
+      | Electricity       | -180.00 | no   |
+    And the balance of wallet "Checking" is 2812.58
+    And the import found 1 already imported

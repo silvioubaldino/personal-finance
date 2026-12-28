@@ -47,48 +47,49 @@ func (u *PayTransfer) settle(
 	isPaid bool,
 	alreadyInStateErr error,
 ) (TransferOutput, error) {
-	pairMovements, err := u.movementRepo.FindByPairID(ctx, pairID)
-	if err != nil {
-		return TransferOutput{}, fmt.Errorf("error finding pair movements: %w", err)
-	}
-
-	origin, destination, err := identifyTransferPair(pairMovements)
-	if err != nil {
-		return TransferOutput{}, err
-	}
-
-	// A pair whose legs disagree on is_paid has one wallet already moved and the other not,
-	// so there is no balance delta that settles it correctly. Reject it instead of guessing.
-	if origin.IsPaid != destination.IsPaid {
-		return TransferOutput{}, ErrTransferPairInconsistentPayment
-	}
-
-	if origin.IsPaid == isPaid {
-		return TransferOutput{}, alreadyInStateErr
-	}
-
-	// Paying applies the movements to the balances; reverting undoes them. The wallet being
-	// debited is the origin when paying and the destination when reverting — that is the one
-	// that can end up negative.
-	sign := 1.0
-	debitedWalletID := origin.WalletID
-	if !isPaid {
-		sign = -1.0
-		debitedWalletID = destination.WalletID
-	}
-
 	var result TransferOutput
 
-	err = u.txManager.WithTransaction(ctx, func(tx *gorm.DB) error {
-		balances := newWalletBalanceChanges(u.walletRepo)
-		if err := balances.addAll(ctx, []walletBalanceChange{
-			{walletID: origin.WalletID, delta: sign * origin.Amount},
-			{walletID: destination.WalletID, delta: sign * destination.Amount},
-		}); err != nil {
+	err := u.txManager.WithTransaction(ctx, func(tx *gorm.DB) error {
+		pairMovements, err := u.movementRepo.FindByPairIDForUpdate(ctx, tx, pairID)
+		if err != nil {
+			return fmt.Errorf("error finding pair movements: %w", err)
+		}
+
+		origin, destination, err := identifyTransferPair(pairMovements)
+		if err != nil {
 			return err
 		}
 
-		if balances.balanceOf(debitedWalletID) < 0 {
+		// A pair whose legs disagree on is_paid has one wallet already moved and the other not,
+		// so there is no balance delta that settles it correctly. Reject it instead of guessing.
+		if origin.IsPaid != destination.IsPaid {
+			return ErrTransferPairInconsistentPayment
+		}
+
+		if origin.IsPaid == isPaid {
+			return alreadyInStateErr
+		}
+
+		// Paying applies the movements to the balances; reverting undoes them. The wallet being
+		// debited is the origin when paying and the destination when reverting — that is the one
+		// that can end up negative.
+		sign := 1.0
+		debitedWalletID := origin.WalletID
+		if !isPaid {
+			sign = -1.0
+			debitedWalletID = destination.WalletID
+		}
+
+		balances := make(deltaSet)
+		balances[*origin.WalletID] += sign * origin.Amount
+		balances[*destination.WalletID] += sign * destination.Amount
+
+		debited, err := u.walletRepo.FindByID(ctx, debitedWalletID)
+		if err != nil {
+			return fmt.Errorf("error finding wallet: %w", err)
+		}
+
+		if debited.Balance+balances[*debitedWalletID] < 0 {
 			return ErrInsufficientBalance
 		}
 
@@ -105,7 +106,7 @@ func (u *PayTransfer) settle(
 			return fmt.Errorf("error updating destination movement: %w", err)
 		}
 
-		if err := balances.flush(ctx, tx); err != nil {
+		if err := balances.addBalances(ctx, tx, u.walletRepo); err != nil {
 			return err
 		}
 

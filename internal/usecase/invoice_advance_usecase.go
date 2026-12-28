@@ -24,12 +24,12 @@ type AdvancePaymentInput struct {
 }
 
 func (uc Invoice) AdvancePayment(ctx context.Context, invoiceID uuid.UUID, input AdvancePaymentInput) (domain.Invoice, error) {
-	invoice, err := uc.repo.FindByID(ctx, invoiceID)
+	current, err := uc.repo.FindByID(ctx, invoiceID)
 	if err != nil {
 		return domain.Invoice{}, fmt.Errorf("error finding invoice: %w", err)
 	}
 
-	if invoice.IsPaid {
+	if current.IsPaid {
 		return domain.Invoice{}, fmt.Errorf("advance invoice payment: %w", ErrAdvanceInvoiceAlreadyPaid)
 	}
 
@@ -41,47 +41,53 @@ func (uc Invoice) AdvancePayment(ctx context.Context, invoiceID uuid.UUID, input
 		return domain.Invoice{}, fmt.Errorf("advance invoice payment: %w", ErrInvalidAdvancePaymentAmount)
 	}
 
-	advancePaid, err := uc.advancePaidAmount(ctx, *invoice.ID)
-	if err != nil {
-		return domain.Invoice{}, err
-	}
-	remaining := domain.RoundCents(invoice.Amount - advancePaid)
-	if remaining >= 0 || centsOf(amount) >= centsOf(remaining) {
-		return domain.Invoice{}, fmt.Errorf("advance invoice payment: %w", ErrAdvancePaymentSettlesInvoice)
-	}
-
 	paymentDate := clock.Now(ctx)
 	if input.PaymentDate != nil {
 		paymentDate = *input.PaymentDate
 	}
-	if dateOnly(paymentDate).After(dateOnly(invoice.DueDate)) {
-		return domain.Invoice{}, fmt.Errorf("advance invoice payment: %w", ErrAdvancePaymentAfterDueDate)
-	}
 
-	walletID := input.WalletID
-	if walletID == nil {
-		walletID = invoice.WalletID
-	}
-	if walletID == nil {
-		return domain.Invoice{}, fmt.Errorf("advance invoice payment: %w", ErrInvoiceWithoutWallet)
-	}
-
-	wallet, err := uc.walletRepo.FindByID(ctx, walletID)
-	if err != nil {
-		return domain.Invoice{}, fmt.Errorf("error finding wallet: %w", err)
-	}
-
-	if err := wallet.Pay(amount); err != nil {
-		return domain.Invoice{}, fmt.Errorf("error paying invoice in advance: %w", err)
-	}
-
-	movement := buildAdvancePaymentMovement(invoice, *walletID, amount, paymentDate)
-	movement.IdempotencyHash = input.IdempotencyHash
-
+	var invoice domain.Invoice
 	err = uc.txManager.WithTransaction(ctx, func(tx *gorm.DB) error {
-		if err := uc.walletRepo.UpdateAmount(ctx, tx, walletID, wallet.Balance); err != nil {
-			return fmt.Errorf("error updating wallet balance: %w", err)
+		invoice, err = uc.repo.FindByIDForUpdate(ctx, tx, invoiceID)
+		if err != nil {
+			return fmt.Errorf("error finding invoice: %w", err)
 		}
+		if invoice.IsPaid {
+			return fmt.Errorf("advance invoice payment: %w", ErrAdvanceInvoiceAlreadyPaid)
+		}
+
+		advancePaid, err := uc.advancePaidAmount(ctx, *invoice.ID)
+		if err != nil {
+			return err
+		}
+		remaining := domain.RoundCents(invoice.Amount - advancePaid)
+		if remaining >= 0 || centsOf(amount) >= centsOf(remaining) {
+			return fmt.Errorf("advance invoice payment: %w", ErrAdvancePaymentSettlesInvoice)
+		}
+
+		if dateOnly(paymentDate).After(dateOnly(invoice.DueDate)) {
+			return fmt.Errorf("advance invoice payment: %w", ErrAdvancePaymentAfterDueDate)
+		}
+
+		walletID := input.WalletID
+		if walletID == nil {
+			walletID = invoice.WalletID
+		}
+		if walletID == nil {
+			return fmt.Errorf("advance invoice payment: %w", ErrInvoiceWithoutWallet)
+		}
+
+		wallet, err := uc.walletRepo.FindByID(ctx, walletID)
+		if err != nil {
+			return fmt.Errorf("error finding wallet: %w", err)
+		}
+
+		if err := wallet.Pay(amount); err != nil {
+			return fmt.Errorf("error paying invoice in advance: %w", err)
+		}
+
+		movement := buildAdvancePaymentMovement(invoice, *walletID, amount, paymentDate)
+		movement.IdempotencyHash = input.IdempotencyHash
 
 		if _, err := uc.movementRepo.Add(ctx, tx, movement); err != nil {
 			return fmt.Errorf("error creating advance payment movement: %w", err)
@@ -89,6 +95,10 @@ func (uc Invoice) AdvancePayment(ctx context.Context, invoiceID uuid.UUID, input
 
 		if _, err := uc.creditCardRepo.UpdateLimitDelta(ctx, tx, *invoice.CreditCardID, -amount); err != nil {
 			return fmt.Errorf("error updating credit card limit: %w", err)
+		}
+
+		if err := uc.walletRepo.AddBalance(ctx, tx, walletID, amount); err != nil {
+			return fmt.Errorf("error updating wallet balance: %w", err)
 		}
 
 		return nil
@@ -112,33 +122,36 @@ func (uc Invoice) RevertAdvancePayment(ctx context.Context, invoiceID, movementI
 		return domain.Invoice{}, fmt.Errorf("revert advance invoice payment: %w", ErrAdvanceInvoiceAlreadyPaid)
 	}
 
-	movement, err := uc.movementRepo.FindByID(ctx, movementID)
-	if err != nil {
-		if errors.Is(err, repository.ErrMovementNotFound) {
-			return domain.Invoice{}, fmt.Errorf("revert advance invoice payment: %w", ErrAdvancePaymentNotFound)
-		}
-		return domain.Invoice{}, fmt.Errorf("error finding advance payment: %w", err)
-	}
-
-	if movement.TypePayment != domain.TypePaymentInvoiceAdvancePayment ||
-		movement.CreditCardInfo == nil ||
-		movement.CreditCardInfo.InvoiceID == nil ||
-		*movement.CreditCardInfo.InvoiceID != *invoice.ID {
-		return domain.Invoice{}, fmt.Errorf("revert advance invoice payment: %w", ErrAdvancePaymentNotFound)
-	}
-
-	wallet, err := uc.walletRepo.FindByID(ctx, movement.WalletID)
-	if err != nil {
-		return domain.Invoice{}, fmt.Errorf("error finding wallet: %w", err)
+	if _, err := uc.findAdvancePayment(invoice, func() (domain.Movement, error) {
+		return uc.movementRepo.FindByID(ctx, movementID)
+	}); err != nil {
+		return domain.Invoice{}, err
 	}
 
 	err = uc.txManager.WithTransaction(ctx, func(tx *gorm.DB) error {
-		if err := wallet.RevertPayment(movement.Amount); err != nil {
-			return fmt.Errorf("error reverting advance payment: %w", err)
+		locked, err := uc.repo.FindByIDForUpdate(ctx, tx, invoiceID)
+		if err != nil {
+			return fmt.Errorf("error finding invoice: %w", err)
+		}
+		if locked.IsPaid {
+			return fmt.Errorf("revert advance invoice payment: %w", ErrAdvanceInvoiceAlreadyPaid)
+		}
+		invoice = locked
+
+		movement, err := uc.findAdvancePayment(invoice, func() (domain.Movement, error) {
+			return uc.movementRepo.FindByIDForUpdate(ctx, tx, movementID)
+		})
+		if err != nil {
+			return err
 		}
 
-		if err := uc.walletRepo.UpdateAmount(ctx, tx, movement.WalletID, wallet.Balance); err != nil {
-			return fmt.Errorf("error updating wallet balance: %w", err)
+		wallet, err := uc.walletRepo.FindByID(ctx, movement.WalletID)
+		if err != nil {
+			return fmt.Errorf("error finding wallet: %w", err)
+		}
+
+		if err := wallet.RevertPayment(movement.Amount); err != nil {
+			return fmt.Errorf("error reverting advance payment: %w", err)
 		}
 
 		if err := uc.movementRepo.Delete(ctx, tx, movementID); err != nil {
@@ -149,6 +162,10 @@ func (uc Invoice) RevertAdvancePayment(ctx context.Context, invoiceID, movementI
 			return fmt.Errorf("error updating credit card limit: %w", err)
 		}
 
+		if err := uc.walletRepo.AddBalance(ctx, tx, movement.WalletID, -movement.Amount); err != nil {
+			return fmt.Errorf("error updating wallet balance: %w", err)
+		}
+
 		return nil
 	})
 	if err != nil {
@@ -156,6 +173,25 @@ func (uc Invoice) RevertAdvancePayment(ctx context.Context, invoiceID, movementI
 	}
 
 	return uc.withAdvancePayment(ctx, invoice)
+}
+
+func (uc Invoice) findAdvancePayment(invoice domain.Invoice, find func() (domain.Movement, error)) (domain.Movement, error) {
+	movement, err := find()
+	if err != nil {
+		if errors.Is(err, repository.ErrMovementNotFound) {
+			return domain.Movement{}, fmt.Errorf("revert advance invoice payment: %w", ErrAdvancePaymentNotFound)
+		}
+		return domain.Movement{}, fmt.Errorf("error finding advance payment: %w", err)
+	}
+
+	if movement.TypePayment != domain.TypePaymentInvoiceAdvancePayment ||
+		movement.CreditCardInfo == nil ||
+		movement.CreditCardInfo.InvoiceID == nil ||
+		*movement.CreditCardInfo.InvoiceID != *invoice.ID {
+		return domain.Movement{}, fmt.Errorf("revert advance invoice payment: %w", ErrAdvancePaymentNotFound)
+	}
+
+	return movement, nil
 }
 
 func (uc Invoice) advancePaidAmount(ctx context.Context, invoiceID uuid.UUID) (float64, error) {

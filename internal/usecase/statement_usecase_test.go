@@ -2,18 +2,17 @@ package usecase
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
 	"personal-finance/internal/domain"
+	"personal-finance/internal/infrastructure/repository"
 	"personal-finance/internal/plataform/authentication"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 )
 
 func mustParseDate(s string) time.Time {
@@ -30,7 +29,7 @@ func newStatementUseCase(
 	movRepo *MockStatementMovementRepository,
 	catRepo *MockStatementCategoryRepository,
 ) *StatementUseCase {
-	return NewStatementUseCase(visionGw, classGw, movRepo, catRepo, nil, nil, nil, nil, nil, nil, nil)
+	return NewStatementUseCase(visionGw, classGw, movRepo, catRepo, nil, nil, nil, nil, nil, nil, nil, nil)
 }
 
 func newStatementUseCaseWithInvoice(
@@ -41,9 +40,8 @@ func newStatementUseCaseWithInvoice(
 	invoiceUC *MockStatementInvoiceUseCase,
 	invoiceRepo *MockInvoiceRepository,
 	ccRepo *MockStatementCreditCardRepository,
-	txManager *MockTransactionManager,
 ) *StatementUseCase {
-	return NewStatementUseCase(visionGw, classGw, movRepo, catRepo, nil, nil, invoiceUC, invoiceRepo, ccRepo, txManager, nil)
+	return NewStatementUseCase(visionGw, classGw, movRepo, catRepo, nil, nil, invoiceUC, invoiceRepo, ccRepo, nil, nil, nil)
 }
 
 func authedCtx() context.Context {
@@ -190,7 +188,7 @@ func TestStatementUseCase_Extract(t *testing.T) {
 		visionGw.On("ExtractMovements", decryptedBytes, "application/pdf", "").Return(extracted, nil)
 
 		uc := NewStatementUseCase(visionGw, &MockStatementClassificationGateway{},
-			&MockStatementMovementRepository{}, &MockStatementCategoryRepository{}, nil, decryptor, nil, nil, nil, nil, nil)
+			&MockStatementMovementRepository{}, &MockStatementCategoryRepository{}, nil, decryptor, nil, nil, nil, nil, nil, nil)
 
 		result, err := uc.Extract(authedCtx(), rawBytes, "application/pdf", "s3cret", "", nil)
 
@@ -207,7 +205,7 @@ func TestStatementUseCase_Extract(t *testing.T) {
 		visionGw.On("ExtractMovements", rawBytes, "image/png", "").Return(extracted, nil)
 
 		uc := NewStatementUseCase(visionGw, &MockStatementClassificationGateway{},
-			&MockStatementMovementRepository{}, &MockStatementCategoryRepository{}, nil, decryptor, nil, nil, nil, nil, nil)
+			&MockStatementMovementRepository{}, &MockStatementCategoryRepository{}, nil, decryptor, nil, nil, nil, nil, nil, nil)
 
 		result, err := uc.Extract(authedCtx(), rawBytes, "image/png", "", "", nil)
 
@@ -228,7 +226,7 @@ func TestStatementUseCase_Extract(t *testing.T) {
 			decryptor.On("Prepare", rawBytes, "").Return([]byte(nil), prepErr)
 
 			uc := NewStatementUseCase(visionGw, &MockStatementClassificationGateway{},
-				&MockStatementMovementRepository{}, &MockStatementCategoryRepository{}, nil, decryptor, nil, nil, nil, nil, nil)
+				&MockStatementMovementRepository{}, &MockStatementCategoryRepository{}, nil, decryptor, nil, nil, nil, nil, nil, nil)
 
 			_, err := uc.Extract(authedCtx(), rawBytes, "application/pdf", "", "", nil)
 
@@ -248,160 +246,75 @@ func TestStatementUseCase_Confirm(t *testing.T) {
 	uncategorizedIncomeID := uuid.MustParse(domain.UncategorizedIncomeCategoryID)
 	recurrenceID := uuid.New()
 
+	line := func(description string, amount float64, category *uuid.UUID) domain.ExtractedMovement {
+		return domain.ExtractedMovement{Description: description, Amount: amount, Date: "2024-01-15", CategoryID: category}
+	}
+	recurrent := line("ALUGUEL RECEBIDO", 1200.0, nil)
+	recurrent.RecurrenceID = &recurrenceID
+	duplicateHash := domain.ComputeIdempotencyHash("user-123", walletID.String(), mustParseDate("2024-01-15"), -50.0, "DUPLICATE")
+
 	tests := map[string]struct {
-		input           domain.StatementConfirmInput
-		mockSetup       func(*MockStatementMovementRepository)
-		expectedCreated int
-		expectedSkipped int
-		expectError     bool
+		movements        []domain.ExtractedMovement
+		existing         map[string]bool
+		expectedCategory uuid.UUID
+		expectedCreated  int
+		expectedSkipped  int
+		expectError      bool
 	}{
 		"saves movement with provided category_id": {
-			input: domain.StatementConfirmInput{
-				WalletID: walletID,
-				Movements: []domain.ExtractedMovement{
-					{Description: "SUPERMERCADO", Amount: -100.0, Date: "2024-01-15", CategoryID: &catID},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository) {
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-				movRepo.On("Add", (*gorm.DB)(nil), mock.MatchedBy(func(m domain.Movement) bool {
-					return m.CategoryID != nil && *m.CategoryID == catID
-				})).Return(domain.Movement{}, nil)
-			},
-			expectedCreated: 1,
+			movements:        []domain.ExtractedMovement{line("SUPERMERCADO", -100.0, &catID)},
+			expectedCategory: catID, expectedCreated: 1,
 		},
 		"saves movement as uncategorized when category_id is nil": {
-			input: domain.StatementConfirmInput{
-				WalletID: walletID,
-				Movements: []domain.ExtractedMovement{
-					{Description: "SPOTIFY", Amount: -30.0, Date: "2024-01-15"},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository) {
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-				movRepo.On("Add", (*gorm.DB)(nil), mock.MatchedBy(func(m domain.Movement) bool {
-					return m.CategoryID != nil && *m.CategoryID == uncategorizedID
-				})).Return(domain.Movement{}, nil)
-			},
-			expectedCreated: 1,
+			movements:        []domain.ExtractedMovement{line("SPOTIFY", -30.0, nil)},
+			expectedCategory: uncategorizedID, expectedCreated: 1,
 		},
 		"saves income as uncategorized income when category_id is nil": {
-			input: domain.StatementConfirmInput{
-				WalletID: walletID,
-				Movements: []domain.ExtractedMovement{
-					{Description: "DINHEIRO RETIRADO EMERGENCIA", Amount: 395.0, Date: "2024-01-15"},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository) {
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-				movRepo.On("Add", (*gorm.DB)(nil), mock.MatchedBy(func(m domain.Movement) bool {
-					return m.CategoryID != nil && *m.CategoryID == uncategorizedIncomeID
-				})).Return(domain.Movement{}, nil)
-			},
-			expectedCreated: 1,
+			movements:        []domain.ExtractedMovement{line("DINHEIRO RETIRADO EMERGENCIA", 395.0, nil)},
+			expectedCategory: uncategorizedIncomeID, expectedCreated: 1,
 		},
 		"saves zero amount in the expense fallback": {
-			input: domain.StatementConfirmInput{
-				WalletID: walletID,
-				Movements: []domain.ExtractedMovement{
-					{Description: "ESTORNO", Amount: 0, Date: "2024-01-15"},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository) {
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-				movRepo.On("Add", (*gorm.DB)(nil), mock.MatchedBy(func(m domain.Movement) bool {
-					return m.CategoryID != nil && *m.CategoryID == uncategorizedID
-				})).Return(domain.Movement{}, nil)
-			},
-			expectedCreated: 1,
+			movements:        []domain.ExtractedMovement{line("ESTORNO", 0, nil)},
+			expectedCategory: uncategorizedID, expectedCreated: 1,
 		},
 		"provided category_id prevails over the income fallback": {
-			input: domain.StatementConfirmInput{
-				WalletID: walletID,
-				Movements: []domain.ExtractedMovement{
-					{Description: "RENDIMENTO", Amount: 500.0, Date: "2024-01-15", CategoryID: &catID},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository) {
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-				movRepo.On("Add", (*gorm.DB)(nil), mock.MatchedBy(func(m domain.Movement) bool {
-					return m.CategoryID != nil && *m.CategoryID == catID
-				})).Return(domain.Movement{}, nil)
-			},
-			expectedCreated: 1,
+			movements:        []domain.ExtractedMovement{line("RENDIMENTO", 500.0, &catID)},
+			expectedCategory: catID, expectedCreated: 1,
 		},
 		"recurrent income without existing movement uses the income fallback": {
-			input: domain.StatementConfirmInput{
-				WalletID: walletID,
-				Movements: []domain.ExtractedMovement{
-					{Description: "ALUGUEL RECEBIDO", Amount: 1200.0, Date: "2024-01-15", RecurrenceID: &recurrenceID},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository) {
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-				movRepo.On("FindByRecurrentIDAndMonth", recurrenceID, mustParseDate("2024-01-15")).
-					Return(nil, nil)
-				movRepo.On("Add", (*gorm.DB)(nil), mock.MatchedBy(func(m domain.Movement) bool {
-					return m.CategoryID != nil && *m.CategoryID == uncategorizedIncomeID
-				})).Return(domain.Movement{}, nil)
-			},
-			expectedCreated: 1,
+			movements:        []domain.ExtractedMovement{recurrent},
+			expectedCategory: uncategorizedIncomeID, expectedCreated: 1,
 		},
 		"skips duplicate movement": {
-			input: domain.StatementConfirmInput{
-				WalletID: walletID,
-				Movements: []domain.ExtractedMovement{
-					{Description: "DUPLICATE", Amount: -50.0, Date: "2024-01-15"},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository) {
-				existingHash := domain.ComputeIdempotencyHash(
-					"user-123", walletID.String(),
-					mustParseDate("2024-01-15"),
-					-50.0, "DUPLICATE",
-				)
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).
-					Return(map[string]bool{existingHash: true}, nil)
-			},
+			movements:       []domain.ExtractedMovement{line("DUPLICATE", -50.0, nil)},
+			existing:        map[string]bool{duplicateHash: true},
 			expectedSkipped: 1,
 		},
 		"empty movements returns error": {
-			input: domain.StatementConfirmInput{
-				WalletID:  walletID,
-				Movements: []domain.ExtractedMovement{},
-			},
-			mockSetup:   func(movRepo *MockStatementMovementRepository) {},
+			movements:   []domain.ExtractedMovement{},
 			expectError: true,
 		},
 	}
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			visionGw := &MockStatementVisionGateway{}
-			classGw := &MockStatementClassificationGateway{}
-			movRepo := &MockStatementMovementRepository{}
-			catRepo := &MockStatementCategoryRepository{}
+			store := &fakeImportStore{existing: tc.existing}
+			uc := newConfirmUseCase(store, nil, nil)
 
-			tc.mockSetup(movRepo)
-
-			uc := newStatementUseCase(visionGw, classGw, movRepo, catRepo)
+			result, err := uc.Confirm(authedCtx(), domain.StatementConfirmInput{WalletID: walletID, Movements: tc.movements})
 
 			if tc.expectError {
-				_, err := uc.Confirm(authedCtx(), tc.input)
 				assert.Error(t, err)
 				return
 			}
-
-			result, err := uc.Confirm(authedCtx(), tc.input)
-			assert.NoError(t, err)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expectedCreated, result.Created)
+			assert.Equal(t, tc.expectedSkipped, result.Skipped)
+			assert.Equal(t, tc.expectedSkipped, result.AlreadyImported)
+			require.Len(t, store.movements, tc.expectedCreated)
 			if tc.expectedCreated > 0 {
-				assert.Equal(t, tc.expectedCreated, result.Created)
+				assert.Equal(t, &tc.expectedCategory, store.movements[0].CategoryID)
 			}
-			if tc.expectedSkipped > 0 {
-				assert.Equal(t, tc.expectedSkipped, result.Skipped)
-			}
-
-			movRepo.AssertExpectations(t)
 		})
 	}
 }
@@ -526,7 +439,7 @@ func TestStatementUseCase_Extract_SourceType(t *testing.T) {
 				classGw  = &MockStatementClassificationGateway{}
 				movRepo  = &MockStatementMovementRepository{}
 				catRepo  = &MockStatementCategoryRepository{}
-				uc       = NewStatementUseCase(visionGw, classGw, movRepo, catRepo, nil, nil, nil, nil, nil, nil, nil)
+				uc       = newStatementUseCase(visionGw, classGw, movRepo, catRepo)
 			)
 			defer visionGw.AssertExpectations(t)
 			tc.mockSetup(visionGw)
@@ -653,7 +566,7 @@ func TestStatementUseCase_Extract_ItemsNotBelongingToInvoice(t *testing.T) {
 				classGw  = &MockStatementClassificationGateway{}
 				movRepo  = &MockStatementMovementRepository{}
 				catRepo  = &MockStatementCategoryRepository{}
-				uc       = NewStatementUseCase(visionGw, classGw, movRepo, catRepo, nil, nil, nil, nil, nil, nil, nil)
+				uc       = newStatementUseCase(visionGw, classGw, movRepo, catRepo)
 			)
 			defer visionGw.AssertExpectations(t)
 			visionGw.On("ExtractMovements", rawBytes, "application/pdf", "invoice").
@@ -706,480 +619,186 @@ func warningField(r domain.StatementExtractResult, warningType string, expected 
 func TestStatementUseCase_ConfirmInvoice(t *testing.T) {
 	creditCardID := uuid.New()
 	invoiceID := uuid.New()
+	paidInvoiceID := uuid.New()
 	catID := uuid.New()
 	walletID := uuid.New()
 	uncategorizedID := uuid.MustParse(domain.UncategorizedCategoryID)
 
 	// Cartão com carteira default (exigida no caminho de fatura), fechamento no
-	// dia 3 e limite folgado — o suficiente para nenhum item do teste esbarrar
-	// nas validações de limite/competência, que têm cenários próprios.
-	fixtureCreditCard := domain.CreditCard{
-		ID:              &creditCardID,
-		ClosingDay:      3,
-		DueDay:          10,
-		CreditLimit:     100000,
-		DefaultWalletID: &walletID,
-	}
+	card := domain.CreditCard{ID: &creditCardID, ClosingDay: 3, DueDay: 10, CreditLimit: 100000, DefaultWalletID: &walletID}
+	open := cardInvoice(t, invoiceID, creditCardID, "2026-05-01", "2030-01-01", false)
+	paid := cardInvoice(t, paidInvoiceID, creditCardID, "2026-04-01", "2026-04-30", true)
 
-	fixtureInvoice := domain.Invoice{
-		ID:     &invoiceID,
-		IsPaid: false,
+	item := func(date, description string, amount float64) domain.ExtractedMovement {
+		return domain.ExtractedMovement{Date: date, Description: description, Amount: amount}
 	}
-
-	paidInvoice := domain.Invoice{
-		ID:     &invoiceID,
-		IsPaid: true,
-	}
-
-	type (
-		input struct {
-			payload domain.InvoiceConfirmInput
+	netflix := item("2026-05-12", "NETFLIX", -55.90)
+	netflix.CategoryID = &catID
+	installment := installmentItem("2026-05-12", "MERCADO LIVRE PARCELA 03/12", -120.0, 3, 12)
+	installmentHashes := func(indexes ...int) map[string]bool {
+		existing := map[string]bool{}
+		for _, i := range indexes {
+			existing[domain.ComputeIdempotencyHash("user-123", creditCardID.String(),
+				mustParseDate("2026-05-12").AddDate(0, i, 0), -120.0, installment.Description)] = true
 		}
-		expected struct {
-			created int
-			skipped int
-			err     error
-		}
-	)
+		return existing
+	}
+	excluded := func(date, description string, amount float64, reason string) domain.ExtractedMovement {
+		m := item(date, description, amount)
+		m.Excluded, m.ExclusionReason = true, reason
+		return m
+	}
+
+	type expected struct {
+		created  int
+		skipped  int
+		already  int
+		delta    float64
+		category *uuid.UUID
+		err      error
+	}
 
 	tests := map[string]struct {
-		// input
-		input input
-		// mocks
-		mockSetup func(*MockStatementMovementRepository, *MockStatementInvoiceUseCase, *MockInvoiceRepository, *MockStatementCreditCardRepository, *MockTransactionManager)
-		// expected
-		expected expected
+		movements []domain.ExtractedMovement
+		store     fakeImportStore
+		ctx       context.Context
+		expected  expected
 	}{
 		"should create movement with TypePayment=credit_card and IsPaid=false": {
-			input: input{
-				payload: domain.InvoiceConfirmInput{
-					CreditCardID: creditCardID,
-					Movements: []domain.ExtractedMovement{
-						{Date: "2026-05-12", Description: "NETFLIX", Amount: -55.90, CategoryID: &catID},
-					},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				ccRepo.On("FindByID", creditCardID).Return(fixtureCreditCard, nil)
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-				invoiceUC.On("FindOrCreateInvoiceForMovement", (*uuid.UUID)(nil), &creditCardID, mustParseDate("2026-05-12")).
-					Return(fixtureInvoice, nil)
-				movRepo.On("Add", (*gorm.DB)(nil), mock.MatchedBy(func(m domain.Movement) bool {
-					return m.TypePayment == domain.TypePaymentCreditCard && !m.IsPaid && m.CategoryID != nil && *m.CategoryID == catID &&
-						m.WalletID != nil && *m.WalletID == walletID
-				})).Return(domain.Movement{}, nil)
-				txManager.On("WithTransaction", mock.Anything).Return(nil)
-				invoiceRepo.On("UpdateAmount", (*gorm.DB)(nil), invoiceID, -55.90).Return(fixtureInvoice, nil)
-				ccRepo.On("UpdateLimitDelta", (*gorm.DB)(nil), creditCardID, -55.90).Return(domain.CreditCard{}, nil)
-			},
-			expected: expected{created: 1, skipped: 0, err: nil},
+			movements: []domain.ExtractedMovement{netflix},
+			expected:  expected{created: 1, delta: -55.90, category: &catID},
 		},
 		"should use uncategorized category when category_id is nil": {
-			input: input{
-				payload: domain.InvoiceConfirmInput{
-					CreditCardID: creditCardID,
-					Movements: []domain.ExtractedMovement{
-						{Date: "2026-05-12", Description: "SPOTIFY", Amount: -29.90},
-					},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				ccRepo.On("FindByID", creditCardID).Return(fixtureCreditCard, nil)
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-				invoiceUC.On("FindOrCreateInvoiceForMovement", (*uuid.UUID)(nil), &creditCardID, mustParseDate("2026-05-12")).
-					Return(fixtureInvoice, nil)
-				movRepo.On("Add", (*gorm.DB)(nil), mock.MatchedBy(func(m domain.Movement) bool {
-					return m.CategoryID != nil && *m.CategoryID == uncategorizedID
-				})).Return(domain.Movement{}, nil)
-				txManager.On("WithTransaction", mock.Anything).Return(nil)
-				invoiceRepo.On("UpdateAmount", (*gorm.DB)(nil), invoiceID, -29.90).Return(fixtureInvoice, nil)
-				ccRepo.On("UpdateLimitDelta", (*gorm.DB)(nil), creditCardID, -29.90).Return(domain.CreditCard{}, nil)
-			},
-			expected: expected{created: 1, skipped: 0, err: nil},
+			movements: []domain.ExtractedMovement{item("2026-05-12", "SPOTIFY", -29.90)},
+			expected:  expected{created: 1, delta: -29.90, category: &uncategorizedID},
 		},
 		"should skip only the item with an unreadable date": {
-			input: input{
-				payload: domain.InvoiceConfirmInput{
-					CreditCardID: creditCardID,
-					Movements: []domain.ExtractedMovement{
-						{Date: "2026-13-45", Description: "UBER", Amount: -18.90},
-						{Date: "2026-05-12", Description: "SPOTIFY", Amount: -29.90},
-					},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				ccRepo.On("FindByID", creditCardID).Return(fixtureCreditCard, nil)
-				movRepo.On("FindExistingHashes", "user-123", mock.MatchedBy(func(h []string) bool { return len(h) == 1 })).Return(map[string]bool{}, nil)
-				invoiceUC.On("FindOrCreateInvoiceForMovement", (*uuid.UUID)(nil), &creditCardID, mustParseDate("2026-05-12")).
-					Return(fixtureInvoice, nil)
-				movRepo.On("Add", (*gorm.DB)(nil), mock.Anything).Return(domain.Movement{}, nil)
-				txManager.On("WithTransaction", mock.Anything).Return(nil)
-				invoiceRepo.On("UpdateAmount", (*gorm.DB)(nil), invoiceID, -29.90).Return(fixtureInvoice, nil)
-				ccRepo.On("UpdateLimitDelta", (*gorm.DB)(nil), creditCardID, -29.90).Return(domain.CreditCard{}, nil)
-			},
-			expected: expected{created: 1, skipped: 1, err: nil},
+			movements: []domain.ExtractedMovement{item("2026-13-45", "UBER", -18.90), item("2026-05-12", "SPOTIFY", -29.90)},
+			expected:  expected{created: 1, skipped: 1, delta: -29.90},
 		},
 		"should reject the whole import before saving anything when an invoice is paid": {
-			input: input{
-				payload: domain.InvoiceConfirmInput{
-					CreditCardID: creditCardID,
-					Movements: []domain.ExtractedMovement{
-						{Date: "2026-05-12", Description: "SPOTIFY", Amount: -29.90},
-						{Date: "2026-04-12", Description: "NETFLIX", Amount: -55.90},
-					},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				ccRepo.On("FindByID", creditCardID).Return(fixtureCreditCard, nil)
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-				invoiceUC.On("FindOrCreateInvoiceForMovement", (*uuid.UUID)(nil), &creditCardID, mustParseDate("2026-05-12")).
-					Return(fixtureInvoice, nil)
-				invoiceUC.On("FindOrCreateInvoiceForMovement", (*uuid.UUID)(nil), &creditCardID, mustParseDate("2026-04-12")).
-					Return(paidInvoice, nil)
-				// Sem expectativa de Add/UpdateAmount: gravar qualquer item falha o teste.
-			},
-			expected: expected{created: 0, skipped: 0, err: ErrInvoiceAlreadyPaid},
+			movements: []domain.ExtractedMovement{item("2026-05-12", "SPOTIFY", -29.90), item("2026-04-12", "NETFLIX", -55.90)},
+			expected:  expected{err: ErrInvoiceAlreadyPaid},
 		},
 		"should skip duplicate movement scoped by credit_card_id": {
-			input: input{
-				payload: domain.InvoiceConfirmInput{
-					CreditCardID: creditCardID,
-					Movements: []domain.ExtractedMovement{
-						{Date: "2026-05-12", Description: "DUPLICATE", Amount: -50.0},
-					},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				ccRepo.On("FindByID", creditCardID).Return(fixtureCreditCard, nil)
-				existingHash := domain.ComputeIdempotencyHash(
-					"user-123", creditCardID.String(),
-					mustParseDate("2026-05-12"),
-					-50.0, "DUPLICATE",
-				)
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).
-					Return(map[string]bool{existingHash: true}, nil)
-			},
-			expected: expected{created: 0, skipped: 1, err: nil},
+			movements: []domain.ExtractedMovement{item("2026-05-12", "DUPLICATE", -50.0)},
+			store: fakeImportStore{existing: map[string]bool{domain.ComputeIdempotencyHash(
+				"user-123", creditCardID.String(), mustParseDate("2026-05-12"), -50.0, "DUPLICATE"): true}},
+			expected: expected{skipped: 1, already: 1},
 		},
 		"should return ErrInvoiceAlreadyPaid when target invoice is paid": {
-			input: input{
-				payload: domain.InvoiceConfirmInput{
-					CreditCardID: creditCardID,
-					Movements: []domain.ExtractedMovement{
-						{Date: "2026-05-12", Description: "PAID INVOICE ITEM", Amount: -100.0},
-					},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				ccRepo.On("FindByID", creditCardID).Return(fixtureCreditCard, nil)
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-				invoiceUC.On("FindOrCreateInvoiceForMovement", (*uuid.UUID)(nil), &creditCardID, mustParseDate("2026-05-12")).
-					Return(paidInvoice, nil)
-			},
-			expected: expected{created: 0, skipped: 0, err: ErrInvoiceAlreadyPaid},
+			movements: []domain.ExtractedMovement{item("2026-04-12", "PAID INVOICE ITEM", -100.0)},
+			expected:  expected{err: ErrInvoiceAlreadyPaid},
 		},
 		"should return error when credit_card not found": {
-			input: input{
-				payload: domain.InvoiceConfirmInput{
-					CreditCardID: creditCardID,
-					Movements: []domain.ExtractedMovement{
-						{Date: "2026-05-12", Description: "ITEM", Amount: -10.0},
-					},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				ccRepo.On("FindByID", creditCardID).Return(domain.CreditCard{}, assert.AnError)
-			},
-			expected: expected{err: assert.AnError},
+			movements: []domain.ExtractedMovement{item("2026-05-12", "ITEM", -10.0)},
+			store:     fakeImportStore{cardErr: assert.AnError},
+			expected:  expected{err: assert.AnError},
 		},
 		"should skip the previous invoice payment line even when the client sends it unmarked": {
-			input: input{
-				payload: domain.InvoiceConfirmInput{
-					CreditCardID: creditCardID,
-					Movements: []domain.ExtractedMovement{
-						{Date: "2026-07-07", Description: "PAGAMENTO ON LINE", Amount: -5212.59},
-					},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				ccRepo.On("FindByID", creditCardID).Return(fixtureCreditCard, nil)
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-			},
-			expected: expected{created: 0, skipped: 1, err: nil},
+			movements: []domain.ExtractedMovement{item("2026-07-07", "PAGAMENTO ON LINE", -5212.59)},
+			expected:  expected{skipped: 1},
 		},
 		"should skip a movement flagged as excluded by the extract": {
-			input: input{
-				payload: domain.InvoiceConfirmInput{
-					CreditCardID: creditCardID,
-					Movements: []domain.ExtractedMovement{
-						{
-							Date: "2026-07-07", Description: "QUALQUER COISA", Amount: -100.0,
-							Excluded: true, ExclusionReason: domain.ExclusionReasonInvoicePayment,
-						},
-					},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				ccRepo.On("FindByID", creditCardID).Return(fixtureCreditCard, nil)
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-			},
-			expected: expected{created: 0, skipped: 1, err: nil},
+			movements: []domain.ExtractedMovement{excluded("2026-07-07", "QUALQUER COISA", -100.0, domain.ExclusionReasonInvoicePayment)},
+			expected:  expected{skipped: 1},
 		},
 		"should skip an advance_payment line flagged by the extract": {
-			input: input{
-				payload: domain.InvoiceConfirmInput{
-					CreditCardID: creditCardID,
-					Movements: []domain.ExtractedMovement{
-						{
-							Date: "2026-07-07", Description: "Pagamento da fatura de julho/2026", Amount: 150.0,
-							Excluded: true, ExclusionReason: domain.ExclusionReasonAdvancePayment,
-						},
-					},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				ccRepo.On("FindByID", creditCardID).Return(fixtureCreditCard, nil)
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-			},
-			expected: expected{created: 0, skipped: 1, err: nil},
+			movements: []domain.ExtractedMovement{excluded("2026-07-07", "Pagamento da fatura de julho/2026", 150.0, domain.ExclusionReasonAdvancePayment)},
+			expected:  expected{skipped: 1},
 		},
 		"should skip an advance payment line the client sends unmarked (payment is never an expense)": {
-			input: input{
-				payload: domain.InvoiceConfirmInput{
-					CreditCardID: creditCardID,
-					Movements: []domain.ExtractedMovement{
-						{Date: "2026-07-07", Description: "Pagamento da fatura de julho/2026", Amount: 150.0},
-					},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				ccRepo.On("FindByID", creditCardID).Return(fixtureCreditCard, nil)
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-			},
-			expected: expected{created: 0, skipped: 1, err: nil},
+			movements: []domain.ExtractedMovement{item("2026-07-07", "Pagamento da fatura de julho/2026", 150.0)},
+			expected:  expected{skipped: 1},
 		},
 		"should return error when movements is empty": {
-			input: input{
-				payload: domain.InvoiceConfirmInput{
-					CreditCardID: creditCardID,
-					Movements:    []domain.ExtractedMovement{},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-			},
-			expected: expected{err: domain.ErrInvalidInput},
+			movements: []domain.ExtractedMovement{},
+			expected:  expected{err: domain.ErrInvalidInput},
 		},
 		"should return error for unauthenticated context": {
-			input: input{
-				payload: domain.InvoiceConfirmInput{
-					CreditCardID: creditCardID,
-					Movements: []domain.ExtractedMovement{
-						{Date: "2026-05-12", Description: "ITEM", Amount: -10.0},
-					},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-			},
-			expected: expected{err: domain.ErrUnauthorized},
+			movements: []domain.ExtractedMovement{item("2026-05-12", "ITEM", -10.0)},
+			ctx:       context.Background(),
+			expected:  expected{err: domain.ErrUnauthorized},
 		},
 		"should generate installment series for movement with installment data": {
-			input: input{
-				payload: domain.InvoiceConfirmInput{
-					CreditCardID: creditCardID,
-					Movements: []domain.ExtractedMovement{
-						{
-							Date:              "2026-05-12",
-							Description:       "MERCADO LIVRE PARCELA 03/12",
-							Amount:            -120.0,
-							InstallmentNumber: func() *int { n := 3; return &n }(),
-							TotalInstallments: func() *int { n := 12; return &n }(),
-						},
-					},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				ccRepo.On("FindByID", creditCardID).Return(fixtureCreditCard, nil)
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-				// 10 installments generated (3..12 = 10 remaining including current)
-				invoiceUC.On("FindOrCreateInvoiceForMovement", (*uuid.UUID)(nil), &creditCardID, mock.Anything).
-					Return(fixtureInvoice, nil)
-				movRepo.On("Add", (*gorm.DB)(nil), mock.MatchedBy(func(m domain.Movement) bool {
-					return m.TypePayment == domain.TypePaymentCreditCard
-				})).Return(domain.Movement{}, nil)
-				// Série inteira numa transação só: as 10 parcelas caem na mesma fatura
-				// (o mock devolve sempre fixtureInvoice), então os deltas se somam num
-				// único update de total e num único ajuste de limite.
-				txManager.On("WithTransaction", mock.Anything).Return(nil)
-				invoiceRepo.On("UpdateAmount", (*gorm.DB)(nil), invoiceID, -1200.0).Return(fixtureInvoice, nil)
-				ccRepo.On("UpdateLimitDelta", (*gorm.DB)(nil), creditCardID, -1200.0).Return(domain.CreditCard{}, nil)
-			},
-			expected: expected{created: 10, skipped: 0, err: nil},
+			movements: []domain.ExtractedMovement{installment},
+			expected:  expected{created: 10, delta: -1200.0},
 		},
 		"should skip all installments on re-import (dedup must cover full series, not just installment #1)": {
-			input: input{
-				payload: domain.InvoiceConfirmInput{
-					CreditCardID: creditCardID,
-					Movements: []domain.ExtractedMovement{
-						{
-							Date:              "2026-05-12",
-							Description:       "MERCADO LIVRE PARCELA 03/12",
-							Amount:            -120.0,
-							InstallmentNumber: func() *int { n := 3; return &n }(),
-							TotalInstallments: func() *int { n := 12; return &n }(),
-						},
-					},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				ccRepo.On("FindByID", creditCardID).Return(fixtureCreditCard, nil)
-
-				// Simula que todas as 10 parcelas da série (3..12) já foram importadas
-				// anteriormente: cada uma tem seu próprio hash de idempotência, calculado
-				// com a data daquela parcela específica.
-				existingHashes := map[string]bool{}
-				baseDate := mustParseDate("2026-05-12")
-				for i := 0; i < 10; i++ {
-					instDate := baseDate.AddDate(0, i, 0)
-					h := domain.ComputeIdempotencyHash(
-						"user-123", creditCardID.String(), instDate, -120.0, "MERCADO LIVRE PARCELA 03/12",
-					)
-					existingHashes[h] = true
-				}
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(existingHashes, nil)
-				// Nenhuma chamada a FindOrCreateInvoiceForMovement/Add/UpdateAmount/UpdateLimitDelta
-				// deve ocorrer: toda a série já existe.
-			},
-			expected: expected{created: 0, skipped: 10, err: nil},
+			movements: []domain.ExtractedMovement{installment},
+			store:     fakeImportStore{existing: installmentHashes(0, 1, 2, 3, 4, 5, 6, 7, 8, 9)},
+			expected:  expected{skipped: 10, already: 10},
 		},
 		"should skip only the already-imported installments, creating the remaining ones": {
-			input: input{
-				payload: domain.InvoiceConfirmInput{
-					CreditCardID: creditCardID,
-					Movements: []domain.ExtractedMovement{
-						{
-							Date:              "2026-05-12",
-							Description:       "MERCADO LIVRE PARCELA 03/12",
-							Amount:            -120.0,
-							InstallmentNumber: func() *int { n := 3; return &n }(),
-							TotalInstallments: func() *int { n := 12; return &n }(),
-						},
-					},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				ccRepo.On("FindByID", creditCardID).Return(fixtureCreditCard, nil)
-
-				// Apenas a primeira parcela (3/12) NÃO está nos hashes existentes, então o
-				// pré-check no topo do loop deixa passar; dentro da série, as parcelas 4 e 5
-				// (índices 1 e 2 da série gerada) já existem e devem ser puladas
-				// individualmente pelo dedup por-parcela, enquanto as demais são criadas.
-				existingHashes := map[string]bool{}
-				baseDate := mustParseDate("2026-05-12")
-				for _, i := range []int{1, 2} {
-					instDate := baseDate.AddDate(0, i, 0)
-					h := domain.ComputeIdempotencyHash(
-						"user-123", creditCardID.String(), instDate, -120.0, "MERCADO LIVRE PARCELA 03/12",
-					)
-					existingHashes[h] = true
-				}
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(existingHashes, nil)
-				invoiceUC.On("FindOrCreateInvoiceForMovement", (*uuid.UUID)(nil), &creditCardID, mock.Anything).
-					Return(fixtureInvoice, nil)
-				movRepo.On("Add", (*gorm.DB)(nil), mock.MatchedBy(func(m domain.Movement) bool {
-					return m.TypePayment == domain.TypePaymentCreditCard
-				})).Return(domain.Movement{}, nil)
-				txManager.On("WithTransaction", mock.Anything).Return(nil)
-				// 8 parcelas gravadas × -120,00 na mesma fatura.
-				invoiceRepo.On("UpdateAmount", (*gorm.DB)(nil), invoiceID, -960.0).Return(fixtureInvoice, nil)
-				ccRepo.On("UpdateLimitDelta", (*gorm.DB)(nil), creditCardID, -960.0).Return(domain.CreditCard{}, nil)
-			},
-			// 10 parcelas no total (3..12); 2 já existem (puladas), 8 são criadas.
-			expected: expected{created: 8, skipped: 2, err: nil},
+			movements: []domain.ExtractedMovement{installment},
+			store:     fakeImportStore{existing: installmentHashes(1, 2)},
+			expected:  expected{created: 8, skipped: 2, already: 2, delta: -960.0},
 		},
-		"should not touch invoice total nor card limit when the movement fails to persist": {
-			input: input{
-				payload: domain.InvoiceConfirmInput{
-					CreditCardID: creditCardID,
-					Movements: []domain.ExtractedMovement{
-						{Date: "2026-05-12", Description: "NETFLIX", Amount: -55.90, CategoryID: &catID},
-					},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				ccRepo.On("FindByID", creditCardID).Return(fixtureCreditCard, nil)
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-				invoiceUC.On("FindOrCreateInvoiceForMovement", (*uuid.UUID)(nil), &creditCardID, mustParseDate("2026-05-12")).
-					Return(fixtureInvoice, nil)
-				txManager.On("WithTransaction", mock.Anything).Return(nil)
-				movRepo.On("Add", (*gorm.DB)(nil), mock.Anything).Return(domain.Movement{}, assert.AnError)
-				// Nenhuma expectativa de UpdateAmount/UpdateLimitDelta: a transação aborta no
-				// Add, e chamá-las faria o mock entrar em pânico por retorno não configurado.
-			},
-			expected: expected{created: 0, skipped: 1, err: nil},
+		"should fail the whole import without touching totals when a movement fails to persist": {
+			movements: []domain.ExtractedMovement{netflix},
+			store:     fakeImportStore{insertErr: assert.AnError},
+			expected:  expected{err: assert.AnError},
 		},
-		"should discard the whole installment series when one installment fails to persist": {
-			input: input{
-				payload: domain.InvoiceConfirmInput{
-					CreditCardID: creditCardID,
-					Movements: []domain.ExtractedMovement{
-						{
-							Date:              "2026-05-12",
-							Description:       "MERCADO LIVRE PARCELA 03/12",
-							Amount:            -120.0,
-							InstallmentNumber: func() *int { n := 3; return &n }(),
-							TotalInstallments: func() *int { n := 12; return &n }(),
-						},
-					},
-				},
-			},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				ccRepo.On("FindByID", creditCardID).Return(fixtureCreditCard, nil)
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-				invoiceUC.On("FindOrCreateInvoiceForMovement", (*uuid.UUID)(nil), &creditCardID, mock.Anything).
-					Return(fixtureInvoice, nil)
-				txManager.On("WithTransaction", mock.Anything).Return(nil)
-				// As 3 primeiras parcelas gravam; a 4ª falha. Sem transação, a série ficaria
-				// pela metade — 3 lançamentos órfãos somados na fatura e no limite.
-				movRepo.On("Add", (*gorm.DB)(nil), mock.Anything).Return(domain.Movement{}, nil).Times(3)
-				movRepo.On("Add", (*gorm.DB)(nil), mock.Anything).Return(domain.Movement{}, assert.AnError).Once()
-			},
-			expected: expected{created: 0, skipped: 10, err: nil},
+		"should fail the whole import when an installment series fails to persist": {
+			movements: []domain.ExtractedMovement{installment},
+			store:     fakeImportStore{insertErr: assert.AnError},
+			expected:  expected{err: assert.AnError},
+		},
+		"should report a paid future invoice and import the other installments": {
+			movements: []domain.ExtractedMovement{installmentItem("2026-03-12", "LOJA PARCELA 1/3", -10.0, 1, 3)},
+			store: fakeImportStore{invoices: []domain.Invoice{
+				cardInvoice(t, invoiceID, creditCardID, "2026-03-01", "2026-03-31", false),
+				paid,
+				cardInvoice(t, uuid.New(), creditCardID, "2026-05-01", "2026-05-31", false),
+			}},
+			expected: expected{created: 2, skipped: 1},
+		},
+		"should return ErrImportInProgress when the account lock is not available": {
+			movements: []domain.ExtractedMovement{netflix},
+			store:     fakeImportStore{lockErr: repository.ErrLockNotAvailable},
+			expected:  expected{err: ErrImportInProgress},
 		},
 	}
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			// Arrange
-			var (
-				visionGw    = &MockStatementVisionGateway{}
-				classGw     = &MockStatementClassificationGateway{}
-				movRepo     = &MockStatementMovementRepository{}
-				catRepo     = &MockStatementCategoryRepository{}
-				invoiceUC   = &MockStatementInvoiceUseCase{}
-				invoiceRepo = &MockInvoiceRepository{}
-				ccRepo      = &MockStatementCreditCardRepository{}
-				txManager   = &MockTransactionManager{}
-				uc          = newStatementUseCaseWithInvoice(visionGw, classGw, movRepo, catRepo, invoiceUC, invoiceRepo, ccRepo, txManager)
-			)
-			defer movRepo.AssertExpectations(t)
-			defer invoiceUC.AssertExpectations(t)
-			defer invoiceRepo.AssertExpectations(t)
-			defer ccRepo.AssertExpectations(t)
-			defer txManager.AssertExpectations(t)
-			tc.mockSetup(movRepo, invoiceUC, invoiceRepo, ccRepo, txManager)
-
-			ctx := authedCtx()
-			if name == "should return error for unauthenticated context" {
-				ctx = context.Background()
+			store := tc.store
+			store.card = card
+			if store.invoices == nil {
+				store.invoices = []domain.Invoice{paid, open}
 			}
+			ctx := tc.ctx
+			if ctx == nil {
+				ctx = authedCtx()
+			}
+			uc := newConfirmUseCase(&store, nil, nil)
 
 			// Act
-			result, err := uc.ConfirmInvoice(ctx, tc.input.payload)
+			result, err := uc.ConfirmInvoice(ctx, domain.InvoiceConfirmInput{CreditCardID: creditCardID, Movements: tc.movements})
 
 			// Assert
 			assert.ErrorIs(t, err, tc.expected.err)
 			assert.Equal(t, tc.expected.created, result.Created)
 			assert.Equal(t, tc.expected.skipped, result.Skipped)
+			assert.Equal(t, tc.expected.already, result.AlreadyImported)
+			if tc.expected.err != nil || tc.expected.created == 0 {
+				assert.True(t, store.wroteNothing())
+				return
+			}
+			require.Len(t, store.movements, tc.expected.created)
+			for _, m := range store.movements {
+				assert.Equal(t, domain.TypePaymentCreditCard, m.TypePayment)
+				assert.False(t, m.IsPaid)
+				assert.Equal(t, &walletID, m.WalletID)
+			}
+			if tc.expected.category != nil {
+				assert.Equal(t, tc.expected.category, store.movements[0].CategoryID)
+			}
+			if tc.expected.delta != 0 {
+				assert.InDelta(t, tc.expected.delta, store.invoiceDeltas[invoiceID], 0.001)
+				assert.InDelta(t, tc.expected.delta, store.limitDelta, 0.001)
+			}
 		})
 	}
 }
@@ -1366,8 +985,7 @@ func TestStatementUseCase_Extract_InvoiceEnrichment(t *testing.T) {
 				invoiceUC   = &MockStatementInvoiceUseCase{}
 				invoiceRepo = &MockInvoiceRepository{}
 				ccRepo      = &MockStatementCreditCardRepository{}
-				txManager   = &MockTransactionManager{}
-				uc          = newStatementUseCaseWithInvoice(visionGw, classGw, movRepo, catRepo, invoiceUC, invoiceRepo, ccRepo, txManager)
+				uc          = newStatementUseCaseWithInvoice(visionGw, classGw, movRepo, catRepo, invoiceUC, invoiceRepo, ccRepo)
 			)
 			defer visionGw.AssertExpectations(t)
 			defer movRepo.AssertExpectations(t)
@@ -1402,7 +1020,10 @@ func TestStatementUseCase_ConfirmInvoice_InstallmentLink(t *testing.T) {
 		groupID       = uuid.New()
 		registeredID  = uuid.New()
 		registeredAt  = mustParseDate("2026-05-12")
-		targetInvoice = domain.Invoice{ID: &invoiceID, Amount: -500.0, IsPaid: false}
+		targetInvoice = domain.Invoice{
+			ID: &invoiceID, CreditCardID: &creditCardID, Amount: -500.0,
+			PeriodStart: mustParseDate("2026-05-01"), PeriodEnd: mustParseDate("2030-01-01"),
+		}
 	)
 
 	creditCard := domain.CreditCard{
@@ -1440,161 +1061,80 @@ func TestStatementUseCase_ConfirmInvoice_InstallmentLink(t *testing.T) {
 	linkedItem := installmentItem("2026-05-12", "MERCADO LIVRE PARCELA 03/12", -120.50, 3, 12)
 	linkedItem.InstallmentGroupID = &groupID
 
-	type (
-		input struct {
-			payload domain.InvoiceConfirmInput
-		}
-		expected struct {
-			created int
-			skipped int
-			err     error
-		}
-	)
+	tightCard := creditCard
+	tightCard.CreditLimit = 100.0
+	walletlessCard := creditCard
+	walletlessCard.DefaultWalletID = nil
+
+	type expected struct {
+		created int
+		skipped int
+		err     error
+		amounts map[uuid.UUID]float64
+		delta   float64
+	}
 
 	tests := map[string]struct {
-		// input
-		input input
-		// mocks
-		mockSetup func(*MockStatementMovementRepository, *MockStatementInvoiceUseCase, *MockInvoiceRepository, *MockStatementCreditCardRepository, *MockTransactionManager)
-		// expected
-		expected expected
+		movements []domain.ExtractedMovement
+		card      domain.CreditCard
+		series    domain.MovementList
+		expected  expected
 	}{
 		"should update only the installment amount and skip the whole series": {
-			input: input{payload: domain.InvoiceConfirmInput{
-				CreditCardID: creditCardID,
-				Movements:    []domain.ExtractedMovement{linkedItem},
-			}},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				ccRepo.On("FindByID", creditCardID).Return(creditCard, nil)
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-				movRepo.On("FindByInstallmentGroupFromNumber", groupID, 3).
-					Return(domain.MovementList{registered}, nil)
-				invoiceUC.On("FindOrCreateInvoiceForMovement", &invoiceID, &creditCardID, registeredAt).
-					Return(targetInvoice, nil)
-				txManager.On("WithTransaction", mock.Anything).Return(nil)
-				// Só o valor muda: o método é estreito e não carrega descrição, data nem is_paid.
-				movRepo.On("UpdateAmount", (*gorm.DB)(nil), registeredID, -120.50).
-					Return(domain.Movement{}, nil)
-				// Fatura e limite ajustados pelo delta (-120,50 − (-120,00)), não pelo valor cheio.
-				invoiceRepo.On("UpdateAmount", (*gorm.DB)(nil), invoiceID, -500.50).Return(targetInvoice, nil)
-				ccRepo.On("UpdateLimitDelta", (*gorm.DB)(nil), creditCardID, -0.50).Return(domain.CreditCard{}, nil)
-			},
-			// 12 − 3 + 1 = 10 parcelas contabilizadas como puladas; nada criado.
-			expected: expected{created: 0, skipped: 10, err: nil},
+			movements: []domain.ExtractedMovement{linkedItem},
+			series:    domain.MovementList{registered},
+			expected:  expected{skipped: 10, amounts: map[uuid.UUID]float64{registeredID: -120.50}, delta: -0.50},
 		},
 		"should create the series when the linked group belongs to another card": {
-			input: input{payload: domain.InvoiceConfirmInput{
-				CreditCardID: creditCardID,
-				Movements:    []domain.ExtractedMovement{linkedSeriesItem(groupID)},
-			}},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				ccRepo.On("FindByID", creditCardID).Return(creditCard, nil)
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-				movRepo.On("FindByInstallmentGroupFromNumber", groupID, 3).
-					Return(domain.MovementList{registeredOnAnotherCard}, nil)
-				expectInstallmentSeriesCreation(movRepo, invoiceUC, invoiceRepo, ccRepo, txManager, creditCardID, targetInvoice, invoiceID)
-			},
-			expected: expected{created: 10, skipped: 0, err: nil},
+			movements: []domain.ExtractedMovement{linkedSeriesItem(groupID)},
+			series:    domain.MovementList{registeredOnAnotherCard},
+			expected:  expected{created: 10, delta: -1200.0},
 		},
 		"should create the series when the linked group does not exist or belongs to another user": {
-			input: input{payload: domain.InvoiceConfirmInput{
-				CreditCardID: creditCardID,
-				Movements:    []domain.ExtractedMovement{linkedSeriesItem(groupID)},
-			}},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				ccRepo.On("FindByID", creditCardID).Return(creditCard, nil)
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-				// A consulta é escopada por usuário (BuildBaseQuery): o grupo de outro
-				// usuário simplesmente não volta, igual a um grupo inexistente.
-				movRepo.On("FindByInstallmentGroupFromNumber", groupID, 3).
-					Return(domain.MovementList{}, nil)
-				expectInstallmentSeriesCreation(movRepo, invoiceUC, invoiceRepo, ccRepo, txManager, creditCardID, targetInvoice, invoiceID)
-			},
-			expected: expected{created: 10, skipped: 0, err: nil},
+			movements: []domain.ExtractedMovement{linkedSeriesItem(groupID)},
+			expected:  expected{created: 10, delta: -1200.0},
 		},
 		"should skip the item dated after the invoice period end": {
-			input: input{payload: domain.InvoiceConfirmInput{
-				CreditCardID: creditCardID,
-				Movements: []domain.ExtractedMovement{
-					{Date: "2026-05-12", Description: "MERCADO LIVRE", Amount: -100.0},
-					{Date: "2026-05-20", Description: "IFOOD", Amount: -60.0},
-					installmentItem("2026-09-03", "DROGARIA SP PARCELA 03 DE 03", -198.67, 3, 3),
-				},
-			}},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				ccRepo.On("FindByID", creditCardID).Return(creditCard, nil)
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-				invoiceUC.On("FindOrCreateInvoiceForMovement", (*uuid.UUID)(nil), &creditCardID, mock.Anything).
-					Return(targetInvoice, nil)
-				txManager.On("WithTransaction", mock.Anything).Return(nil)
-				movRepo.On("Add", (*gorm.DB)(nil), mock.Anything).Return(domain.Movement{}, nil)
-				invoiceRepo.On("UpdateAmount", (*gorm.DB)(nil), invoiceID, -600.0).Return(targetInvoice, nil)
-				invoiceRepo.On("UpdateAmount", (*gorm.DB)(nil), invoiceID, -560.0).Return(targetInvoice, nil)
-				ccRepo.On("UpdateLimitDelta", (*gorm.DB)(nil), creditCardID, -100.0).Return(domain.CreditCard{}, nil)
-				ccRepo.On("UpdateLimitDelta", (*gorm.DB)(nil), creditCardID, -60.0).Return(domain.CreditCard{}, nil)
+			movements: []domain.ExtractedMovement{
+				{Date: "2026-05-12", Description: "MERCADO LIVRE", Amount: -100.0},
+				{Date: "2026-05-20", Description: "IFOOD", Amount: -60.0},
+				installmentItem("2026-09-03", "DROGARIA SP PARCELA 03 DE 03", -198.67, 3, 3),
 			},
-			expected: expected{created: 2, skipped: 1, err: nil},
+			expected: expected{created: 2, skipped: 1, delta: -160.0},
 		},
 		"should return ErrInsufficientCreditLimit when the item exceeds the card limit": {
-			input: input{payload: domain.InvoiceConfirmInput{
-				CreditCardID: creditCardID,
-				Movements: []domain.ExtractedMovement{
-					{Date: "2026-05-12", Description: "NOTEBOOK", Amount: -5000.0},
-				},
-			}},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				tightCard := creditCard
-				tightCard.CreditLimit = 100.0
-				ccRepo.On("FindByID", creditCardID).Return(tightCard, nil)
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-				invoiceUC.On("FindOrCreateInvoiceForMovement", (*uuid.UUID)(nil), &creditCardID, mustParseDate("2026-05-12")).
-					Return(targetInvoice, nil)
-			},
-			expected: expected{created: 0, skipped: 0, err: ErrInsufficientCreditLimit},
+			movements: []domain.ExtractedMovement{{Date: "2026-05-12", Description: "NOTEBOOK", Amount: -5000.0}},
+			card:      tightCard,
+			expected:  expected{err: ErrInsufficientCreditLimit},
 		},
 		"should return ErrCreditCardNoDefaultWallet when the card has no default wallet": {
-			input: input{payload: domain.InvoiceConfirmInput{
-				CreditCardID: creditCardID,
-				Movements: []domain.ExtractedMovement{
-					{Date: "2026-05-12", Description: "NETFLIX", Amount: -55.90},
-				},
-			}},
-			mockSetup: func(movRepo *MockStatementMovementRepository, invoiceUC *MockStatementInvoiceUseCase, invoiceRepo *MockInvoiceRepository, ccRepo *MockStatementCreditCardRepository, txManager *MockTransactionManager) {
-				walletlessCard := creditCard
-				walletlessCard.DefaultWalletID = nil
-				ccRepo.On("FindByID", creditCardID).Return(walletlessCard, nil)
-			},
-			expected: expected{created: 0, skipped: 0, err: ErrCreditCardNoDefaultWallet},
+			movements: []domain.ExtractedMovement{{Date: "2026-05-12", Description: "NETFLIX", Amount: -55.90}},
+			card:      walletlessCard,
+			expected:  expected{err: ErrCreditCardNoDefaultWallet},
 		},
 	}
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			// Arrange
-			var (
-				visionGw    = &MockStatementVisionGateway{}
-				classGw     = &MockStatementClassificationGateway{}
-				movRepo     = &MockStatementMovementRepository{}
-				catRepo     = &MockStatementCategoryRepository{}
-				invoiceUC   = &MockStatementInvoiceUseCase{}
-				invoiceRepo = &MockInvoiceRepository{}
-				ccRepo      = &MockStatementCreditCardRepository{}
-				txManager   = &MockTransactionManager{}
-				uc          = newStatementUseCaseWithInvoice(visionGw, classGw, movRepo, catRepo, invoiceUC, invoiceRepo, ccRepo, txManager)
-			)
-			defer movRepo.AssertExpectations(t)
-			defer invoiceUC.AssertExpectations(t)
-			defer ccRepo.AssertExpectations(t)
-			tc.mockSetup(movRepo, invoiceUC, invoiceRepo, ccRepo, txManager)
+			if tc.card.ID == nil {
+				tc.card = creditCard
+			}
+			store := &fakeImportStore{card: tc.card, installments: tc.series, invoices: []domain.Invoice{targetInvoice}}
+			uc := newConfirmUseCase(store, nil, nil)
 
 			// Act
-			result, err := uc.ConfirmInvoice(authedCtx(), tc.input.payload)
+			result, err := uc.ConfirmInvoice(authedCtx(), domain.InvoiceConfirmInput{CreditCardID: creditCardID, Movements: tc.movements})
 
 			// Assert
 			assert.ErrorIs(t, err, tc.expected.err)
 			assert.Equal(t, tc.expected.created, result.Created)
 			assert.Equal(t, tc.expected.skipped, result.Skipped)
-			movRepo.AssertNotCalled(t, "UpdateStatementLink")
+			assert.Len(t, store.movements, tc.expected.created)
+			assert.Equal(t, tc.expected.amounts, store.amounts)
+			assert.InDelta(t, tc.expected.delta, store.limitDelta, 0.001)
+			assert.InDelta(t, tc.expected.delta, store.invoiceDeltas[invoiceID], 0.001)
+			assert.Empty(t, store.links)
 		})
 	}
 }
@@ -1630,26 +1170,6 @@ func linkedSeriesItem(groupID uuid.UUID) domain.ExtractedMovement {
 	item := installmentItem("2026-05-12", "MERCADO LIVRE PARCELA 03/12", -120.00, 3, 12)
 	item.InstallmentGroupID = &groupID
 	return item
-}
-
-// expectInstallmentSeriesCreation registra as expectativas da criação da série
-// inteira (3..12 = 10 parcelas de -120,00 na mesma fatura).
-func expectInstallmentSeriesCreation(
-	movRepo *MockStatementMovementRepository,
-	invoiceUC *MockStatementInvoiceUseCase,
-	invoiceRepo *MockInvoiceRepository,
-	ccRepo *MockStatementCreditCardRepository,
-	txManager *MockTransactionManager,
-	creditCardID uuid.UUID,
-	invoice domain.Invoice,
-	invoiceID uuid.UUID,
-) {
-	invoiceUC.On("FindOrCreateInvoiceForMovement", (*uuid.UUID)(nil), &creditCardID, mock.Anything).
-		Return(invoice, nil)
-	txManager.On("WithTransaction", mock.Anything).Return(nil)
-	movRepo.On("Add", (*gorm.DB)(nil), mock.Anything).Return(domain.Movement{}, nil)
-	invoiceRepo.On("UpdateAmount", (*gorm.DB)(nil), invoiceID, invoice.Amount-1200.0).Return(invoice, nil)
-	ccRepo.On("UpdateLimitDelta", (*gorm.DB)(nil), creditCardID, -1200.0).Return(domain.CreditCard{}, nil)
 }
 
 func exclusionReasonsOf(r domain.StatementExtractResult) []string {
@@ -1702,59 +1222,42 @@ func TestStatementUseCase_Confirm_WalletBalance(t *testing.T) {
 	otherWalletID := uuid.New()
 	recurrenceID := uuid.New()
 	occurrenceID := uuid.New()
+	occurredAt := mustParseDate("2026-08-05")
+	bakery := domain.ExtractedMovement{Description: "PADARIA", Amount: -23.80, Date: "2026-08-12"}
 
 	tests := map[string]struct {
 		movement    domain.ExtractedMovement
-		mockSetup   func(*MockStatementMovementRepository, *MockWalletRepository, *MockTransactionManager)
+		store       fakeImportStore
 		wantCreated int
-		wantSkipped int
+		wantDeltas  map[uuid.UUID]float64
+		wantErr     error
 	}{
 		"a new line moves the wallet balance by its amount": {
-			movement: domain.ExtractedMovement{Description: "PADARIA", Amount: -23.80, Date: "2026-08-12"},
-			mockSetup: func(movRepo *MockStatementMovementRepository, walletRepo *MockWalletRepository, tx *MockTransactionManager) {
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-				tx.On("WithTransaction", mock.Anything).Return(nil)
-				movRepo.On("Add", (*gorm.DB)(nil), mock.Anything).Return(domain.Movement{}, nil)
-				walletRepo.On("FindByID", &walletID).Return(domain.Wallet{ID: &walletID, Balance: 1000}, nil)
-				walletRepo.On("UpdateAmount", (*gorm.DB)(nil), &walletID, 976.20).Return(nil)
-			},
+			movement:    bakery,
 			wantCreated: 1,
+			wantDeltas:  map[uuid.UUID]float64{walletID: -23.80},
 		},
 		"a line linked to an occurrence already paid elsewhere undoes the old effect": {
 			movement: domain.ExtractedMovement{Description: "CONTA DE LUZ", Amount: -187.42, Date: "2026-08-08", RecurrenceID: &recurrenceID},
-			mockSetup: func(movRepo *MockStatementMovementRepository, walletRepo *MockWalletRepository, tx *MockTransactionManager) {
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-				movRepo.On("FindByRecurrentIDAndMonth", recurrenceID, mustParseDate("2026-08-08")).
-					Return(&domain.Movement{ID: &occurrenceID, Amount: -180, IsPaid: true, WalletID: &otherWalletID}, nil)
-				tx.On("WithTransaction", mock.Anything).Return(nil)
-				movRepo.On("UpdateStatementLink", (*gorm.DB)(nil), occurrenceID, mock.Anything).Return(domain.Movement{}, nil)
-				walletRepo.On("FindByID", &walletID).Return(domain.Wallet{ID: &walletID, Balance: 1000}, nil)
-				walletRepo.On("UpdateAmount", (*gorm.DB)(nil), &walletID, 812.58).Return(nil)
-				walletRepo.On("FindByID", &otherWalletID).Return(domain.Wallet{ID: &otherWalletID, Balance: 500}, nil)
-				walletRepo.On("UpdateAmount", (*gorm.DB)(nil), &otherWalletID, 680.0).Return(nil)
-			},
+			store: fakeImportStore{occurrences: domain.MovementList{{
+				ID: &occurrenceID, RecurrentID: &recurrenceID, Date: &occurredAt,
+				Amount: -180, IsPaid: true, WalletID: &otherWalletID,
+			}}},
 			wantCreated: 1,
+			wantDeltas:  map[uuid.UUID]float64{walletID: -187.42, otherWalletID: 180.0},
 		},
-		"a line that fails to be saved does not touch the balance": {
-			movement: domain.ExtractedMovement{Description: "PADARIA", Amount: -23.80, Date: "2026-08-12"},
-			mockSetup: func(movRepo *MockStatementMovementRepository, walletRepo *MockWalletRepository, tx *MockTransactionManager) {
-				movRepo.On("FindExistingHashes", "user-123", mock.Anything).Return(map[string]bool{}, nil)
-				tx.On("WithTransaction", mock.Anything).Return(nil)
-				movRepo.On("Add", (*gorm.DB)(nil), mock.Anything).Return(domain.Movement{}, errors.New("db down"))
-			},
-			wantSkipped: 1,
+		"a line that fails to be saved fails the import without touching the balance": {
+			movement: bakery,
+			store:    fakeImportStore{insertErr: assert.AnError},
+			wantErr:  assert.AnError,
 		},
 	}
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			// Arrange
-			movRepo := &MockStatementMovementRepository{}
-			walletRepo := &MockWalletRepository{}
-			txManager := &MockTransactionManager{}
-			tc.mockSetup(movRepo, walletRepo, txManager)
-			uc := NewStatementUseCase(&MockStatementVisionGateway{}, &MockStatementClassificationGateway{}, movRepo,
-				&MockStatementCategoryRepository{}, nil, nil, nil, nil, nil, txManager, walletRepo)
+			store := tc.store
+			uc := newConfirmUseCase(&store, nil, nil)
 
 			// Act
 			result, err := uc.Confirm(authedCtx(), domain.StatementConfirmInput{
@@ -1763,14 +1266,10 @@ func TestStatementUseCase_Confirm_WalletBalance(t *testing.T) {
 			})
 
 			// Assert
-			require.NoError(t, err)
+			assert.ErrorIs(t, err, tc.wantErr)
 			assert.Equal(t, tc.wantCreated, result.Created)
-			assert.Equal(t, tc.wantSkipped, result.Skipped)
-			movRepo.AssertExpectations(t)
-			walletRepo.AssertExpectations(t)
-			if tc.wantCreated == 0 {
-				walletRepo.AssertNotCalled(t, "UpdateAmount", mock.Anything, mock.Anything, mock.Anything)
-			}
+			assert.Equal(t, 0, result.Skipped)
+			assert.Equal(t, tc.wantDeltas, store.walletDeltas)
 		})
 	}
 }

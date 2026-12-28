@@ -8,6 +8,7 @@ import (
 
 	"personal-finance/internal/bootstrap/environment"
 	"personal-finance/internal/bootstrap/registry"
+	"personal-finance/internal/bootstrap/statement"
 	"personal-finance/internal/infrastructure/push"
 	mcpserver "personal-finance/internal/mcp"
 	"personal-finance/internal/mcp/oauth"
@@ -112,7 +113,7 @@ func writeServices(tx *gorm.DB) mcpserver.WriteServices {
 		reg.GetSubCategoryRepository(), invoiceRepo, &invoiceService, creditCardRepo, txManager, limitsValidator)
 	transferService := usecase.NewTransfer(movementRepo, walletRepo, txManager, limitsValidator)
 	importService := usecase.NewStatementUseCase(nil, nil, movementRepo, reg.GetCategoryRepository(), limitsValidator, nil,
-		&invoiceService, invoiceRepo, creditCardRepo, txManager, walletRepo)
+		&invoiceService, invoiceRepo, creditCardRepo, txManager, reg.GetImportRepository(), statement.PaymentInvoices)
 
 	return mcpserver.WriteServices{
 		Tx:       tx,

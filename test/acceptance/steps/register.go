@@ -13,7 +13,7 @@ import (
 	"personal-finance/test/acceptance/world"
 )
 
-var rejectedStep = regexp.MustCompile(`^the operation is rejected as `)
+var rejectedStep = regexp.MustCompile(`^the operation (is rejected as |fails unexpectedly$)`)
 
 func Initialize(env *harness.Env) func(*godog.ScenarioContext) {
 	return func(sc *godog.ScenarioContext) {
@@ -35,6 +35,9 @@ func Initialize(env *harness.Env) func(*godog.ScenarioContext) {
 			w := world.From(ctx)
 			if w == nil {
 				return ctx, nil
+			}
+			if err := w.ClearFaults(); err != nil {
+				return ctx, fmt.Errorf("clearing database faults: %w", err)
 			}
 			if scenarioErr != nil {
 				return ctx, nil

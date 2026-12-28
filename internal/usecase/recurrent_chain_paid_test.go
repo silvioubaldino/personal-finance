@@ -49,17 +49,21 @@ func TestMovement_removeMaterializedFrom(t *testing.T) {
 
 	movRepo.On("FindAllByRecurrentID", recurrentID).Return(domain.MovementList{earlier, laterPaid, laterPending}, nil)
 	walletRepo.On("FindByID", laterPaid.WalletID).Return(wallet, nil)
-	walletRepo.On("UpdateAmount", mock.Anything, wallet.ID, 1000.0).Return(nil)
+	movRepo.On("FindByIDForUpdate", mock.Anything, laterPaidID).Return(laterPaid, nil)
+	movRepo.On("FindByIDForUpdate", mock.Anything, laterPendingID).Return(laterPending, nil)
 	movRepo.On("Delete", mock.Anything, laterPaidID).Return(nil)
 	movRepo.On("Delete", mock.Anything, laterPendingID).Return(nil)
 
 	uc := newMovementForChainTest(movRepo, walletRepo)
 
+	balances := make(deltaSet)
+
 	// Act
-	err := uc.removeMaterializedFrom(context.Background(), nil, recurrentID, cutoff, &earlierID)
+	err := uc.removeMaterializedFrom(context.Background(), nil, recurrentID, cutoff, &earlierID, balances)
 
 	// Assert
 	assert.NoError(t, err)
+	assert.Equal(t, deltaSet{*wallet.ID: 100}, balances)
 	movRepo.AssertNotCalled(t, "Delete", mock.Anything, earlierID)
 	movRepo.AssertExpectations(t)
 	walletRepo.AssertExpectations(t)

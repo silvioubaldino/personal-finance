@@ -21,7 +21,8 @@ type (
 		Add(ctx context.Context, tx *gorm.DB, movement domain.Movement) (domain.Movement, error)
 		FindByPeriod(ctx context.Context, period domain.Period) (domain.MovementList, error)
 		FindByID(ctx context.Context, id uuid.UUID) (domain.Movement, error)
-		FindByPairID(ctx context.Context, pairID uuid.UUID) (domain.MovementList, error)
+		FindByIDForUpdate(ctx context.Context, tx *gorm.DB, id uuid.UUID) (domain.Movement, error)
+		FindByPairIDForUpdate(ctx context.Context, tx *gorm.DB, pairID uuid.UUID) (domain.MovementList, error)
 		FindByInstallmentGroupFromNumber(ctx context.Context, groupID uuid.UUID, fromNumber int) (domain.MovementList, error)
 		UpdateIsPaid(ctx context.Context, tx *gorm.DB, id uuid.UUID, movement domain.Movement) (domain.Movement, error)
 		Update(ctx context.Context, tx *gorm.DB, id uuid.UUID, movement domain.Movement) (domain.Movement, error)
@@ -102,19 +103,26 @@ func (u *Movement) validateSubCategory(ctx context.Context, subCategoryID, categ
 	return nil
 }
 
-func (u *Movement) updateWalletBalance(ctx context.Context, tx *gorm.DB, walletID *uuid.UUID, amount float64) error {
+func (u *Movement) checkWalletBalance(ctx context.Context, walletID *uuid.UUID, amount float64) (*uuid.UUID, error) {
 	wallet, err := u.walletRepo.FindByID(ctx, walletID)
+	if err != nil {
+		return nil, err
+	}
+
+	if !wallet.HasSufficientBalance(amount) {
+		return nil, ErrInsufficientBalance
+	}
+
+	return wallet.ID, nil
+}
+
+func (u *Movement) updateWalletBalance(ctx context.Context, tx *gorm.DB, walletID *uuid.UUID, amount float64) error {
+	id, err := u.checkWalletBalance(ctx, walletID, amount)
 	if err != nil {
 		return err
 	}
 
-	if !wallet.HasSufficientBalance(amount) {
-		return ErrInsufficientBalance
-	}
-
-	wallet.Balance += amount
-
-	return u.walletRepo.UpdateAmount(ctx, tx, wallet.ID, wallet.Balance)
+	return u.walletRepo.AddBalance(ctx, tx, id, amount)
 }
 
 func (u *Movement) validateCreditLimit(ctx context.Context, creditCardID *uuid.UUID, amount float64) error {
@@ -137,7 +145,7 @@ func (u *Movement) validateCreditLimit(ctx context.Context, creditCardID *uuid.U
 	return nil
 }
 
-func (u *Movement) getInvoice(ctx context.Context, tx *gorm.DB, movement *domain.Movement) error {
+func (u *Movement) getInvoice(ctx context.Context, movement *domain.Movement) error {
 	invoice, err := u.invoiceUseCase.FindOrCreateInvoiceForMovement(
 		ctx,
 		movement.CreditCardInfo.InvoiceID,
@@ -157,17 +165,6 @@ func (u *Movement) getInvoice(ctx context.Context, tx *gorm.DB, movement *domain
 	}
 
 	movement.IsPaid = false
-
-	newAmount := invoice.Amount + movement.Amount
-	_, err = u.invoiceRepo.UpdateAmount(ctx, tx, *movement.CreditCardInfo.InvoiceID, newAmount)
-	if err != nil {
-		return fmt.Errorf("error updating invoice amount: %w", err)
-	}
-
-	_, err = u.creditCardRepo.UpdateLimitDelta(ctx, tx, *movement.CreditCardInfo.CreditCardID, movement.Amount)
-	if err != nil {
-		return fmt.Errorf("error updating credit card limit: %w", err)
-	}
 
 	return nil
 }
@@ -195,18 +192,25 @@ func (u *Movement) handleCreditCardMovement(
 		return domain.Movement{}, err
 	}
 
+	ledger := newCardLedger()
 	result := domain.MovementList{}
 	for _, m := range movements {
-		err := u.getInvoice(ctx, tx, &m)
+		err := u.getInvoice(ctx, &m)
 		if err != nil {
 			return domain.Movement{}, err
 		}
+		ledger.amounts[*m.CreditCardInfo.InvoiceID] += m.Amount
+		ledger.limits[*m.CreditCardInfo.CreditCardID] += m.Amount
 
 		createdMovement, err := u.movementRepo.Add(ctx, tx, m)
 		if err != nil {
 			return domain.Movement{}, err
 		}
 		result = append(result, createdMovement)
+	}
+
+	if err := ledger.apply(ctx, tx, u.invoiceRepo, u.creditCardRepo); err != nil {
+		return domain.Movement{}, err
 	}
 
 	return result[0], nil
@@ -334,7 +338,7 @@ func (u *Movement) Pay(ctx context.Context, id uuid.UUID, date time.Time) (domai
 }
 
 func (u *Movement) payMovement(ctx context.Context, tx *gorm.DB, id uuid.UUID, date time.Time) (domain.Movement, error) {
-	movement, err := u.movementRepo.FindByID(ctx, id)
+	movement, err := u.movementRepo.FindByIDForUpdate(ctx, tx, id)
 	if err != nil {
 		if !errors.Is(err, repository.ErrMovementNotFound) {
 			return domain.Movement{}, err
@@ -386,7 +390,7 @@ func (u *Movement) RevertPay(ctx context.Context, id uuid.UUID) (domain.Movement
 	var result domain.Movement
 
 	txError := u.txManager.WithTransaction(ctx, func(tx *gorm.DB) error {
-		movement, err := u.movementRepo.FindByID(ctx, id)
+		movement, err := u.movementRepo.FindByIDForUpdate(ctx, tx, id)
 		if err != nil {
 			return fmt.Errorf("error finding movement with id: %s: %w", id, err)
 		}

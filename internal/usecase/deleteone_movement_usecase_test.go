@@ -49,12 +49,13 @@ func TestMovement_DeleteOne(t *testing.T) {
 					}).Return(nil)
 
 				mockMovRepo.On("FindByID", fixture.MovementID).Return(existingMovement, nil)
-				mockInvoiceRepo.On("FindByID", *existingMovement.CreditCardInfo.InvoiceID).Return(invoice, nil)
+				mockMovRepo.On("FindByIDForUpdate", mock.Anything, fixture.MovementID).Return(existingMovement, nil)                    /*lock*/
+				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, *existingMovement.CreditCardInfo.InvoiceID).Return(invoice, nil) /*lock*/
 
 				newAmount := invoice.Amount - existingMovement.Amount
 				updatedInvoice := invoice
 				updatedInvoice.Amount = newAmount
-				mockInvoiceRepo.On("UpdateAmount", mock.Anything, *invoice.ID, newAmount).Return(updatedInvoice, nil)
+				mockInvoiceRepo.On("AddAmount", mock.Anything, *invoice.ID, -existingMovement.Amount).Return(updatedInvoice, nil)
 
 				creditCard := fixture.CreditCardMock()
 				mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, -existingMovement.Amount).Return(creditCard, nil)
@@ -81,6 +82,7 @@ func TestMovement_DeleteOne(t *testing.T) {
 					}).Return(nil)
 
 				mockMovRepo.On("FindByID", fixture.MovementID).Return(existingMovement, nil)
+				mockMovRepo.On("FindByIDForUpdate", mock.Anything, fixture.MovementID).Return(existingMovement, nil) /*lock*/
 				mockMovRepo.On("Delete", mock.Anything, fixture.MovementID).Return(nil)
 			},
 			expectedError: nil,
@@ -108,8 +110,9 @@ func TestMovement_DeleteOne(t *testing.T) {
 					}).Return(nil)
 
 				mockMovRepo.On("FindByID", fixture.MovementID).Return(existingMovement, nil)
+				mockMovRepo.On("FindByIDForUpdate", mock.Anything, fixture.MovementID).Return(existingMovement, nil) /*lock*/
 				mockWalletRepo.On("FindByID", existingMovement.WalletID).Return(wallet, nil)
-				mockWalletRepo.On("UpdateAmount", mock.Anything, wallet.ID, wallet.Balance+existingMovement.ReverseAmount()).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, wallet.ID, existingMovement.ReverseAmount()).Return(nil)
 				mockMovRepo.On("Delete", mock.Anything, fixture.MovementID).Return(nil)
 			},
 			expectedError: nil,
@@ -139,6 +142,7 @@ func TestMovement_DeleteOne(t *testing.T) {
 					}).Return(nil)
 
 				mockMovRepo.On("FindByID", fixture.MovementID).Return(existingMovement, nil)
+				mockMovRepo.On("FindByIDForUpdate", mock.Anything, fixture.MovementID).Return(existingMovement, nil) /*lock*/
 				mockRecurrentRepo.On("FindByID", fixture.RecurrentID).Return(recurrent, nil)
 
 				// Split: update old recurrent to end at February 2023 (month before deleted March)
@@ -185,11 +189,12 @@ func TestMovement_DeleteOne(t *testing.T) {
 					}).Return(nil)
 
 				mockMovRepo.On("FindByID", fixture.MovementID).Return(existingMovement, nil)
+				mockMovRepo.On("FindByIDForUpdate", mock.Anything, fixture.MovementID).Return(existingMovement, nil) /*lock*/
 				mockRecurrentRepo.On("FindByID", fixture.RecurrentID).Return(recurrent, nil)
 				mockRecurrentRepo.On("Update", mock.Anything, recurrent.ID, mock.Anything).Return(recurrent, nil)
 				mockRecurrentRepo.On("Add", mock.Anything, mock.Anything).Return(domain.RecurrentMovement{}, nil)
 				mockWalletRepo.On("FindByID", existingMovement.WalletID).Return(wallet, nil)
-				mockWalletRepo.On("UpdateAmount", mock.Anything, wallet.ID, wallet.Balance+existingMovement.ReverseAmount()).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, wallet.ID, existingMovement.ReverseAmount()).Return(nil)
 				mockMovRepo.On("Delete", mock.Anything, fixture.MovementID).Return(nil)
 			},
 			expectedError: nil,
@@ -289,7 +294,7 @@ func TestMovement_DeleteOne(t *testing.T) {
 					}).Return(ErrInvoiceAlreadyPaid)
 
 				mockMovRepo.On("FindByID", fixture.MovementID).Return(existingMovement, nil)
-				mockInvoiceRepo.On("FindByID", *existingMovement.CreditCardInfo.InvoiceID).Return(invoice, nil)
+				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, *existingMovement.CreditCardInfo.InvoiceID).Return(invoice, nil) /*lock*/
 			},
 			expectedError: ErrInvoiceAlreadyPaid,
 		},
