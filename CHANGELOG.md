@@ -13,6 +13,8 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+## Release - v1.29.0 - 28-12-2026
+
 - Fixed open invoices keeping the old wallet after the card's default wallet changes [PR#272](https://github.com/silvioubaldino/personal-finance/pull/272)
 - Changed imports to accept invoices above the card limit, returning a warning, and statement invoice payments without wallet balance; fixed cards with a negative limit refusing credits and edits [PR#271](https://github.com/silvioubaldino/personal-finance/pull/271)
 - Fixed duplicated items, wrong totals and timeouts when confirming an invoice or statement import; the confirm is now all-or-nothing and reports `already_imported` [PR#270](https://github.com/silvioubaldino/personal-finance/pull/270)
