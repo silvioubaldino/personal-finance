@@ -59,6 +59,11 @@ func Start(ctx context.Context) (*Env, error) {
 	}
 	db := database.OpenGORMConnection(dsn)
 
+	if err := installFaults(db); err != nil {
+		stopPostgres()
+		return nil, err
+	}
+
 	vision := NewFixtureVisionGateway()
 	if err := vision.LoadFixtures(); err != nil {
 		stopPostgres()
@@ -91,6 +96,7 @@ func Start(ctx context.Context) (*Env, error) {
 		server:     server,
 		cleanup: func() {
 			server.Close()
+			removeFaults(db)
 			if sqlDB, err := db.DB(); err == nil {
 				_ = sqlDB.Close()
 			}

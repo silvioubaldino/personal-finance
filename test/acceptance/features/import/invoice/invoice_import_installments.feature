@@ -119,3 +119,12 @@ Feature: Installments in an imported invoice
       | 1           | 2026-08 | -50.00 |
       | 2           | 2026-09 | -50.00 |
       | 3           | 2026-10 | -50.00 |
+
+  Scenario: Installments linked to a registered series are not counted as already imported
+    Given it is now "2026-09-05"
+    And a credit card purchase "SAMSUNG*LOJA" in 3 installments of 349.90 starting "2026-07-20" on card "Inter" under category "Electronics"
+    When I import an invoice into card "Inter" read as:
+      | date       | description             | amount  | installment |
+      | 2026-07-20 | SAMSUNG*LOJA PARC 02/03 | -349.93 | 2/3         |
+    Then the import created 0 and skipped 2
+    And the import found 0 already imported
