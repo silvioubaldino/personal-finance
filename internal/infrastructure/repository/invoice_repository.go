@@ -309,7 +309,7 @@ func (r *InvoiceRepository) updateColumns(
 }
 
 func (r *InvoiceRepository) appendPreloads(query *gorm.DB) *gorm.DB {
-	return query.Preload("CreditCard").Preload("Wallet")
+	return query.Preload("CreditCard.DefaultWallet").Preload("Wallet")
 }
 
 func (r *InvoiceRepository) FindAllByUserID(ctx context.Context) ([]domain.Invoice, error) {
