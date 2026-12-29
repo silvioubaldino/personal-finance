@@ -32,10 +32,19 @@ Feature: Pay and revert the payment of a movement
     Then the operation is rejected as "conflict"
     And the balance of wallet "Checking" is 1000.00
 
-  Scenario: Paying an expense above the wallet balance is rejected
+  Scenario: Paying an expense above the wallet balance leaves the wallet negative
     Given an expense category "Car"
     And a pending expense "Car" of 1500.00 on "2026-03-06" in wallet "Checking" under category "Car"
     When I pay "Car"
-    Then the operation is rejected as "insufficient balance"
-    And "Car" is pending
-    And the balance of wallet "Checking" is 1000.00
+    Then the operation succeeds
+    And "Car" is paid
+    And the balance of wallet "Checking" is -500.00
+
+  Scenario: Reverting an income already spent leaves the wallet negative
+    Given an income category "Salary"
+    And a paid income "Bonus" of 500.00 on "2026-03-06" in wallet "Checking" under category "Salary"
+    And an expense category "Trip"
+    And a paid expense "Trip" of 1200.00 on "2026-03-07" in wallet "Checking" under category "Trip"
+    When I revert the payment of "Bonus"
+    Then the operation succeeds
+    And the balance of wallet "Checking" is -200.00

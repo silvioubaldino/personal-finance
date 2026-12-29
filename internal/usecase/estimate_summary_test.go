@@ -382,7 +382,7 @@ func TestEstimate_FindSummary(t *testing.T) {
 				mockEstimateRepo = &usecase.MockEstimateRepository{}
 				mockCategoryRepo = &usecase.MockCategoryRepository{}
 				mockSubCatRepo   = &usecase.MockSubCategory{}
-				svc              = usecase.NewEstimate(mockEstimateRepo, mockCategoryRepo, mockSubCatRepo, mockMovRepo, mockInvoiceUC)
+				svc              = usecase.NewEstimate(mockEstimateRepo, mockCategoryRepo, mockSubCatRepo, mockMovRepo, mockInvoiceUC, &usecase.MockTransactionManager{})
 			)
 			defer mockMovRepo.AssertExpectations(t)
 			defer mockInvoiceUC.AssertExpectations(t)

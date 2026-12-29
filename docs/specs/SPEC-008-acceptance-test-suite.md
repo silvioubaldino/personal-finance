@@ -215,6 +215,7 @@ test/acceptance/
     │                 update_/delete_credit_card_movement, paid_invoice_protection,
     │                 recurrent_credit_card (pendente: K6/K7/K9)
     ├── transfer/     internal_transfer
+    ├── estimate/     estimate
     └── journeys/     credit_card_month_cycle, salary_and_bills_cycle
 ```
 
@@ -247,7 +248,7 @@ Por capacidade de negócio, um arquivo por comportamento. Tags:
 | Fatura | `I pay\|paid the invoice of card "<K>" due in "<yyyy-mm>" from wallet "<W>" [paying <n>]` · `I revert the payment of the invoice ...` · `I recalculate the invoice ...` |
 | Transferência | `a pending\|paid internal transfer "<T>" of <n> from "<W1>" to "<W2>" on "<date>"` · `I pay\|delete\|revert the payment of the internal transfer "<T>"` · `I update the internal transfer "<T>" with:` |
 | Import (SPEC-009) | `I import\|extract the [protected] invoice\|statement "<fixture>" into\|for card\|wallet "<K>" [with password "<p>"]` · `I import\|extract an invoice\|a statement into\|for card\|wallet "<K>" [declaring total <n>] read as:` · `I confirm the import` · `the AI suggests category "<C>" for "<item>"` · `I accept the suggested link for` / `I reject the link for` / `I re-include "<item>"` · `I link "<item>" to the purchase "<M>"` · `I link the line "<item>" to the recurrent expense\|income "<R>"` · `the extraction marks:` · `the import created <n> and skipped <m>` · `the invoice of card "<K>" due in "<m>" matches the document total` · `every item of the document is in the app` · `the installments of "<M>" on card "<K>" are:` · `"<item>" is uncategorized [income]\|in category "<C>"` |
-| Resultado | `the operation succeeds` · `the operation is rejected as "<reason>"`: `invalid input` 400 · `not found` 404 · `forbidden` 403 · `conflict` 409 · `insufficient balance` 422 · `insufficient limit` 422 |
+| Resultado | `the operation succeeds` · `the operation is rejected as "<reason>"`: `invalid input` 400 · `not found` 404 · `forbidden` 403 · `conflict` 409 · `insufficient limit` 422 |
 | Asserções | saldo da carteira; limite disponível do cartão; fatura (valor, `paid\|open`, `does not exist`, `was paid on`, conjunto exato de faturas e de itens); ocorrências de série por mês; `<ref> is paid\|pending`; movimentos de uma carteira no mês |
 
 ### Invariantes (`After` de todo cenário, SQL por `user_id`)

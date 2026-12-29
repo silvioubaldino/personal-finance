@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"personal-finance/internal/domain"
+	"personal-finance/internal/infrastructure/repository/transaction"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 type (
@@ -19,9 +21,9 @@ type (
 		FindCategoryByID(ctx context.Context, id uuid.UUID) (domain.EstimateCategories, error)
 		FindSubCategoryByID(ctx context.Context, id uuid.UUID) (domain.EstimateSubCategories, error)
 		AddEstimateCategory(ctx context.Context, category domain.EstimateCategories) (domain.EstimateCategories, error)
-		AddEstimateSubCategory(ctx context.Context, subEstimate domain.EstimateSubCategories) (domain.EstimateSubCategories, error)
-		UpdateEstimateCategoryAmount(ctx context.Context, id *uuid.UUID, amount money.Cents) (domain.EstimateCategories, error)
-		UpdateEstimateSubCategoryAmount(ctx context.Context, id *uuid.UUID, amount money.Cents) (domain.EstimateSubCategories, error)
+		AddEstimateSubCategory(ctx context.Context, tx *gorm.DB, subEstimate domain.EstimateSubCategories) (domain.EstimateSubCategories, error)
+		UpdateEstimateCategoryAmount(ctx context.Context, tx *gorm.DB, id *uuid.UUID, amount money.Cents) (domain.EstimateCategories, error)
+		UpdateEstimateSubCategoryAmount(ctx context.Context, tx *gorm.DB, id *uuid.UUID, amount money.Cents) (domain.EstimateSubCategories, error)
 		DeleteEstimateCategory(ctx context.Context, id *uuid.UUID) error
 		DeleteEstimateSubCategory(ctx context.Context, id *uuid.UUID) error
 	}
@@ -59,6 +61,7 @@ type (
 		subCategoryRepo EstimateSubCategoryRepository
 		movementRepo    EstimateMovementRepository
 		invoiceUseCase  EstimateInvoiceUseCase
+		txManager       transaction.Manager
 	}
 )
 
@@ -68,6 +71,7 @@ func NewEstimate(
 	subCategoryRepo EstimateSubCategoryRepository,
 	movementRepo EstimateMovementRepository,
 	invoiceUseCase EstimateInvoiceUseCase,
+	txManager transaction.Manager,
 ) Estimate {
 	return estimateUseCase{
 		repo:            repo,
@@ -75,6 +79,7 @@ func NewEstimate(
 		subCategoryRepo: subCategoryRepo,
 		movementRepo:    movementRepo,
 		invoiceUseCase:  invoiceUseCase,
+		txManager:       txManager,
 	}
 }
 
@@ -149,6 +154,16 @@ func (uc estimateUseCase) AddEstimateCategory(ctx context.Context, category doma
 	}
 	category.Amount = normalizeEstimateSign(category.Amount, cat.IsIncome)
 
+	planned, err := uc.repo.FindCategoriesByMonth(ctx, int(category.Month), category.Year)
+	if err != nil {
+		return domain.EstimateCategories{}, fmt.Errorf("error finding estimate categories by month: %w", err)
+	}
+	for _, estimate := range planned {
+		if estimate.CategoryID != nil && *estimate.CategoryID == *category.CategoryID {
+			return domain.EstimateCategories{}, domain.WrapConflict(ErrEstimateAlreadyExists, "add estimate category")
+		}
+	}
+
 	result, err := uc.repo.AddEstimateCategory(ctx, category)
 	if err != nil {
 		return domain.EstimateCategories{}, fmt.Errorf("error adding estimate category: %w", err)
@@ -159,6 +174,9 @@ func (uc estimateUseCase) AddEstimateCategory(ctx context.Context, category doma
 func (uc estimateUseCase) AddEstimateSubCategory(ctx context.Context, subEstimate domain.EstimateSubCategories) (domain.EstimateSubCategories, error) {
 	if subEstimate.SubCategoryID == nil {
 		return domain.EstimateSubCategories{}, domain.WrapInvalidInput(domain.New("sub_category_id is required"), "invalid estimate sub category")
+	}
+	if subEstimate.EstimateCategoryID == nil {
+		return domain.EstimateSubCategories{}, domain.WrapInvalidInput(domain.New("estimate_category_id is required"), "invalid estimate sub category")
 	}
 
 	subCat, err := uc.subCategoryRepo.FindByID(ctx, *subEstimate.SubCategoryID)
@@ -172,9 +190,39 @@ func (uc estimateUseCase) AddEstimateSubCategory(ctx context.Context, subEstimat
 	}
 	subEstimate.Amount = normalizeEstimateSign(subEstimate.Amount, cat.IsIncome)
 
-	result, err := uc.repo.AddEstimateSubCategory(ctx, subEstimate)
+	parent, err := uc.repo.FindCategoryByID(ctx, *subEstimate.EstimateCategoryID)
 	if err != nil {
-		return domain.EstimateSubCategories{}, fmt.Errorf("error adding estimate sub category: %w", err)
+		return domain.EstimateSubCategories{}, fmt.Errorf("error finding estimate category: %w", err)
+	}
+	if parent.CategoryID == nil || *parent.CategoryID != *subCat.CategoryID {
+		return domain.EstimateSubCategories{}, domain.WrapInvalidInput(ErrSubCategoryNotInEstimate, "invalid estimate sub category")
+	}
+
+	planned, err := uc.repo.FindSubcategoriesByMonth(ctx, int(subEstimate.Month), subEstimate.Year)
+	if err != nil {
+		return domain.EstimateSubCategories{}, fmt.Errorf("error finding estimate sub categories: %w", err)
+	}
+	for _, estimate := range planned {
+		if estimate.SubCategoryID != nil && *estimate.SubCategoryID == *subEstimate.SubCategoryID {
+			return domain.EstimateSubCategories{}, domain.WrapConflict(ErrEstimateAlreadyExists, "add estimate sub category")
+		}
+	}
+
+	var result domain.EstimateSubCategories
+	err = uc.txManager.WithTransaction(ctx, func(tx *gorm.DB) error {
+		if err := uc.raiseParentToFit(ctx, tx, parent, planned, nil, subEstimate.Amount); err != nil {
+			return err
+		}
+
+		added, err := uc.repo.AddEstimateSubCategory(ctx, tx, subEstimate)
+		if err != nil {
+			return fmt.Errorf("error adding estimate sub category: %w", err)
+		}
+		result = added
+		return nil
+	})
+	if err != nil {
+		return domain.EstimateSubCategories{}, err
 	}
 	return result, nil
 }
@@ -193,7 +241,7 @@ func (uc estimateUseCase) UpdateEstimateCategoryAmount(ctx context.Context, id *
 		return domain.EstimateCategories{}, fmt.Errorf("error finding category: %w", err)
 	}
 
-	result, err := uc.repo.UpdateEstimateCategoryAmount(ctx, id, normalizeEstimateSign(amount, cat.IsIncome))
+	result, err := uc.repo.UpdateEstimateCategoryAmount(ctx, nil, id, normalizeEstimateSign(amount, cat.IsIncome))
 	if err != nil {
 		return domain.EstimateCategories{}, fmt.Errorf("error updating estimate category amount: %w", err)
 	}
@@ -219,11 +267,69 @@ func (uc estimateUseCase) UpdateEstimateSubCategoryAmount(ctx context.Context, i
 		return domain.EstimateSubCategories{}, err
 	}
 
-	result, err := uc.repo.UpdateEstimateSubCategoryAmount(ctx, id, normalizeEstimateSign(amount, cat.IsIncome))
+	amount = normalizeEstimateSign(amount, cat.IsIncome)
+
+	if existing.EstimateCategoryID == nil {
+		return domain.EstimateSubCategories{}, domain.WrapInvalidInput(domain.New("estimate sub category has no estimate_category_id"), "invalid estimate sub category")
+	}
+	parent, err := uc.repo.FindCategoryByID(ctx, *existing.EstimateCategoryID)
 	if err != nil {
-		return domain.EstimateSubCategories{}, fmt.Errorf("error updating estimate sub category amount: %w", err)
+		return domain.EstimateSubCategories{}, fmt.Errorf("error finding estimate category: %w", err)
+	}
+
+	planned, err := uc.repo.FindSubcategoriesByMonth(ctx, int(existing.Month), existing.Year)
+	if err != nil {
+		return domain.EstimateSubCategories{}, fmt.Errorf("error finding estimate sub categories: %w", err)
+	}
+
+	var result domain.EstimateSubCategories
+	err = uc.txManager.WithTransaction(ctx, func(tx *gorm.DB) error {
+		if err := uc.raiseParentToFit(ctx, tx, parent, planned, id, amount); err != nil {
+			return err
+		}
+
+		updated, err := uc.repo.UpdateEstimateSubCategoryAmount(ctx, tx, id, amount)
+		if err != nil {
+			return fmt.Errorf("error updating estimate sub category amount: %w", err)
+		}
+		result = updated
+		return nil
+	})
+	if err != nil {
+		return domain.EstimateSubCategories{}, err
 	}
 	return result, nil
+}
+
+// raiseParentToFit keeps the category estimate at least as large as the sum of its sub
+// categories; it never lowers it. replacedID is the sub estimate whose amount is changing.
+func (uc estimateUseCase) raiseParentToFit(
+	ctx context.Context,
+	tx *gorm.DB,
+	parent domain.EstimateCategories,
+	planned []domain.EstimateSubCategories,
+	replacedID *uuid.UUID,
+	amount money.Cents,
+) error {
+	sum := amount
+	for _, estimate := range planned {
+		if estimate.EstimateCategoryID == nil || *estimate.EstimateCategoryID != *parent.ID {
+			continue
+		}
+		if replacedID != nil && estimate.ID != nil && *estimate.ID == *replacedID {
+			continue
+		}
+		sum += estimate.Amount
+	}
+
+	if sum.Abs() <= parent.Amount.Abs() {
+		return nil
+	}
+
+	if _, err := uc.repo.UpdateEstimateCategoryAmount(ctx, tx, parent.ID, sum); err != nil {
+		return fmt.Errorf("error raising estimate category amount: %w", err)
+	}
+	return nil
 }
 
 func (uc estimateUseCase) DeleteEstimateCategory(ctx context.Context, id *uuid.UUID) error {

@@ -19,7 +19,6 @@ var reasons = map[string]int{
 	"not found":            http.StatusNotFound,
 	"forbidden":            http.StatusForbidden,
 	"conflict":             http.StatusConflict,
-	"insufficient balance": http.StatusUnprocessableEntity,
 	"insufficient limit":   http.StatusUnprocessableEntity,
 	"password required":    http.StatusUnprocessableEntity,
 	"wrong password":       http.StatusUnprocessableEntity,

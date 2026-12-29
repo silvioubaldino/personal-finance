@@ -85,7 +85,7 @@ Two auth strategies:
 
 Three error layers:
 1. **Repository errors** (`internal/infrastructure/repository/errors.go`) — e.g. `ErrMovementNotFound`, `ErrDatabaseError`
-2. **Domain errors** (`internal/domain/errors.go`) — semantic errors like `ErrNotFound`, `ErrInvalidInput`, `ErrWalletInsufficient`; wrapped with `domain.WrapXxx(err, context)` helpers
+2. **Domain errors** (`internal/domain/errors.go`) — semantic errors like `ErrNotFound`, `ErrInvalidInput`, `ErrConflict`; wrapped with `domain.WrapXxx(err, context)` helpers
 3. **HTTP mapping** (`internal/infrastructure/api/errors_handler.go`) — `HandleErr()` uses `errors.Is` to map to HTTP status codes
 
 Always wrap errors upward using the domain wrap helpers; the API layer handles final HTTP mapping.

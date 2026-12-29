@@ -17,11 +17,10 @@ import (
 )
 
 type AdvancePaymentInput struct {
-	Amount               money.Cents
-	WalletID             *uuid.UUID
-	PaymentDate          *time.Time
-	IdempotencyHash      *string
-	AllowNegativeBalance bool
+	Amount          money.Cents
+	WalletID        *uuid.UUID
+	PaymentDate     *time.Time
+	IdempotencyHash *string
 }
 
 func (uc Invoice) AdvancePayment(ctx context.Context, invoiceID uuid.UUID, input AdvancePaymentInput) (domain.Invoice, error) {
@@ -78,13 +77,8 @@ func (uc Invoice) AdvancePayment(ctx context.Context, invoiceID uuid.UUID, input
 			return fmt.Errorf("advance invoice payment: %w", ErrInvoiceWithoutWallet)
 		}
 
-		wallet, err := uc.walletRepo.FindByID(ctx, walletID)
-		if err != nil {
+		if _, err := uc.walletRepo.FindByID(ctx, walletID); err != nil {
 			return fmt.Errorf("error finding wallet: %w", err)
-		}
-
-		if !input.AllowNegativeBalance && !wallet.HasSufficientBalance(amount) {
-			return fmt.Errorf("error paying invoice in advance: %w", domain.ErrWalletInsufficient)
 		}
 
 		movement := buildAdvancePaymentMovement(invoice, *walletID, amount, paymentDate)
@@ -144,15 +138,6 @@ func (uc Invoice) RevertAdvancePayment(ctx context.Context, invoiceID, movementI
 		})
 		if err != nil {
 			return err
-		}
-
-		wallet, err := uc.walletRepo.FindByID(ctx, movement.WalletID)
-		if err != nil {
-			return fmt.Errorf("error finding wallet: %w", err)
-		}
-
-		if err := wallet.RevertPayment(movement.Amount); err != nil {
-			return fmt.Errorf("error reverting advance payment: %w", err)
 		}
 
 		if err := uc.movementRepo.Delete(ctx, tx, movementID); err != nil {

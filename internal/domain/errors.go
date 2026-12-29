@@ -11,7 +11,6 @@ var (
 	ErrUnauthorized            = errors.New("unauthorized access")
 	ErrInternalError           = errors.New("internal system error")
 	ErrConflict                = errors.New("resource conflict")
-	ErrWalletInsufficient      = errors.New("insufficient wallet balance")
 	ErrCreditLimitInsufficient = errors.New("insufficient credit limit")
 
 	// Agent errors
@@ -39,10 +38,6 @@ func WrapInternalError(err error, context string) error {
 
 func WrapConflict(err error, context string) error {
 	return fmt.Errorf("%s: %w: %s", context, ErrConflict, err.Error())
-}
-
-func WrapWalletInsufficient(err error, context string) error {
-	return fmt.Errorf("%s: %w: %s", context, ErrWalletInsufficient, err.Error())
 }
 
 func WrapCreditLimitInsufficient(err error, context string) error {

@@ -282,6 +282,20 @@ func (e *writeEnv) runEstimate(ctx context.Context, a estimateArgs, before *esti
 
 	name := categoryLabel(lk.categoryName(ctx, &a.CategoryID), lk.subcategoryName(ctx, a.SubcategoryID))
 	period := fmt.Sprintf("%02d/%d", a.Month, a.Year)
+
+	effects := []Change{}
+	if a.SubcategoryID != nil {
+		raised, _, err := e.findEstimate(ctx, a)
+		if err != nil {
+			return nil, err
+		}
+		if raised != nil && raised.Amount != parent.Amount {
+			effects = append(effects, newChange(
+				fmt.Sprintf("Orçado de %s em %s", lk.categoryName(ctx, &a.CategoryID), period),
+				brl(parent.Amount.Abs().Float()), brl(raised.Amount.Abs().Float())))
+		}
+	}
+
 	label := fmt.Sprintf("Orçado de %s em %s", name, period)
 	var summary string
 	var change Change
@@ -293,7 +307,7 @@ func (e *writeEnv) runEstimate(ctx context.Context, a estimateArgs, before *esti
 		change = createdChange(label, brl(a.Amount))
 	}
 	return &outcome{
-		Summary: summary, Changes: []Change{change}, Effects: []Change{}, Warnings: []string{},
+		Summary: summary, Changes: []Change{change}, Effects: effects, Warnings: []string{},
 		Before:    current,
 		After:     estimateSnap{Exists: true, ID: id, Amount: a.Amount},
 		EntityIDs: []uuid.UUID{id},

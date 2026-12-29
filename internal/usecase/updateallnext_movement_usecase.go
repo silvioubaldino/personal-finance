@@ -16,7 +16,7 @@ import (
 
 func (u *Movement) UpdateAllNext(ctx context.Context, id uuid.UUID, newMovement domain.Movement) (domain.Movement, error) {
 	if newMovement.Date == nil {
-		return domain.Movement{}, fmt.Errorf("movement date is required")
+		return domain.Movement{}, fmt.Errorf("error updating movements: %w", ErrDateRequired)
 	}
 
 	err := u.validateSubCategory(ctx, newMovement.SubCategoryID, newMovement.CategoryID)

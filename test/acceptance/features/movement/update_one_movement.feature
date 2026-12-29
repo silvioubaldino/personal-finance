@@ -39,14 +39,14 @@ Feature: Update a single movement
     And the balance of wallet "Savings" is 100.00
 
   @paid
-  Scenario: An update that would overdraw the wallet is rejected and changes nothing
+  Scenario: An update above the wallet balance leaves the wallet negative
     Given a paid expense "Rent" of 400.00 on "2026-03-05" in wallet "Checking" under category "Home"
     When I update only "Rent" setting amount to -1500.00
-    Then the operation is rejected as "insufficient balance"
-    And the balance of wallet "Checking" is 600.00
+    Then the operation succeeds
+    And the balance of wallet "Checking" is -500.00
     And the movements of wallet "Checking" in "2026-03" are:
-      | description | amount  | paid |
-      | Rent        | -400.00 | yes  |
+      | description | amount   | paid |
+      | Rent        | -1500.00 | yes  |
 
   Scenario: Changing the date moves the movement to another month
     Given a pending expense "Rent" of 400.00 on "2026-03-05" in wallet "Checking" under category "Home"

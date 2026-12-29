@@ -19,26 +19,6 @@ type Wallet struct {
 	DateUpdate     time.Time   `json:"date_update"`
 }
 
-func (w *Wallet) HasSufficientBalance(amount money.Cents) bool {
-	if amount >= 0 {
-		return true
-	}
-	return w.Balance+amount >= 0
-}
-
-func (w *Wallet) Pay(amount money.Cents) error {
-	if !w.HasSufficientBalance(amount) {
-		return ErrWalletInsufficient
-	}
-	w.Balance += amount
-	return nil
-}
-
-func (w *Wallet) RevertPayment(amount money.Cents) error {
-	w.Balance -= amount
-	return nil
-}
-
 func (v Wallet) MarshalJSON() ([]byte, error) {
 	type alias Wallet
 	return json.Marshal(struct {

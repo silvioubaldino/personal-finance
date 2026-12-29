@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"personal-finance/internal/domain"
-	"personal-finance/internal/domain/fixture"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -48,9 +47,6 @@ func TestPayTransfer_Settle(t *testing.T) {
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
 				mockMovRepo.On("FindByPairIDForUpdate", mock.Anything, pairID).Return(transferPair(false), nil)
 
-				originWallet := fixture.WalletMock(fixture.WithWalletID(originWalletID), fixture.WithWalletBalance(100000))
-				mockWalletRepo.On("FindByID", &originWalletID).Return(originWallet, nil)
-
 				mockWalletRepo.On("AddBalance", mock.Anything, &originWalletID, money.Cents(-50000)).Return(nil).Once()
 				mockWalletRepo.On("AddBalance", mock.Anything, &destinationWalletID, money.Cents(50000)).Return(nil).Once()
 
@@ -69,9 +65,6 @@ func TestPayTransfer_Settle(t *testing.T) {
 			action: revert,
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
 				mockMovRepo.On("FindByPairIDForUpdate", mock.Anything, pairID).Return(transferPair(true), nil)
-
-				destWallet := fixture.WalletMock(fixture.WithWalletID(destinationWalletID), fixture.WithWalletBalance(100000))
-				mockWalletRepo.On("FindByID", &destinationWalletID).Return(destWallet, nil)
 
 				mockWalletRepo.On("AddBalance", mock.Anything, &originWalletID, money.Cents(50000)).Return(nil).Once()
 				mockWalletRepo.On("AddBalance", mock.Anything, &destinationWalletID, money.Cents(-50000)).Return(nil).Once()
@@ -114,30 +107,6 @@ func TestPayTransfer_Settle(t *testing.T) {
 				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)
 			},
 			expected: expected{err: ErrTransferPairInconsistentPayment},
-		},
-		"should return ErrInsufficientBalance when origin cannot cover the transfer": {
-			action: pay,
-			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
-				mockMovRepo.On("FindByPairIDForUpdate", mock.Anything, pairID).Return(transferPair(false), nil)
-
-				originWallet := fixture.WalletMock(fixture.WithWalletID(originWalletID), fixture.WithWalletBalance(10000))
-				mockWalletRepo.On("FindByID", &originWalletID).Return(originWallet, nil)
-
-				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)
-			},
-			expected: expected{err: ErrInsufficientBalance},
-		},
-		"should return ErrInsufficientBalance when destination no longer holds the transferred amount": {
-			action: revert,
-			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
-				mockMovRepo.On("FindByPairIDForUpdate", mock.Anything, pairID).Return(transferPair(true), nil)
-
-				destWallet := fixture.WalletMock(fixture.WithWalletID(destinationWalletID), fixture.WithWalletBalance(20000))
-				mockWalletRepo.On("FindByID", &destinationWalletID).Return(destWallet, nil)
-
-				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)
-			},
-			expected: expected{err: ErrInsufficientBalance},
 		},
 		"should return ErrTransferPairNotFound when pair has less than two movements": {
 			action: pay,

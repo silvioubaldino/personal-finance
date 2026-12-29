@@ -232,11 +232,10 @@ func (uc Invoice) UpdateAmount(ctx context.Context, id uuid.UUID, amount money.C
 }
 
 type PayInvoiceInput struct {
-	WalletID             uuid.UUID
-	PaymentDate          *time.Time
-	Amount               *money.Cents
-	IdempotencyHash      *string
-	AllowNegativeBalance bool
+	WalletID        uuid.UUID
+	PaymentDate     *time.Time
+	Amount          *money.Cents
+	IdempotencyHash *string
 }
 
 func (uc Invoice) Pay(ctx context.Context, id uuid.UUID, walletID uuid.UUID, paymentDate *time.Time, amount *money.Cents) (domain.Invoice, error) {
@@ -271,8 +270,7 @@ func (uc Invoice) PayInvoice(ctx context.Context, id uuid.UUID, input PayInvoice
 			return domain.WrapConflict(ErrInvoiceAlreadyPaid, "pay invoice")
 		}
 
-		wallet, err := uc.walletRepo.FindByID(ctx, &walletID)
-		if err != nil {
+		if _, err := uc.walletRepo.FindByID(ctx, &walletID); err != nil {
 			return fmt.Errorf("error finding wallet: %w", err)
 		}
 
@@ -294,10 +292,6 @@ func (uc Invoice) PayInvoice(ctx context.Context, id uuid.UUID, input PayInvoice
 			if paidAmount < remaining || paidAmount >= 0 {
 				return domain.WrapInvalidInput(ErrInvalidPaymentAmount, "pay invoice")
 			}
-		}
-
-		if !input.AllowNegativeBalance && !wallet.HasSufficientBalance(paidAmount) {
-			return fmt.Errorf("error paying invoice: %w", domain.ErrWalletInsufficient)
 		}
 
 		updatedInvoice, err := uc.repo.UpdateStatus(ctx, tx, id, true, paymentDate, &walletID)
@@ -419,15 +413,6 @@ func (uc Invoice) RevertPayment(ctx context.Context, id uuid.UUID) (domain.Invoi
 			return err
 		}
 		remaining := invoice.Amount - advancePaid
-
-		wallet, err := uc.walletRepo.FindByID(ctx, invoice.WalletID)
-		if err != nil {
-			return fmt.Errorf("error finding wallet: %w", err)
-		}
-
-		if err := wallet.RevertPayment(paidAmount); err != nil {
-			return fmt.Errorf("error reverting payment: %w", err)
-		}
 
 		updatedInvoice, err := uc.repo.UpdateStatus(ctx, tx, id, false, nil, nil)
 		if err != nil {

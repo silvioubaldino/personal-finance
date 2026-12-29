@@ -25,12 +25,13 @@ Feature: Create a movement
     Then the operation succeeds
     And the balance of wallet "Checking" is 1250.00
 
-  Scenario: A paid expense above the wallet balance is rejected
+  Scenario: A paid expense above the wallet balance leaves the wallet negative
     When I add a paid expense "Car" of 1500.00 on "2026-03-05" in wallet "Checking" under category "Home"
-    Then the operation is rejected as "insufficient balance"
-    And the balance of wallet "Checking" is 1000.00
+    Then the operation succeeds
+    And the balance of wallet "Checking" is -500.00
     And the movements of wallet "Checking" in "2026-03" are:
-      | description | amount | paid |
+      | description | amount   | paid |
+      | Car         | -1500.00 | yes  |
 
   Scenario: A created movement is listed in its month only
     When I add a pending expense "Rent" of 400.00 on "2026-03-05" in wallet "Checking" under category "Home"

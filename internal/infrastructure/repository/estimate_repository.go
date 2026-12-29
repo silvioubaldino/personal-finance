@@ -223,7 +223,12 @@ func (r *EstimateRepository) AddEstimateCategory(ctx context.Context, category d
 	return toEstimateCategoryDomain(dbModel), nil
 }
 
-func (r *EstimateRepository) AddEstimateSubCategory(ctx context.Context, subEstimate domain.EstimateSubCategories) (domain.EstimateSubCategories, error) {
+func (r *EstimateRepository) AddEstimateSubCategory(ctx context.Context, tx *gorm.DB, subEstimate domain.EstimateSubCategories) (domain.EstimateSubCategories, error) {
+	db := r.db
+	if tx != nil {
+		db = tx
+	}
+
 	userID := ctx.Value(authentication.UserID).(string)
 	id := uuid.New()
 	idStr := id.String()
@@ -248,7 +253,7 @@ func (r *EstimateRepository) AddEstimateSubCategory(ctx context.Context, subEsti
 		UserID:             userID,
 	}
 
-	result := r.db.WithContext(ctx).
+	result := db.WithContext(ctx).
 		Select([]string{"id", "sub_category_id", "estimate_category_id", "month", "year", "amount_cents", "user_id"}).
 		Create(&dbModel)
 	if err := result.Error; err != nil {
@@ -294,11 +299,16 @@ func (r *EstimateRepository) FindSubCategoryByID(ctx context.Context, id uuid.UU
 	return toEstimateSubCategoryDomain(dbModel), nil
 }
 
-func (r *EstimateRepository) UpdateEstimateCategoryAmount(ctx context.Context, id *uuid.UUID, amount money.Cents) (domain.EstimateCategories, error) {
+func (r *EstimateRepository) UpdateEstimateCategoryAmount(ctx context.Context, tx *gorm.DB, id *uuid.UUID, amount money.Cents) (domain.EstimateCategories, error) {
+	db := r.db
+	if tx != nil {
+		db = tx
+	}
+
 	userID := ctx.Value(authentication.UserID).(string)
 	idStr := id.String()
 
-	result := r.db.WithContext(ctx).
+	result := db.WithContext(ctx).
 		Model(&EstimateCategoryDB{}).
 		Where("id = ? AND user_id = ?", idStr, userID).
 		Update("amount_cents", amount)
@@ -307,7 +317,7 @@ func (r *EstimateRepository) UpdateEstimateCategoryAmount(ctx context.Context, i
 	}
 
 	var dbModel EstimateCategoryDB
-	err := r.db.WithContext(ctx).
+	err := db.WithContext(ctx).
 		Table("estimate_categories").
 		Where("estimate_categories.id = ?", idStr).
 		Joins("LEFT JOIN categories c ON estimate_categories.category_id = c.id").
@@ -320,11 +330,16 @@ func (r *EstimateRepository) UpdateEstimateCategoryAmount(ctx context.Context, i
 	return toEstimateCategoryDomain(dbModel), nil
 }
 
-func (r *EstimateRepository) UpdateEstimateSubCategoryAmount(ctx context.Context, id *uuid.UUID, amount money.Cents) (domain.EstimateSubCategories, error) {
+func (r *EstimateRepository) UpdateEstimateSubCategoryAmount(ctx context.Context, tx *gorm.DB, id *uuid.UUID, amount money.Cents) (domain.EstimateSubCategories, error) {
+	db := r.db
+	if tx != nil {
+		db = tx
+	}
+
 	userID := ctx.Value(authentication.UserID).(string)
 	idStr := id.String()
 
-	result := r.db.WithContext(ctx).
+	result := db.WithContext(ctx).
 		Model(&EstimateSubCategoryDB{}).
 		Where("id = ? AND user_id = ?", idStr, userID).
 		Update("amount_cents", amount)
@@ -333,7 +348,7 @@ func (r *EstimateRepository) UpdateEstimateSubCategoryAmount(ctx context.Context
 	}
 
 	var dbModel EstimateSubCategoryDB
-	err := r.db.WithContext(ctx).
+	err := db.WithContext(ctx).
 		Table("estimate_sub_categories").
 		Where("estimate_sub_categories.id = ?", idStr).
 		Joins("LEFT JOIN sub_categories sc ON estimate_sub_categories.sub_category_id = sc.id").

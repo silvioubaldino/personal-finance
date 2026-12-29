@@ -74,3 +74,17 @@ Feature: Delete one occurrence of a recurrent movement
       | month   | amount  | paid |
       | 2026-02 | -100.00 | no   |
       | 2026-03 | -100.00 | yes  |
+
+  @paid
+  Scenario: Deleting an occurrence keeps a later paid occurrence without duplicating it
+    Given I paid the occurrence of "Gym" in "2026-05"
+    When I delete only the occurrence of "Gym" in "2026-03"
+    Then the operation succeeds
+    And there is no occurrence of "Gym" in "2026-03"
+    And the occurrences of "Gym" are:
+      | month   | amount  | paid |
+      | 2026-02 | -100.00 | no   |
+      | 2026-04 | -100.00 | no   |
+      | 2026-05 | -100.00 | yes  |
+      | 2026-06 | -100.00 | no   |
+    And the balance of wallet "Checking" is 900.00

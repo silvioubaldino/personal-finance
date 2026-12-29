@@ -98,10 +98,6 @@ func (u *UpdateTransfer) Execute(ctx context.Context, input UpdateTransferInput)
 			balances[*oldDestination.WalletID] -= oldDestination.Amount
 			balances[input.OriginWalletID] -= input.Amount
 			balances[input.DestinationWalletID] += input.Amount
-
-			if originWallet.Balance+balances[input.OriginWalletID] < 0 {
-				return ErrInsufficientBalance
-			}
 		}
 
 		updatedOrigin, err := u.movementRepo.Update(ctx, tx, *oldOrigin.ID, newOrigin)
