@@ -45,10 +45,8 @@ func TestMovement_removeMaterializedFrom(t *testing.T) {
 	// Arrange
 	movRepo := new(MockMovementRepository)
 	walletRepo := new(MockWalletRepository)
-	wallet := fixture.WalletMock(fixture.WithWalletBalance(90000))
 
 	movRepo.On("FindAllByRecurrentID", recurrentID).Return(domain.MovementList{earlier, laterPaid, laterPending}, nil)
-	walletRepo.On("FindByID", laterPaid.WalletID).Return(wallet, nil)
 	movRepo.On("FindByIDForUpdate", mock.Anything, laterPaidID).Return(laterPaid, nil)
 	movRepo.On("FindByIDForUpdate", mock.Anything, laterPendingID).Return(laterPending, nil)
 	movRepo.On("Delete", mock.Anything, laterPaidID).Return(nil)
@@ -63,7 +61,7 @@ func TestMovement_removeMaterializedFrom(t *testing.T) {
 
 	// Assert
 	assert.NoError(t, err)
-	assert.Equal(t, deltaSet{*wallet.ID: 10000}, balances)
+	assert.Equal(t, deltaSet{*laterPaid.WalletID: 10000}, balances)
 	movRepo.AssertNotCalled(t, "Delete", mock.Anything, earlierID)
 	movRepo.AssertExpectations(t)
 	walletRepo.AssertExpectations(t)

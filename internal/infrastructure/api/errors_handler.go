@@ -99,10 +99,6 @@ func toAPIError(err error) errorResponse {
 	case domain.Is(err, usecase.ErrMPCrossCountry):
 		return newErrorResponse(http.StatusUnprocessableEntity, "Mercado Pago subscriptions are only available for accounts registered in the same country as our payment provider. Please use another payment method.")
 
-	case domain.Is(err, domain.ErrWalletInsufficient),
-		domain.Is(err, usecase.ErrInsufficientBalance):
-		return newErrorResponse(http.StatusUnprocessableEntity, "Insufficient wallet balance")
-
 	case domain.Is(err, domain.ErrCreditLimitInsufficient):
 		return newErrorResponse(http.StatusUnprocessableEntity, "Insufficient credit limit")
 

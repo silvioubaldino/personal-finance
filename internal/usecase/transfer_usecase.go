@@ -71,10 +71,6 @@ func (u *Transfer) Execute(ctx context.Context, input TransferInput) (TransferOu
 		return TransferOutput{}, fmt.Errorf("error finding destination wallet: %w", err)
 	}
 
-	if input.IsPaid && !originWallet.HasSufficientBalance(-input.Amount) {
-		return TransferOutput{}, ErrInsufficientBalance
-	}
-
 	pairID := uuid.New()
 	outCategoryID := uuid.MustParse(domain.InternalTransferOutCategoryID)
 	inCategoryID := uuid.MustParse(domain.InternalTransferInCategoryID)

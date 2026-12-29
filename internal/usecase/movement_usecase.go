@@ -30,6 +30,7 @@ type (
 		Delete(ctx context.Context, tx *gorm.DB, id uuid.UUID) error
 		DeleteAllByRecurrentID(ctx context.Context, tx *gorm.DB, recurrentID uuid.UUID) error
 		ReassignRecurrentID(ctx context.Context, tx *gorm.DB, fromID, toID uuid.UUID) error
+		ReassignRecurrentIDFrom(ctx context.Context, tx *gorm.DB, fromID, toID uuid.UUID, from time.Time) error
 		FindAllByRecurrentID(ctx context.Context, recurrentID uuid.UUID) (domain.MovementList, error)
 	}
 
@@ -102,28 +103,6 @@ func (u *Movement) validateSubCategory(ctx context.Context, subCategoryID, categ
 	}
 
 	return nil
-}
-
-func (u *Movement) checkWalletBalance(ctx context.Context, walletID *uuid.UUID, amount money.Cents) (*uuid.UUID, error) {
-	wallet, err := u.walletRepo.FindByID(ctx, walletID)
-	if err != nil {
-		return nil, err
-	}
-
-	if !wallet.HasSufficientBalance(amount) {
-		return nil, ErrInsufficientBalance
-	}
-
-	return wallet.ID, nil
-}
-
-func (u *Movement) updateWalletBalance(ctx context.Context, tx *gorm.DB, walletID *uuid.UUID, amount money.Cents) error {
-	id, err := u.checkWalletBalance(ctx, walletID, amount)
-	if err != nil {
-		return err
-	}
-
-	return u.walletRepo.AddBalance(ctx, tx, id, amount)
 }
 
 func (u *Movement) validateCreditLimit(ctx context.Context, creditCardID *uuid.UUID, amount money.Cents) error {
@@ -261,7 +240,7 @@ func (u *Movement) Add(ctx context.Context, movement domain.Movement) (domain.Mo
 		}
 
 		if movement.IsPaid && !movement.IsCreditCardMovement() {
-			err = u.updateWalletBalance(ctx, tx, movement.WalletID, movement.Amount)
+			err = u.walletRepo.AddBalance(ctx, tx, movement.WalletID, movement.Amount)
 			if err != nil {
 				return err
 			}
@@ -326,7 +305,7 @@ func (u *Movement) Pay(ctx context.Context, id uuid.UUID, date time.Time) (domai
 			return fmt.Errorf("error paying movement with id: %s: %w", id, err)
 		}
 
-		if err = u.updateWalletBalance(ctx, tx, result.WalletID, result.Amount); err != nil {
+		if err = u.walletRepo.AddBalance(ctx, tx, result.WalletID, result.Amount); err != nil {
 			return fmt.Errorf("error updating wallet: %w", err)
 		}
 		return nil
@@ -411,7 +390,7 @@ func (u *Movement) RevertPay(ctx context.Context, id uuid.UUID) (domain.Movement
 			return fmt.Errorf("error updating movement: %w", err)
 		}
 
-		if err = u.updateWalletBalance(ctx, tx, result.WalletID, result.ReverseAmount()); err != nil {
+		if err = u.walletRepo.AddBalance(ctx, tx, result.WalletID, result.ReverseAmount()); err != nil {
 			return fmt.Errorf("error updating wallet: %w", err)
 		}
 

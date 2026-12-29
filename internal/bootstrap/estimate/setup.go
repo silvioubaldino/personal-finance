@@ -26,6 +26,6 @@ func Setup(r *gin.Engine, reg *registry.Registry) {
 		txManager,
 	)
 
-	estimateService := usecase.NewEstimate(estimateRepo, categoryRepo, subCategoryRepo, movementRepo, &invoiceService)
+	estimateService := usecase.NewEstimate(estimateRepo, categoryRepo, subCategoryRepo, movementRepo, &invoiceService, txManager)
 	api.NewEstimateV2Handlers(r, estimateService)
 }

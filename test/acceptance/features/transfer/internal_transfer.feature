@@ -64,11 +64,11 @@ Feature: Internal transfer between wallets
     Then the operation is rejected as "invalid input"
     And the balance of wallet "Checking" is 1000.00
 
-  Scenario: A paid transfer above the origin balance is rejected
+  Scenario: A paid transfer above the origin balance leaves the origin negative
     When I add a paid internal transfer "Big" of 5000.00 from "Checking" to "Savings" on "2026-03-10"
-    Then the operation is rejected as "insufficient balance"
-    And the balance of wallet "Checking" is 1000.00
-    And the balance of wallet "Savings" is 500.00
+    Then the operation succeeds
+    And the balance of wallet "Checking" is -4000.00
+    And the balance of wallet "Savings" is 5500.00
 
   Scenario Outline: A leg of a transfer cannot be changed through the movement routes
     Given a paid internal transfer "Reserve" of 300.00 from "Checking" to "Savings" on "2026-03-10"

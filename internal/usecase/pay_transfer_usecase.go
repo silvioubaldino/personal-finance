@@ -71,28 +71,15 @@ func (u *PayTransfer) settle(
 			return alreadyInStateErr
 		}
 
-		// Paying applies the movements to the balances; reverting undoes them. The wallet being
-		// debited is the origin when paying and the destination when reverting — that is the one
-		// that can end up negative.
+		// Paying applies the movements to the balances; reverting undoes them.
 		sign := money.Cents(1)
-		debitedWalletID := origin.WalletID
 		if !isPaid {
 			sign = -1
-			debitedWalletID = destination.WalletID
 		}
 
 		balances := make(deltaSet)
 		balances[*origin.WalletID] += sign * origin.Amount
 		balances[*destination.WalletID] += sign * destination.Amount
-
-		debited, err := u.walletRepo.FindByID(ctx, debitedWalletID)
-		if err != nil {
-			return fmt.Errorf("error finding wallet: %w", err)
-		}
-
-		if debited.Balance+balances[*debitedWalletID] < 0 {
-			return ErrInsufficientBalance
-		}
 
 		origin.IsPaid = isPaid
 		destination.IsPaid = isPaid

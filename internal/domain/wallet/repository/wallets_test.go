@@ -336,7 +336,7 @@ func TestPgRepository_Delete(t *testing.T) {
 				db, mock, err := sqlmock.New()
 				require.NoError(t, err)
 				mock.ExpectExec(regexp.QuoteMeta(
-					`DELETE FROM "wallets" WHERE "wallets"."id" = $1`)).
+					`DELETE FROM "wallets" WHERE user_id = $1 AND "wallets"."id" = $2`)).
 					WillReturnResult(sqlmock.NewResult(0, 1))
 				return db, mock, err
 			},
@@ -350,7 +350,7 @@ func TestPgRepository_Delete(t *testing.T) {
 				db, mock, err := sqlmock.New()
 				require.NoError(t, err)
 				mock.ExpectExec(regexp.QuoteMeta(
-					`DELETE FROM "wallets" WHERE "wallets"."id" = $1`)).
+					`DELETE FROM "wallets" WHERE user_id = $1 AND "wallets"."id" = $2`)).
 					WillReturnError(errors.New("gorm error DELETE"))
 				return db, mock, err
 			},
@@ -366,7 +366,7 @@ func TestPgRepository_Delete(t *testing.T) {
 			require.NoError(t, err)
 			repo := repository.NewPgRepository(gormDB)
 
-			err = repo.Delete(context.Background(), tc.inputID)
+			err = repo.Delete(ctxWithUserID(), tc.inputID)
 			if tc.expectedErr != nil {
 				require.Error(t, err)
 			} else {

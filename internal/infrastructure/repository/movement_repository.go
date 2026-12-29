@@ -236,7 +236,9 @@ func (r *MovementRepository) Update(ctx context.Context, tx *gorm.DB, id uuid.UU
 		}
 	}
 
-	return dbMovement.ToDomain(), nil
+	updated := dbMovement.ToDomain()
+	updated.ID = &id
+	return updated, nil
 }
 
 func (r *MovementRepository) FindByRecurrentIDAndMonth(ctx context.Context, recurrentID uuid.UUID, month time.Time) (*domain.Movement, error) {
@@ -696,6 +698,24 @@ func (r *MovementRepository) ReassignRecurrentID(ctx context.Context, tx *gorm.D
 		Update("recurrent_id", toID).Error
 	if err != nil {
 		return fmt.Errorf("error reassigning movements recurrent: %w: %s", ErrDatabaseError, err.Error())
+	}
+
+	return nil
+}
+
+func (r *MovementRepository) ReassignRecurrentIDFrom(ctx context.Context, tx *gorm.DB, fromID, toID uuid.UUID, from time.Time) error {
+	db := r.db
+	if tx != nil {
+		db = tx
+	}
+
+	userID := ctx.Value(authentication.UserID).(string)
+	err := db.WithContext(ctx).
+		Model(&MovementDB{}).
+		Where("recurrent_id = ? AND user_id = ? AND date >= ?", fromID, userID, from).
+		Update("recurrent_id", toID).Error
+	if err != nil {
+		return fmt.Errorf("error reassigning following movements recurrent: %w: %s", ErrDatabaseError, err.Error())
 	}
 
 	return nil

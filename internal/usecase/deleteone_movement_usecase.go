@@ -68,7 +68,7 @@ func (u *Movement) deleteOneFromRecurrentChain(ctx context.Context, tx *gorm.DB,
 	}
 
 	if movement.IsPaid {
-		if err := u.updateWalletBalance(ctx, tx, movement.WalletID, movement.ReverseAmount()); err != nil {
+		if err := u.walletRepo.AddBalance(ctx, tx, movement.WalletID, movement.ReverseAmount()); err != nil {
 			return fmt.Errorf("error reverting wallet balance: %w", err)
 		}
 	}
@@ -83,7 +83,7 @@ func (u *Movement) deleteOneFromRecurrentChain(ctx context.Context, tx *gorm.DB,
 
 func (u *Movement) deleteRegularMovement(ctx context.Context, tx *gorm.DB, id uuid.UUID, movement *domain.Movement) error {
 	if movement.IsPaid {
-		if err := u.updateWalletBalance(ctx, tx, movement.WalletID, movement.ReverseAmount()); err != nil {
+		if err := u.walletRepo.AddBalance(ctx, tx, movement.WalletID, movement.ReverseAmount()); err != nil {
 			return fmt.Errorf("error reverting wallet balance: %w", err)
 		}
 	}
@@ -141,6 +141,12 @@ func (u *Movement) splitRecurrentChain(ctx context.Context, tx *gorm.DB, recurre
 		return nil
 	}
 
+	if hasContinuation {
+		if err := u.movementRepo.ReassignRecurrentIDFrom(ctx, tx, *recurrent.ID, *continuation.ID, startOfNextMonth(date)); err != nil {
+			return fmt.Errorf("error moving following movements to continuation recurrent: %w", err)
+		}
+	}
+
 	updatedRecurrent := *recurrent
 	updatedRecurrent.EndDate = &endDate
 
@@ -149,6 +155,10 @@ func (u *Movement) splitRecurrentChain(ctx context.Context, tx *gorm.DB, recurre
 	}
 
 	return nil
+}
+
+func startOfNextMonth(date time.Time) time.Time {
+	return time.Date(date.Year(), date.Month()+1, 1, 0, 0, 0, 0, time.UTC)
 }
 
 func (u *Movement) handleCreditCardMovementDelete(

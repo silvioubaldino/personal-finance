@@ -86,6 +86,11 @@ func (m *MockMovementRepository) DeleteAllByRecurrentID(_ context.Context, tx *g
 	return args.Error(0)
 }
 
+func (m *MockMovementRepository) ReassignRecurrentIDFrom(_ context.Context, tx *gorm.DB, fromID, toID uuid.UUID, from time.Time) error {
+	args := m.Called(tx, fromID, toID, from)
+	return args.Error(0)
+}
+
 func (m *MockMovementRepository) ReassignRecurrentID(_ context.Context, tx *gorm.DB, fromID, toID uuid.UUID) error {
 	args := m.Called(tx, fromID, toID)
 	return args.Error(0)
@@ -563,17 +568,17 @@ func (m *MockEstimateRepository) AddEstimateCategory(_ context.Context, category
 	return args.Get(0).(domain.EstimateCategories), args.Error(1)
 }
 
-func (m *MockEstimateRepository) AddEstimateSubCategory(_ context.Context, subEstimate domain.EstimateSubCategories) (domain.EstimateSubCategories, error) {
+func (m *MockEstimateRepository) AddEstimateSubCategory(_ context.Context, _ *gorm.DB, subEstimate domain.EstimateSubCategories) (domain.EstimateSubCategories, error) {
 	args := m.Called(subEstimate)
 	return args.Get(0).(domain.EstimateSubCategories), args.Error(1)
 }
 
-func (m *MockEstimateRepository) UpdateEstimateCategoryAmount(_ context.Context, id *uuid.UUID, amount money.Cents) (domain.EstimateCategories, error) {
+func (m *MockEstimateRepository) UpdateEstimateCategoryAmount(_ context.Context, _ *gorm.DB, id *uuid.UUID, amount money.Cents) (domain.EstimateCategories, error) {
 	args := m.Called(id, amount)
 	return args.Get(0).(domain.EstimateCategories), args.Error(1)
 }
 
-func (m *MockEstimateRepository) UpdateEstimateSubCategoryAmount(_ context.Context, id *uuid.UUID, amount money.Cents) (domain.EstimateSubCategories, error) {
+func (m *MockEstimateRepository) UpdateEstimateSubCategoryAmount(_ context.Context, _ *gorm.DB, id *uuid.UUID, amount money.Cents) (domain.EstimateSubCategories, error) {
 	args := m.Called(id, amount)
 	return args.Get(0).(domain.EstimateSubCategories), args.Error(1)
 }

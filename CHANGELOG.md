@@ -13,6 +13,10 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+## Release - v1.32.0 - 29-12-2026
+
+- Changed the v2 API to accept payments, transfers and invoices that leave the wallet negative, and to reject a second estimate for the same category in the month; fixed recurring movements duplicating after editing or deleting one occurrence [PR#283](https://github.com/silvioubaldino/personal-finance/pull/283)
+
 ## Release - v1.31.1 - 29-12-2026
 
 - Fixed ChatGPT being unable to connect: OAuth authorization responses now identify the issuer [PR#281](https://github.com/silvioubaldino/personal-finance/pull/281)

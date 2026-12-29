@@ -8,11 +8,12 @@ import (
 
 var (
 	ErrImportInProgress              = errors.New("another import for this account is still running")
+	ErrEstimateAlreadyExists         = errors.New("estimate already exists for this month")
+	ErrSubCategoryNotInEstimate      = errors.New("sub category does not belong to the estimate category")
 	ErrDateRequired                  = errors.New("date must be informed")
 	ErrMovementAlreadyPaid           = errors.New("movement already paid")
 	ErrMovementNotPaid               = errors.New("movement is not paid")
 	ErrCreditMovementShouldNotBePaid = errors.New("credit movement should not be paid")
-	ErrInsufficientBalance           = errors.New("wallet has insufficient balance")
 	ErrInvoiceAlreadyPaid            = errors.New("invoice already paid")
 	ErrInvoiceNotPaid                = errors.New("invoice is not paid")
 	ErrInvoiceCannotModify           = errors.New("cannot modify movements for paid invoice")

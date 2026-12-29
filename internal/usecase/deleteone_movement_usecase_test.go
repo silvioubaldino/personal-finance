@@ -16,6 +16,7 @@ import (
 )
 
 func TestMovement_DeleteOne(t *testing.T) {
+	continuationID := uuid.New()
 	deleteDate := time.Date(2023, 3, 15, 0, 0, 0, 0, time.UTC)
 
 	tests := map[string]struct {
@@ -153,7 +154,8 @@ func TestMovement_DeleteOne(t *testing.T) {
 				// Create continuation starting April 2023 (month after deleted March)
 				mockRecurrentRepo.On("Add", mock.Anything, mock.MatchedBy(func(r domain.RecurrentMovement) bool {
 					return r.ID == nil && r.InitialDate != nil && r.InitialDate.Month() == time.April && r.InitialDate.Year() == 2023
-				})).Return(domain.RecurrentMovement{}, nil)
+				})).Return(domain.RecurrentMovement{ID: &continuationID}, nil)
+				mockMovRepo.On("ReassignRecurrentIDFrom", mock.Anything, *recurrent.ID, continuationID, time.Date(2023, 4, 1, 0, 0, 0, 0, time.UTC)).Return(nil)
 
 				mockMovRepo.On("Delete", mock.Anything, fixture.MovementID).Return(nil)
 			},
@@ -192,7 +194,8 @@ func TestMovement_DeleteOne(t *testing.T) {
 				mockMovRepo.On("FindByIDForUpdate", mock.Anything, fixture.MovementID).Return(existingMovement, nil) /*lock*/
 				mockRecurrentRepo.On("FindByID", fixture.RecurrentID).Return(recurrent, nil)
 				mockRecurrentRepo.On("Update", mock.Anything, recurrent.ID, mock.Anything).Return(recurrent, nil)
-				mockRecurrentRepo.On("Add", mock.Anything, mock.Anything).Return(domain.RecurrentMovement{}, nil)
+				mockRecurrentRepo.On("Add", mock.Anything, mock.Anything).Return(domain.RecurrentMovement{ID: &continuationID}, nil)
+				mockMovRepo.On("ReassignRecurrentIDFrom", mock.Anything, *recurrent.ID, continuationID, time.Date(2023, 4, 1, 0, 0, 0, 0, time.UTC)).Return(nil)
 				mockWalletRepo.On("FindByID", existingMovement.WalletID).Return(wallet, nil)
 				mockWalletRepo.On("AddBalance", mock.Anything, wallet.ID, existingMovement.ReverseAmount()).Return(nil)
 				mockMovRepo.On("Delete", mock.Anything, fixture.MovementID).Return(nil)
@@ -217,7 +220,8 @@ func TestMovement_DeleteOne(t *testing.T) {
 				mockMovRepo.On("FindByID", fixture.RecurrentMovementID).Return(domain.Movement{}, repository.ErrMovementNotFound)
 				mockRecurrentRepo.On("FindByID", fixture.RecurrentMovementID).Return(recurrent, nil)
 				mockRecurrentRepo.On("Update", mock.Anything, recurrent.ID, mock.Anything).Return(recurrent, nil)
-				mockRecurrentRepo.On("Add", mock.Anything, mock.Anything).Return(domain.RecurrentMovement{}, nil)
+				mockRecurrentRepo.On("Add", mock.Anything, mock.Anything).Return(domain.RecurrentMovement{ID: &continuationID}, nil)
+				mockMovRepo.On("ReassignRecurrentIDFrom", mock.Anything, *recurrent.ID, continuationID, time.Date(2023, 4, 1, 0, 0, 0, 0, time.UTC)).Return(nil)
 			},
 			expectedError: nil,
 		},
@@ -229,7 +233,6 @@ func TestMovement_DeleteOne(t *testing.T) {
 					fixture.WithRecurrentMovementInitialDate(time.Date(2023, 1, 1, 10, 0, 0, 0, time.UTC)),
 					fixture.WithRecurrentMovementEndDate(time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC)),
 				)
-				continuationID := uuid.New()
 				continuation := domain.RecurrentMovement{ID: &continuationID}
 
 				mockTxManager.On("WithTransaction", mock.Anything).

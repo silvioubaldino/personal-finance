@@ -93,7 +93,7 @@ func deps(reg *registry.Registry, cfg oauth.Config) mcpserver.Deps {
 		Invoices:         &invoiceService,
 		Summary:          usecase.NewDashboard(movementRepo, reg.GetEstimateRepository(), &invoiceService),
 		Estimates: usecase.NewEstimate(reg.GetEstimateRepository(), reg.GetCategoryRepository(),
-			reg.GetSubCategoryRepository(), movementRepo, &invoiceService),
+			reg.GetSubCategoryRepository(), movementRepo, &invoiceService, txManager),
 		Recurrents: recurrentRepo,
 		Limits:     usecase.NewLimits(walletRepo, creditCardRepo, movementRepo, recurrentRepo),
 	}
@@ -120,7 +120,7 @@ func writeServices(tx *gorm.DB) mcpserver.WriteServices {
 		Movement: &movementService,
 		Transfer: &transferService,
 		Estimate: usecase.NewEstimate(reg.GetEstimateRepository(), reg.GetCategoryRepository(),
-			reg.GetSubCategoryRepository(), movementRepo, &invoiceService),
+			reg.GetSubCategoryRepository(), movementRepo, &invoiceService, txManager),
 		Wallets:       walletRepo,
 		Categories:    reg.GetCategoryRepository(),
 		SubCategories: reg.GetSubCategoryRepository(),

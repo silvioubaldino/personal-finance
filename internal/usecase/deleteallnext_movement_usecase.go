@@ -76,10 +76,8 @@ func (u *Movement) deleteAllNextFromRecurrentChain(ctx context.Context, tx *gorm
 	}
 
 	balances := make(deltaSet)
-	if movement.IsPaid {
-		if err := u.revertBalanceLater(ctx, balances, movement); err != nil {
-			return err
-		}
+	if movement.IsPaid && movement.WalletID != nil {
+		balances[*movement.WalletID] += movement.ReverseAmount()
 	}
 
 	// Delete physical movement before operating on recurrent to avoid FK constraint violation
@@ -92,16 +90,6 @@ func (u *Movement) deleteAllNextFromRecurrentChain(ctx context.Context, tx *gorm
 	}
 
 	return balances.addBalances(ctx, tx, u.walletRepo)
-}
-
-func (u *Movement) revertBalanceLater(ctx context.Context, balances deltaSet, movement *domain.Movement) error {
-	walletID, err := u.checkWalletBalance(ctx, movement.WalletID, movement.ReverseAmount())
-	if err != nil {
-		return fmt.Errorf("error reverting wallet balance: %w", err)
-	}
-
-	balances[*walletID] += movement.ReverseAmount()
-	return nil
 }
 
 func (u *Movement) truncateRecurrentByID(ctx context.Context, tx *gorm.DB, id uuid.UUID, date time.Time) error {
@@ -219,10 +207,8 @@ func (u *Movement) removeMaterializedFrom(ctx context.Context, tx *gorm.DB, recu
 			return fmt.Errorf("error finding movement: %w", err)
 		}
 
-		if locked.IsPaid {
-			if err := u.revertBalanceLater(ctx, balances, &locked); err != nil {
-				return err
-			}
+		if locked.IsPaid && locked.WalletID != nil {
+			balances[*locked.WalletID] += locked.ReverseAmount()
 		}
 
 		if err := u.movementRepo.Delete(ctx, tx, *m.ID); err != nil {

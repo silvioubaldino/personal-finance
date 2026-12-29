@@ -73,3 +73,28 @@ Feature: Update one occurrence of a recurrent movement
       | 2026-02 | -100.00 | no   |
       | 2026-03 | -130.00 | yes  |
       | 2026-04 | -100.00 | no   |
+
+  @paid
+  Scenario: Updating an occurrence keeps a later paid occurrence without duplicating it
+    Given I paid the occurrence of "Gym" in "2026-05"
+    When I update only the occurrence of "Gym" in "2026-03" setting amount to -130.00
+    Then the operation succeeds
+    And the occurrences of "Gym" are:
+      | month   | amount  | paid |
+      | 2026-02 | -100.00 | no   |
+      | 2026-03 | -130.00 | no   |
+      | 2026-04 | -100.00 | no   |
+      | 2026-05 | -100.00 | yes  |
+      | 2026-06 | -100.00 | no   |
+    And the balance of wallet "Checking" is 900.00
+
+  Scenario: Updating an occurrence keeps a later edited occurrence without duplicating it
+    Given I update only the occurrence of "Gym" in "2026-05" setting amount to -150.00
+    When I update only the occurrence of "Gym" in "2026-03" setting amount to -130.00
+    Then the operation succeeds
+    And the occurrences of "Gym" are:
+      | month   | amount  | paid |
+      | 2026-03 | -130.00 | no   |
+      | 2026-04 | -100.00 | no   |
+      | 2026-05 | -150.00 | no   |
+      | 2026-06 | -100.00 | no   |

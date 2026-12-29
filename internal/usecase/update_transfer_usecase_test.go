@@ -125,7 +125,7 @@ func TestUpdateTransfer_Execute(t *testing.T) {
 			},
 			expected: expected{err: ErrTransferPairNotFound},
 		},
-		"should return ErrInsufficientBalance when new amount exceeds origin balance": {
+		"should leave the origin negative when new amount exceeds its balance": {
 			input: input{in: UpdateTransferInput{
 				PairID:              pairID,
 				OriginWalletID:      originWalletID,
@@ -145,11 +145,13 @@ func TestUpdateTransfer_Execute(t *testing.T) {
 				mockWalletRepo.On("FindByID", &originWalletID).Return(originWallet, nil)
 				mockWalletRepo.On("FindByID", &destinationWalletID).Return(destWallet, nil)
 
-				// Balance is checked against the reverted balance (500 + 500), and no wallet
-				// is written when the check rejects the update.
+				mockWalletRepo.On("AddBalance", mock.Anything, &originWalletID, money.Cents(-450000)).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, &destinationWalletID, money.Cents(450000)).Return(nil)
+				mockMovRepo.On("Update", mock.Anything, originID, mock.Anything).Return(domain.Movement{ID: &originID}, nil)
+				mockMovRepo.On("Update", mock.Anything, destID, mock.Anything).Return(domain.Movement{ID: &destID}, nil)
 				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)
 			},
-			expected: expected{err: ErrInsufficientBalance},
+			expected: expected{err: nil},
 		},
 		"should not double-credit the destination when only the amount changes": {
 			input: input{in: UpdateTransferInput{

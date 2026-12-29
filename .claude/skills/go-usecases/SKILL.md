@@ -72,7 +72,7 @@ one, bring it into compliance.
    `domain.Is(err, domain.ErrInvalidInput)` case classify it correctly even before a
    dedicated case exists.
 3. **A known business-rule violation with no dynamic error to wrap** → return the sentinel
-   directly, e.g. `return ErrInsufficientBalance`.
+   directly, e.g. `return ErrDateRequired`.
 - Sentinel errors live in `internal/usecase/usecase_errors.go` as one flat `var (...)`
   block — add new ones there, named `Err{Description}`. After adding one, add a matching
   `case domain.Is(err, usecase.ErrXxx):` in `errors_handler.go::toAPIError` (see the

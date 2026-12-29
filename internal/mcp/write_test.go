@@ -102,7 +102,6 @@ func TestMapWriteErr(t *testing.T) {
 		{"limite de movimentações", fmt.Errorf("x: %w", usecase.ErrMovementLimitReached), "limit_reached"},
 		{"limite de carteiras", usecase.ErrWalletLimitReached, "limit_reached"},
 		{"limite de cartões", usecase.ErrCreditCardLimitReached, "limit_reached"},
-		{"saldo insuficiente", domain.ErrWalletInsufficient, "invalid_input"},
 		{"limite do cartão", domain.ErrCreditLimitInsufficient, "invalid_input"},
 		{"conflito de domínio", domain.ErrConflict, "invalid_input"},
 		{"mesma carteira", usecase.ErrSameWalletTransfer, "invalid_input"},
