@@ -138,10 +138,6 @@ O fallback da fatura deixa de olhar o sinal; o do extrato não muda. No MCP, a m
 
 ## A validar
 
-- **Leitura pelo MCP:** `list_movements` e `get_movement` devolvem o valor em módulo com o `is_income`
-  da categoria. Um estorno em categoria de despesa aparece como saída. O AYD cita o comportamento, mas
-  não define a correção. A prévia do import não tem o problema: usa o sentido da linha.
-- **Edição pelo MCP:** `prepare_movement_update` recalcula o sinal pela categoria. Editar um estorno em
-  categoria de despesa, mesmo só a descrição, troca o crédito por débito.
+- Leitura e edição de estorno pelo MCP: resolvidas na SPEC-020.
 - Estornos já gravados em "Sem categoria (receita)" ficam como estão (fora de escopo no AYD).
 - Qualidade das sugestões do modelo de produção com `is_income` no prompt: não medida.
