@@ -16,11 +16,9 @@ import (
 
 type Repository interface {
 	RecalculateBalance(ctx context.Context, walletID *uuid.UUID) error
-	Add(ctx context.Context, wallet model.Wallet) (model.Wallet, error)
 	FindAll(ctx context.Context) ([]model.Wallet, error)
 	FindByID(ctx context.Context, id *uuid.UUID) (model.Wallet, error)
 	Update(ctx context.Context, id *uuid.UUID, wallet model.Wallet) (model.Wallet, error)
-	Delete(ctx context.Context, id *uuid.UUID) error
 	AddBalance(ctx context.Context, tx *gorm.DB, walletID *uuid.UUID, delta money.Cents) error
 }
 
@@ -62,26 +60,6 @@ func (p PgRepository) RecalculateBalance(ctx context.Context, walletID *uuid.UUI
 				"date_update":   time.Now(),
 			}).Error
 	})
-}
-
-func (p PgRepository) Add(ctx context.Context, wallet model.Wallet) (model.Wallet, error) {
-	userID := ctx.Value(authentication.UserID).(string)
-	now := time.Now()
-	id := uuid.New()
-
-	wallet.ID = &id
-	wallet.DateCreate = now
-	wallet.DateUpdate = now
-	if wallet.InitialDate.IsZero() {
-		wallet.InitialDate = now
-	}
-	wallet.UserID = userID
-	wallet.Balance = wallet.InitialBalance
-	result := p.Gorm.Create(&wallet)
-	if err := result.Error; err != nil {
-		return model.Wallet{}, err
-	}
-	return wallet, nil
 }
 
 func (p PgRepository) FindAll(ctx context.Context) ([]model.Wallet, error) {
@@ -143,14 +121,6 @@ func (p PgRepository) Update(ctx context.Context, id *uuid.UUID, wallet model.Wa
 		return model.Wallet{}, result.Error
 	}
 	return w, nil
-}
-
-func (p PgRepository) Delete(ctx context.Context, id *uuid.UUID) error {
-	userID := ctx.Value(authentication.UserID).(string)
-	if err := p.Gorm.Where("user_id = ?", userID).Delete(&model.Wallet{}, id).Error; err != nil {
-		return err
-	}
-	return nil
 }
 
 func (p PgRepository) AddBalance(ctx context.Context, tx *gorm.DB, walletID *uuid.UUID, delta money.Cents) error {

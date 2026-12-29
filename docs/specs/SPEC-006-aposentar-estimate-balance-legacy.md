@@ -2,15 +2,15 @@
 id: SPEC-006
 type: spec
 title: Aposentar o legacy de Estimate e Balance
-status: draft
+status: superseded
 created: 2026-08-17
-updated: 2026-08-17
+updated: 2026-12-29
 owner: Silvio Ubaldino
 parents: [AYD-005@context]
 children: []
 related: [GLO]
 tags: [estimate, planning, balance, cleanup]
-superseded_by: null
+superseded_by: SPEC-023
 ---
 
 # Spec: Aposentar o legacy de Estimate e Balance (parte deste repo)

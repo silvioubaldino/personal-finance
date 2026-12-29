@@ -57,70 +57,6 @@ func ctxWithUserID() context.Context {
 	return context.WithValue(context.Background(), authentication.UserID, "userID")
 }
 
-func TestPgRepository_Add(t *testing.T) {
-	tt := []struct {
-		name        string
-		inputWallet model.Wallet
-		expectedErr error
-		mockFunc    func() (*sql.DB, sqlmock.Sqlmock, error)
-	}{
-		{
-			name: "success",
-			inputWallet: model.Wallet{
-				Description: walletsMock[0].Description,
-				Balance:     walletsMock[0].Balance,
-				UserID:      walletsMock[0].UserID,
-			},
-			expectedErr: nil,
-			mockFunc: func() (*sql.DB, sqlmock.Sqlmock, error) {
-				db, mock, err := sqlmock.New()
-				require.NoError(t, err)
-				mock.ExpectBegin()
-				mock.ExpectExec(regexp.QuoteMeta(
-					`INSERT INTO "wallets"`)).
-					WillReturnResult(sqlmock.NewResult(1, 1))
-				mock.ExpectCommit()
-				return db, mock, err
-			},
-		},
-		{
-			name: "error",
-			inputWallet: model.Wallet{
-				Description: "Nubank",
-			},
-			expectedErr: errors.New("gorm error"),
-			mockFunc: func() (*sql.DB, sqlmock.Sqlmock, error) {
-				db, mock, err := sqlmock.New()
-				require.NoError(t, err)
-				mock.ExpectBegin()
-				mock.ExpectExec(regexp.QuoteMeta(
-					`INSERT INTO "wallets"`)).
-					WillReturnError(errors.New("gorm error"))
-				mock.ExpectRollback()
-				return db, mock, err
-			},
-		},
-	}
-	for _, tc := range tt {
-		t.Run(tc.name, func(t *testing.T) {
-			db, _, err := tc.mockFunc()
-			require.NoError(t, err)
-			gormDB, err := gorm.Open(postgres.New(postgres.Config{
-				Conn: db,
-			}), &gorm.Config{})
-			require.NoError(t, err)
-			repo := repository.NewPgRepository(gormDB)
-
-			_, err = repo.Add(ctxWithUserID(), tc.inputWallet)
-			if tc.expectedErr != nil {
-				require.Error(t, err)
-			} else {
-				require.NoError(t, err)
-			}
-		})
-	}
-}
-
 func TestPgRepository_FindAll(t *testing.T) {
 	tt := []struct {
 		name            string
@@ -314,63 +250,6 @@ func TestPgRepository_Update(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, tc.expectedWallet.ID, result.ID)
 				require.Equal(t, tc.expectedWallet.Description, result.Description)
-			}
-		})
-	}
-}
-
-func TestPgRepository_Delete(t *testing.T) {
-	tt := []struct {
-		name        string
-		inputID     *uuid.UUID
-		mockedErr   error
-		expectedErr error
-		mockFunc    func() (*sql.DB, sqlmock.Sqlmock, error)
-	}{
-		{
-			name:        "success",
-			inputID:     &rid1,
-			mockedErr:   nil,
-			expectedErr: nil,
-			mockFunc: func() (*sql.DB, sqlmock.Sqlmock, error) {
-				db, mock, err := sqlmock.New()
-				require.NoError(t, err)
-				mock.ExpectExec(regexp.QuoteMeta(
-					`DELETE FROM "wallets" WHERE user_id = $1 AND "wallets"."id" = $2`)).
-					WillReturnResult(sqlmock.NewResult(0, 1))
-				return db, mock, err
-			},
-		},
-		{
-			name:        "gorm error",
-			inputID:     &rid1,
-			mockedErr:   errors.New("gorm error DELETE"),
-			expectedErr: errors.New("gorm error DELETE"),
-			mockFunc: func() (*sql.DB, sqlmock.Sqlmock, error) {
-				db, mock, err := sqlmock.New()
-				require.NoError(t, err)
-				mock.ExpectExec(regexp.QuoteMeta(
-					`DELETE FROM "wallets" WHERE user_id = $1 AND "wallets"."id" = $2`)).
-					WillReturnError(errors.New("gorm error DELETE"))
-				return db, mock, err
-			},
-		},
-	}
-	for _, tc := range tt {
-		t.Run(tc.name, func(t *testing.T) {
-			db, _, err := tc.mockFunc()
-			require.NoError(t, err)
-			gormDB, err := gorm.Open(postgres.New(postgres.Config{
-				Conn: db,
-			}), &gorm.Config{SkipDefaultTransaction: true})
-			require.NoError(t, err)
-			repo := repository.NewPgRepository(gormDB)
-
-			err = repo.Delete(ctxWithUserID(), tc.inputID)
-			if tc.expectedErr != nil {
-				require.Error(t, err)
-			} else {
-				require.NoError(t, err)
 			}
 		})
 	}

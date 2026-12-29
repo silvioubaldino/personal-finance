@@ -46,11 +46,6 @@ func TestRequestsAcceptEitherSideOfThePair(t *testing.T) {
 			err := json.Unmarshal(body, &v)
 			return v.Amount, err
 		}},
-		"legacy estimate sub category": {field: "amount", decode: func(body []byte) (money.Cents, error) {
-			var v model.EstimateSubCategories
-			err := json.Unmarshal(body, &v)
-			return v.Amount, err
-		}},
 		"imported line": {field: "amount", decode: func(body []byte) (money.Cents, error) {
 			var v domain.ExtractedMovement
 			err := json.Unmarshal(body, &v)

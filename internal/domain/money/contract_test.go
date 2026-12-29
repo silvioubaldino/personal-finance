@@ -36,10 +36,8 @@ func TestMoneyResponsesCarryTheCentsPair(t *testing.T) {
 		output.CreditCardWithOpenInvoicesOutput{}, output.InvoiceOutput{},
 		output.InvoiceWithAdvancePaymentsOutput{}, output.DetailedInvoiceOutput{},
 		output.BalanceOutput{}, output.EstimateSummaryOutput{},
-		model.Movement{}, model.RecurrentMovement{}, model.Wallet{}, model.Balance{},
-		model.EstimateCategories{}, model.EstimateSubCategories{},
-		model.MovementOutput{}, model.WalletOutput{}, model.BalanceOutput{},
-		model.OutputEstimateCategories{}, model.OutputEstimateSubCategories{},
+		model.Movement{}, model.RecurrentMovement{}, model.Wallet{},
+		model.MovementOutput{}, model.WalletOutput{},
 	}
 
 	for _, response := range responses {

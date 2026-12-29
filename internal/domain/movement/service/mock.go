@@ -24,11 +24,6 @@ func (s *Mock) FindByID(_ context.Context, id uuid.UUID, userID string) (model.M
 	return args.Get(0).(model.Movement), args.Error(1)
 }
 
-func (s *Mock) FindByPeriod(_ context.Context, period model.Period, userID string) ([]model.Movement, error) {
-	args := s.Called(period, userID)
-	return args.Get(0).([]model.Movement), args.Error(1)
-}
-
 func (s *Mock) Update(_ context.Context, id uuid.UUID, transaction model.Movement, userID string) (model.Movement, error) {
 	args := s.Called(id, transaction, userID)
 	return args.Get(0).(model.Movement), args.Error(1)

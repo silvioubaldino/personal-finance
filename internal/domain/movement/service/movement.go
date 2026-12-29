@@ -20,13 +20,10 @@ import (
 
 type Movement interface {
 	AddSimple(ctx context.Context, transaction model.Movement) (model.Movement, error)
-	FindByPeriod(ctx context.Context, period model.Period) ([]model.Movement, error)
 	Pay(ctx context.Context, id uuid.UUID, date time.Time) (model.Movement, error)
 	RevertPay(ctx context.Context, id uuid.UUID) (model.Movement, error)
 	Update(ctx context.Context, id uuid.UUID, transaction model.Movement) (model.Movement, error)
-	UpdateAllNext(ctx context.Context, id *uuid.UUID, newMovement model.Movement) (model.Movement, error)
 	Delete(ctx context.Context, id uuid.UUID, date time.Time) error
-	DeleteAllNext(ctx context.Context, id uuid.UUID, date time.Time) error
 }
 
 type movement struct {
@@ -93,37 +90,6 @@ func movementType(amount money.Cents) string {
 
 func isCreditCardMovement(movement model.Movement) bool {
 	return string(movement.TypePayment) == "credit_card"
-}
-
-func (s movement) FindByPeriod(ctx context.Context, period model.Period) ([]model.Movement, error) {
-	result, err := s.repo.FindByPeriod(ctx, period)
-	if err != nil {
-		return []model.Movement{}, fmt.Errorf("error to find transactions: %w", err)
-	}
-
-	recurrents, err := s.recurrentRepo.FindByMonth(ctx, period.To)
-	if err != nil {
-		return []model.Movement{}, fmt.Errorf("error to find recurrents: %w", err)
-	}
-
-	recurrentMap := make(map[uuid.UUID]struct{}, len(recurrents))
-	for i, mov := range result {
-		if mov.RecurrentID != nil {
-			result[i].IsRecurrent = true
-			recurrentMap[*mov.RecurrentID] = struct{}{}
-		}
-	}
-
-	for _, recurrent := range recurrents {
-		if _, ok := recurrentMap[*recurrent.ID]; !ok {
-			mov := model.FromRecurrentMovement(recurrent, period.To)
-
-			mov.ID = mov.RecurrentID
-			result = append(result, mov)
-		}
-	}
-
-	return result, nil
 }
 
 func (s movement) Pay(ctx context.Context, id uuid.UUID, date time.Time) (model.Movement, error) {
@@ -223,49 +189,6 @@ func (s movement) Update(ctx context.Context, id uuid.UUID, newMovement model.Mo
 	return result, nil
 }
 
-func (s movement) UpdateAllNext(ctx context.Context, id *uuid.UUID, newMovement model.Movement) (model.Movement, error) {
-	movementFound, err := s.repo.FindByID(ctx, *id)
-	if err != nil {
-		if !errors.Is(err, model.ErrNotFound) {
-			return model.Movement{}, err
-		}
-	}
-	var recurrent model.RecurrentMovement
-	if movementFound.ID != nil {
-		recurrent, err = s.recurrentRepo.FindByID(ctx, *movementFound.RecurrentID)
-		if err != nil {
-			if !errors.Is(err, model.ErrNotFound) {
-				return model.Movement{}, fmt.Errorf("error finding transactions: %w", err)
-			}
-		}
-	} else {
-		recurrent, err = s.recurrentRepo.FindByID(ctx, *id)
-		if err != nil {
-			if !errors.Is(err, model.ErrNotFound) {
-				return model.Movement{}, fmt.Errorf("error finding transactions: %w", err)
-			}
-		}
-	}
-
-	if recurrent.ID != nil {
-		_, err = s.repo.UpdateAllNextRecurrent(ctx, newMovement, movementFound, recurrent)
-		if err != nil {
-			return model.Movement{}, err
-		}
-		return newMovement, nil
-	}
-
-	if movementFound.ID == nil {
-		return model.Movement{}, fmt.Errorf("movement not found")
-	}
-
-	_, err = s.repo.Update(ctx, newMovement, movementFound)
-	if err != nil {
-		return model.Movement{}, fmt.Errorf("error updating transactions: %w", err)
-	}
-	return newMovement, nil
-}
-
 func (s movement) Delete(ctx context.Context, id uuid.UUID, date time.Time) error {
 	movementFound, err := s.repo.FindByID(ctx, id)
 	if err != nil {
@@ -319,59 +242,6 @@ func (s movement) Delete(ctx context.Context, id uuid.UUID, date time.Time) erro
 	}
 
 	err = s.repo.Delete(ctx, id)
-	if err != nil {
-		return fmt.Errorf("error deleting transactions: %w", err)
-	}
-	return nil
-}
-
-func (s movement) DeleteAllNext(ctx context.Context, id uuid.UUID, date time.Time) error {
-	movementFound, err := s.repo.FindByID(ctx, id)
-	if err != nil {
-		if !errors.Is(err, model.ErrNotFound) {
-			return err
-		}
-	}
-	var recurrent model.RecurrentMovement
-	if movementFound.ID != nil {
-		recurrent, err = s.recurrentRepo.FindByID(ctx, *movementFound.RecurrentID)
-		if err != nil {
-			if !errors.Is(err, model.ErrNotFound) {
-				return fmt.Errorf("error finding transactions: %w", err)
-			}
-		}
-	} else {
-		recurrent, err = s.recurrentRepo.FindByID(ctx, id)
-		if err != nil {
-			if !errors.Is(err, model.ErrNotFound) {
-				return fmt.Errorf("error finding transactions: %w", err)
-			}
-		}
-	}
-
-	if recurrent.ID != nil {
-		if date.IsZero() {
-			if movementFound.ID == nil {
-				return fmt.Errorf("date must be informed")
-			}
-			date = *movementFound.Date
-		}
-
-		endDate := model.SetMonthYear(*recurrent.InitialDate, date.Month(), date.Year())
-		recurrent.EndDate = &endDate
-
-		err = s.repo.DeleteAllNextRecurrent(ctx, recurrent.ID, movementFound, recurrent)
-		if err != nil {
-			return err
-		}
-		return nil
-	}
-
-	if movementFound.ID == nil {
-		return fmt.Errorf("movement not found")
-	}
-
-	err = s.repo.Delete(ctx, *movementFound.ID)
 	if err != nil {
 		return fmt.Errorf("error deleting transactions: %w", err)
 	}

@@ -43,10 +43,11 @@ This is a **Go + Gin** REST API for a personal finance app. It uses PostgreSQL v
 
 The codebase has two parallel patterns that coexist during gradual migration:
 
-**Legacy** (older features: movement, wallet, category, balance, estimate):
+**Legacy** (retiring: only the 8 `/movements`, `/wallets` and `/categories` routes older web versions
+still call; do not add to it, see `SPEC-023`):
 ```
-cmd/api/main.go  →  internal/domain/{feature}/service/  →  internal/domain/{feature}/repository/
-                 →  internal/domain/{feature}/api/
+internal/app/app.go  →  internal/domain/{feature}/service/  →  internal/domain/{feature}/repository/
+                     →  internal/domain/{feature}/api/
 ```
 
 **Clean Architecture** (newer features: creditcard, invoice, transfer, subscription, agent, etc.):
@@ -56,7 +57,7 @@ internal/bootstrap/{feature}/setup.go  →  internal/usecase/{feature}_usecase.g
                                         →  internal/infrastructure/repository/{feature}_repository.go
 ```
 
-New features should use the clean architecture path. `cmd/api/main.go` calls `bootstrap.SetupCleanArchComponents()` for new features and manually wires legacy features inline.
+New features should use the clean architecture path. `internal/app/app.go` calls `bootstrap.SetupCleanArchComponents()` for them and wires the legacy ones in `setupLegacyComponents`.
 
 ### Bootstrap & Dependency Injection
 
