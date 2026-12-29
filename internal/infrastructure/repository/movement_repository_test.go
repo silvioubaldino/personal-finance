@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"personal-finance/internal/domain/money"
 	"testing"
 	"time"
 
@@ -73,14 +74,14 @@ func TestMovementRepository_Add(t *testing.T) {
 			},
 			input: fixture.MovementMock(
 				fixture.WithMovementDescription("Test movement with external transaction"),
-				fixture.AsMovementIncome(200.00),
+				fixture.AsMovementIncome(20000),
 			),
 			inputTx: func(repository *MovementRepository) *gorm.DB {
 				return nil
 			},
 			expectedMovement: fixture.MovementMock(
 				fixture.WithMovementDescription("Test movement with external transaction"),
-				fixture.AsMovementIncome(200.00),
+				fixture.AsMovementIncome(20000),
 			),
 			expectedErr: nil,
 		},
@@ -416,7 +417,7 @@ func TestMovementRepository_UpdateOne(t *testing.T) {
 				original := fixture.MovementMock(
 					fixture.WithMovementUserID("user-test-id"),
 					fixture.WithMovementDescription("Original Description"),
-					fixture.AsMovementExpense(100.00),
+					fixture.AsMovementExpense(10000),
 				)
 				dbMovement := FromMovementDomain(original)
 				db.WithContext(ctx).Create(&dbMovement)
@@ -428,13 +429,13 @@ func TestMovementRepository_UpdateOne(t *testing.T) {
 			},
 			updateMovement: fixture.MovementMock(
 				fixture.WithMovementDescription("Updated Description"),
-				fixture.AsMovementExpense(200.00),
+				fixture.AsMovementExpense(20000),
 			),
 			expectedErr: nil,
 			expectedMovement: fixture.MovementMock(
 				fixture.WithMovementUserID("user-test-id"),
 				fixture.WithMovementDescription("Updated Description"),
-				fixture.AsMovementExpense(200.00),
+				fixture.AsMovementExpense(20000),
 			),
 		},
 		"should update movement successfully with external transaction": {
@@ -445,7 +446,7 @@ func TestMovementRepository_UpdateOne(t *testing.T) {
 				original := fixture.MovementMock(
 					fixture.WithMovementUserID("user-test-id"),
 					fixture.WithMovementDescription("Original Description"),
-					fixture.AsMovementExpense(100.00),
+					fixture.AsMovementExpense(10000),
 				)
 				dbMovement := FromMovementDomain(original)
 				db.WithContext(ctx).Create(&dbMovement)
@@ -459,13 +460,13 @@ func TestMovementRepository_UpdateOne(t *testing.T) {
 			},
 			updateMovement: fixture.MovementMock(
 				fixture.WithMovementDescription("Updated Description"),
-				fixture.AsMovementExpense(300.00),
+				fixture.AsMovementExpense(30000),
 			),
 			expectedErr: nil,
 			expectedMovement: fixture.MovementMock(
 				fixture.WithMovementUserID("user-test-id"),
 				fixture.WithMovementDescription("Updated Description"),
-				fixture.AsMovementExpense(300.00),
+				fixture.AsMovementExpense(30000),
 			),
 		},
 		"should return error when movement not found": {
@@ -677,7 +678,7 @@ func TestMovementRepository_FindByInvoiceID(t *testing.T) {
 				movement1 := fixture.MovementMock(
 					fixture.WithMovementUserID("user-test-id"),
 					fixture.WithMovementDescription("Compra 1"),
-					fixture.AsMovementExpense(100.00),
+					fixture.AsMovementExpense(10000),
 				)
 				movement1.CreditCardInfo = &domain.CreditCardMovement{
 					InvoiceID: &invoiceID,
@@ -688,7 +689,7 @@ func TestMovementRepository_FindByInvoiceID(t *testing.T) {
 				movement2 := fixture.MovementMock(
 					fixture.WithMovementUserID("user-test-id"),
 					fixture.WithMovementDescription("Compra 2"),
-					fixture.AsMovementExpense(200.00),
+					fixture.AsMovementExpense(20000),
 				)
 				movement2.ID = &[]uuid.UUID{uuid.New()}[0]
 				movement2.CreditCardInfo = &domain.CreditCardMovement{
@@ -700,7 +701,7 @@ func TestMovementRepository_FindByInvoiceID(t *testing.T) {
 				movement3 := fixture.MovementMock(
 					fixture.WithMovementUserID("other-user"),
 					fixture.WithMovementDescription("Compra 3"),
-					fixture.AsMovementExpense(300.00),
+					fixture.AsMovementExpense(30000),
 				)
 				movement3.ID = &[]uuid.UUID{uuid.New()}[0]
 				movement3.CreditCardInfo = &domain.CreditCardMovement{
@@ -713,7 +714,7 @@ func TestMovementRepository_FindByInvoiceID(t *testing.T) {
 				movement4 := fixture.MovementMock(
 					fixture.WithMovementUserID("user-test-id"),
 					fixture.WithMovementDescription("Compra 4"),
-					fixture.AsMovementExpense(400.00),
+					fixture.AsMovementExpense(40000),
 				)
 				movement4.ID = &[]uuid.UUID{uuid.New()}[0]
 				movement4.CreditCardInfo = &domain.CreditCardMovement{
@@ -792,7 +793,7 @@ func TestMovementRepository_FindByInstallmentGroupFromNumber(t *testing.T) {
 					movement := fixture.MovementMock(
 						fixture.WithMovementUserID("user-test-id"),
 						fixture.WithMovementDescription(fmt.Sprintf("Parcela %d/5", i)),
-						fixture.AsMovementExpense(100.00),
+						fixture.AsMovementExpense(10000),
 						fixture.WithMovementInstallmentGroupID(&groupID),
 					)
 					movement.ID = &[]uuid.UUID{uuid.New()}[0]
@@ -823,7 +824,7 @@ func TestMovementRepository_FindByInstallmentGroupFromNumber(t *testing.T) {
 					movement := fixture.MovementMock(
 						fixture.WithMovementUserID("user-test-id"),
 						fixture.WithMovementDescription(fmt.Sprintf("Parcela %d/3", i)),
-						fixture.AsMovementExpense(100.00),
+						fixture.AsMovementExpense(10000),
 						fixture.WithMovementInstallmentGroupID(&groupID),
 					)
 					movement.ID = &[]uuid.UUID{uuid.New()}[0]
@@ -853,7 +854,7 @@ func TestMovementRepository_FindByInstallmentGroupFromNumber(t *testing.T) {
 					movement := fixture.MovementMock(
 						fixture.WithMovementUserID("other-user"),
 						fixture.WithMovementDescription(fmt.Sprintf("Parcela %d/3", i)),
-						fixture.AsMovementExpense(100.00),
+						fixture.AsMovementExpense(10000),
 						fixture.WithMovementInstallmentGroupID(&groupID),
 					)
 					movement.ID = &[]uuid.UUID{uuid.New()}[0]
@@ -894,7 +895,7 @@ func TestMovementRepository_FindByInstallmentGroupFromNumber(t *testing.T) {
 					movement := fixture.MovementMock(
 						fixture.WithMovementUserID("user-test-id"),
 						fixture.WithMovementDescription(fmt.Sprintf("Parcela %d/5", i)),
-						fixture.AsMovementExpense(100.00),
+						fixture.AsMovementExpense(10000),
 						fixture.WithMovementInstallmentGroupID(&groupID),
 					)
 					movement.ID = &[]uuid.UUID{uuid.New()}[0]
@@ -972,14 +973,14 @@ func TestMovementRepository_FindByInvoiceIDs(t *testing.T) {
 
 				for _, seed := range []struct {
 					description string
-					amount      float64
+					amount      money.Cents
 					invoiceID   uuid.UUID
 					typePayment domain.TypePayment
 				}{
-					{"Compra outubro", 100.00, octoberInvoiceID, domain.TypePaymentCreditCard},
-					{"Compra novembro", 200.00, novemberInvoiceID, domain.TypePaymentCreditCard},
-					{"Remanescente novembro", 50.00, novemberInvoiceID, domain.TypePaymentInvoiceRemainder},
-					{"Compra de outra fatura", 300.00, otherInvoiceID, domain.TypePaymentCreditCard},
+					{"Compra outubro", 10000, octoberInvoiceID, domain.TypePaymentCreditCard},
+					{"Compra novembro", 20000, novemberInvoiceID, domain.TypePaymentCreditCard},
+					{"Remanescente novembro", 5000, novemberInvoiceID, domain.TypePaymentInvoiceRemainder},
+					{"Compra de outra fatura", 30000, otherInvoiceID, domain.TypePaymentCreditCard},
 				} {
 					movement := fixture.MovementMock(
 						fixture.WithMovementUserID("user-test-id"),
@@ -1009,7 +1010,7 @@ func TestMovementRepository_FindByInvoiceIDs(t *testing.T) {
 				purchase := fixture.MovementMock(
 					fixture.WithMovementUserID("user-test-id"),
 					fixture.WithMovementDescription("Compra"),
-					fixture.AsMovementExpense(300.00),
+					fixture.AsMovementExpense(30000),
 					fixture.WithMovementType(domain.TypePaymentCreditCard),
 				)
 				purchase.CreditCardInfo = &domain.CreditCardMovement{InvoiceID: &invoiceID}
@@ -1019,7 +1020,7 @@ func TestMovementRepository_FindByInvoiceIDs(t *testing.T) {
 				payment := fixture.MovementMock(
 					fixture.WithMovementUserID("user-test-id"),
 					fixture.WithMovementDescription("Pagamento da fatura"),
-					fixture.AsMovementExpense(300.00),
+					fixture.AsMovementExpense(30000),
 					fixture.WithMovementType(domain.TypePaymentInvoicePayment),
 				)
 				payment.ID = &[]uuid.UUID{uuid.New()}[0]

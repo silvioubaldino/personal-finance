@@ -441,7 +441,7 @@ func TestInvoiceHandler_AdvancePayment(t *testing.T) {
 	paymentDate := time.Date(2026, 1, 11, 0, 0, 0, 0, time.UTC)
 
 	invoiceWithAdvance := fixture.InvoiceMock().WithAdvancePayments([]domain.InvoiceAdvancePayment{
-		{ID: movementID, PaymentDate: paymentDate, Amount: -150, WalletID: walletID, Description: "Adiantamento da fatura - Card"},
+		{ID: movementID, PaymentDate: paymentDate, Amount: -15000, WalletID: walletID, Description: "Adiantamento da fatura - Card"},
 	})
 
 	tests := map[string]struct {
@@ -458,7 +458,7 @@ func TestInvoiceHandler_AdvancePayment(t *testing.T) {
 			mockSetup: func(mockInv *MockInvoiceUseCase) {
 				date := paymentDate
 				mockInv.On("AdvancePayment", mock.Anything, *validID, usecase.AdvancePaymentInput{
-					Amount: 150, WalletID: walletID, PaymentDate: &date,
+					Amount: 15000, WalletID: walletID, PaymentDate: &date,
 				}).Return(invoiceWithAdvance, nil)
 			},
 			expectedStatus: http.StatusCreated,
@@ -475,7 +475,7 @@ func TestInvoiceHandler_AdvancePayment(t *testing.T) {
 			id:   validID.String(),
 			body: `{"amount":-150}`,
 			mockSetup: func(mockInv *MockInvoiceUseCase) {
-				mockInv.On("AdvancePayment", mock.Anything, *validID, usecase.AdvancePaymentInput{Amount: -150}).
+				mockInv.On("AdvancePayment", mock.Anything, *validID, usecase.AdvancePaymentInput{Amount: -15000}).
 					Return(invoiceWithAdvance, nil)
 			},
 			expectedStatus: http.StatusCreated,

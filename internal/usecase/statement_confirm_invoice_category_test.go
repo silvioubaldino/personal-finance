@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"personal-finance/internal/domain/money"
 	"testing"
 
 	"personal-finance/internal/domain"
@@ -22,8 +23,8 @@ func TestStatementUseCase_ConfirmInvoice_CategoryFallback(t *testing.T) {
 		ID: &invoiceID, CreditCardID: &creditCardID,
 		PeriodStart: mustParseDate("2026-05-01"), PeriodEnd: mustParseDate("2030-01-01"),
 	}
-	card := domain.CreditCard{ID: &creditCardID, ClosingDay: 3, DueDay: 10, CreditLimit: 10000, DefaultWalletID: &walletID}
-	single := func(amount float64, categoryID *uuid.UUID) domain.ExtractedMovement {
+	card := domain.CreditCard{ID: &creditCardID, ClosingDay: 3, DueDay: 10, CreditLimit: 1000000, DefaultWalletID: &walletID}
+	single := func(amount money.Cents, categoryID *uuid.UUID) domain.ExtractedMovement {
 		return domain.ExtractedMovement{Date: "2026-05-12", Description: "LOJA", Amount: amount, CategoryID: categoryID}
 	}
 
@@ -44,23 +45,23 @@ func TestStatementUseCase_ConfirmInvoice_CategoryFallback(t *testing.T) {
 		expected expected
 	}{
 		"should use the expense fallback when a purchase has no category": {
-			input:    input{movement: single(-50, nil)},
+			input:    input{movement: single(-5000, nil)},
 			expected: expected{categories: []uuid.UUID{uncategorized}},
 		},
 		"should use the expense fallback when a refund has no category": {
-			input:    input{movement: single(50, nil)},
+			input:    input{movement: single(5000, nil)},
 			expected: expected{categories: []uuid.UUID{uncategorized}},
 		},
 		"should use the expense fallback on every installment when a purchase has no category": {
-			input:    input{movement: installmentItem("2026-05-12", "TV 01/03", -100, 1, 3)},
+			input:    input{movement: installmentItem("2026-05-12", "TV 01/03", -10000, 1, 3)},
 			expected: expected{categories: []uuid.UUID{uncategorized, uncategorized, uncategorized}},
 		},
 		"should use the expense fallback on every installment when a refund has no category": {
-			input:    input{movement: installmentItem("2026-05-12", "TV 01/03", 100, 1, 3)},
+			input:    input{movement: installmentItem("2026-05-12", "TV 01/03", 10000, 1, 3)},
 			expected: expected{categories: []uuid.UUID{uncategorized, uncategorized, uncategorized}},
 		},
 		"should keep the category when an income one is sent": {
-			input:    input{movement: single(50, &incomeID)},
+			input:    input{movement: single(5000, &incomeID)},
 			expected: expected{categories: []uuid.UUID{incomeID}},
 		},
 	}

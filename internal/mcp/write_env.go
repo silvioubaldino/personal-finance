@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"personal-finance/internal/domain/money"
 	"sort"
 	"time"
 
@@ -30,8 +31,8 @@ type (
 		FindByMonth(ctx context.Context, month int, year int) ([]domain.EstimateCategories, error)
 		AddEstimateCategory(ctx context.Context, category domain.EstimateCategories) (domain.EstimateCategories, error)
 		AddEstimateSubCategory(ctx context.Context, subEstimate domain.EstimateSubCategories) (domain.EstimateSubCategories, error)
-		UpdateEstimateCategoryAmount(ctx context.Context, id *uuid.UUID, amount float64) (domain.EstimateCategories, error)
-		UpdateEstimateSubCategoryAmount(ctx context.Context, id *uuid.UUID, amount float64) (domain.EstimateSubCategories, error)
+		UpdateEstimateCategoryAmount(ctx context.Context, id *uuid.UUID, amount money.Cents) (domain.EstimateCategories, error)
+		UpdateEstimateSubCategoryAmount(ctx context.Context, id *uuid.UUID, amount money.Cents) (domain.EstimateSubCategories, error)
 	}
 	WalletFinder interface {
 		FindAll(ctx context.Context) ([]domain.Wallet, error)
@@ -278,12 +279,12 @@ func (l *lookups) walletName(ctx context.Context, id *uuid.UUID) string {
 
 type trackedWallet struct {
 	name   string
-	before float64
+	before money.Cents
 }
 
 type trackedCard struct {
 	name   string
-	before float64
+	before money.Cents
 }
 
 type effectTracker struct {
@@ -291,13 +292,13 @@ type effectTracker struct {
 	lk       *lookups
 	wallets  map[uuid.UUID]trackedWallet
 	cards    map[uuid.UUID]trackedCard
-	invoices map[uuid.UUID]float64
+	invoices map[uuid.UUID]money.Cents
 }
 
 func (e *writeEnv) tracker(lk *lookups) *effectTracker {
 	return &effectTracker{
 		e: e, lk: lk, wallets: map[uuid.UUID]trackedWallet{}, cards: map[uuid.UUID]trackedCard{},
-		invoices: map[uuid.UUID]float64{},
+		invoices: map[uuid.UUID]money.Cents{},
 	}
 }
 
@@ -328,7 +329,7 @@ func (t *effectTracker) watchCard(ctx context.Context, id uuid.UUID) error {
 	}
 	for _, inv := range open {
 		if inv.ID != nil {
-			t.invoices[*inv.ID] = math.Abs(inv.Amount)
+			t.invoices[*inv.ID] = inv.Amount.Abs()
 		}
 	}
 	return nil
@@ -348,8 +349,8 @@ func (t *effectTracker) effects(ctx context.Context, invoiceIDs []uuid.UUID) ([]
 			return nil, t.e.fail(err)
 		}
 		before := t.wallets[id]
-		if !samePrice(before.before, w.Balance) {
-			out = append(out, newChange("Saldo da carteira "+before.name, brl(before.before), brl(w.Balance)))
+		if before.before != w.Balance {
+			out = append(out, newChange("Saldo da carteira "+before.name, brl(before.before.Float()), brl(w.Balance.Float())))
 		}
 	}
 
@@ -364,8 +365,8 @@ func (t *effectTracker) effects(ctx context.Context, invoiceIDs []uuid.UUID) ([]
 			return nil, t.e.fail(err)
 		}
 		before := t.cards[id]
-		if !samePrice(before.before, c.CreditLimit) {
-			out = append(out, newChange("Limite disponível do cartão "+before.name, brl(before.before), brl(c.CreditLimit)))
+		if before.before != c.CreditLimit {
+			out = append(out, newChange("Limite disponível do cartão "+before.name, brl(before.before.Float()), brl(c.CreditLimit.Float())))
 		}
 	}
 
@@ -401,14 +402,14 @@ func (t *effectTracker) effects(ctx context.Context, invoiceIDs []uuid.UUID) ([]
 			name = Sanitize(a.inv.CreditCard.Name, MaxDescription)
 		}
 		label := fmt.Sprintf("Total da fatura do cartão %s (vence em %s)", name, a.inv.DueDate.Format("02/01/2006"))
-		after := math.Abs(a.inv.Amount)
+		after := a.inv.Amount.Abs()
 		if before, ok := t.invoices[a.id]; ok {
-			if !samePrice(before, after) {
-				out = append(out, newChange(label, brl(before), brl(after)))
+			if before != after {
+				out = append(out, newChange(label, brl(before.Float()), brl(after.Float())))
 			}
 			continue
 		}
-		out = append(out, Change{Label: label, After: strp(brl(after))})
+		out = append(out, Change{Label: label, After: strp(brl(after.Float()))})
 	}
 	return out, nil
 }
@@ -420,14 +421,14 @@ type dupMatch struct {
 
 func (e *writeEnv) findDuplicates(ctx context.Context, amount float64, date time.Time, walletID, cardID *uuid.UUID, transfer bool) ([]dupMatch, error) {
 	from, to := date.AddDate(0, 0, -1).Format(dateLayout), date.AddDate(0, 0, 1).Format(dateLayout)
-	args := []any{e.userID, fmt.Sprintf("%.2f", amount), from, to}
+	args := []any{e.userID, int64(money.FromFloat(amount).Abs()), from, to}
 	scope := ""
 	switch {
 	case cardID != nil:
 		scope = `AND m.invoice_id IN (SELECT i.id FROM invoices i WHERE i.credit_card_id = ? AND i.user_id = m.user_id)`
 		args = append(args, *cardID)
 	case transfer && walletID != nil:
-		scope = `AND m.wallet_id = ? AND m.type_payment = 'internal_transfer' AND m.amount < 0`
+		scope = `AND m.wallet_id = ? AND m.type_payment = 'internal_transfer' AND m.amount_cents < 0`
 		args = append(args, *walletID)
 	case walletID != nil:
 		scope = `AND m.wallet_id = ? AND m.type_payment NOT IN
@@ -439,7 +440,7 @@ func (e *writeEnv) findDuplicates(ctx context.Context, amount float64, date time
 	var rows []dupMatch
 	err := e.svc.Tx.WithContext(ctx).Raw(`
 		SELECT m.description AS description, m.date::text AS date FROM movements m
-		WHERE m.user_id = ? AND ROUND(ABS(m.amount)::numeric, 2) = ?::numeric
+		WHERE m.user_id = ? AND ABS(m.amount_cents) = ?
 		  AND m.date BETWEEN ?::date AND ?::date `+scope+`
 		ORDER BY m.date, m.date_create LIMIT 3`, args...).Scan(&rows).Error
 	if err != nil {

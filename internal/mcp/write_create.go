@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -67,7 +68,7 @@ type movementSnap struct {
 
 func snapOf(m domain.Movement) movementSnap {
 	s := movementSnap{
-		ID: idStr(m.ID), Description: m.Description, Amount: m.Amount, Date: dateStr(m.Date), IsPaid: m.IsPaid,
+		ID: idStr(m.ID), Description: m.Description, Amount: m.Amount.Float(), Date: dateStr(m.Date), IsPaid: m.IsPaid,
 		WalletID: idStr(m.WalletID), CategoryID: idStr(m.CategoryID), SubcategoryID: idStr(m.SubCategoryID),
 		UpdatedAt: m.DateUpdate.UTC().Format(time.RFC3339Nano),
 	}
@@ -195,8 +196,8 @@ type createItem struct {
 	sub       string
 	owner     string
 	ownerName string
-	per       float64
-	total     float64
+	per       money.Cents
+	total     money.Cents
 }
 
 func (e *writeEnv) runCreate(ctx context.Context, a createArgs) (*outcome, error) {
@@ -208,10 +209,10 @@ func (e *writeEnv) runCreate(ctx context.Context, a createArgs) (*outcome, error
 		if err != nil {
 			return nil, indexed("movements", i, err)
 		}
-		it := createItem{arg: arg, cat: cat, sub: lk.subcategoryName(ctx, arg.SubcategoryID), per: arg.Amount, total: arg.Amount}
+		it := createItem{arg: arg, cat: cat, sub: lk.subcategoryName(ctx, arg.SubcategoryID), per: money.FromFloat(arg.Amount), total: money.FromFloat(arg.Amount)}
 		if arg.Installments >= minInstallments {
-			it.per = money(arg.Amount / float64(arg.Installments))
-			it.total = money(it.per * float64(arg.Installments))
+			it.per = it.per.Div(arg.Installments)
+			it.total = it.per * money.Cents(arg.Installments)
 		}
 		switch {
 		case arg.CreditCardID != nil:
@@ -337,17 +338,17 @@ func (e *writeEnv) createWarnings(ctx context.Context, items []createItem) ([]st
 		if it.arg.WalletDefaulted {
 			warnings = append(warnings, fmt.Sprintf("%sCarteira não informada: usei a carteira padrão (%s).", prefix, it.ownerName))
 		}
-		if it.arg.Installments >= minInstallments && !samePrice(it.total, it.arg.Amount) {
+		if it.arg.Installments >= minInstallments && it.total != money.FromFloat(it.arg.Amount) {
 			warnings = append(warnings, fmt.Sprintf("%sO total foi ajustado de %s para %s para dividir em %d parcelas iguais de %s.",
-				prefix, brl(it.arg.Amount), brl(it.total), it.arg.Installments, brl(it.per)))
+				prefix, brl(it.arg.Amount), brl(it.total.Float()), it.arg.Installments, brl(it.per.Float())))
 		}
 		date, _ := time.Parse(dateLayout, it.arg.Date)
-		rows, err := e.findDuplicates(ctx, it.per, date, it.arg.WalletID, it.arg.CreditCardID, false)
+		rows, err := e.findDuplicates(ctx, it.per.Float(), date, it.arg.WalletID, it.arg.CreditCardID, false)
 		if err != nil {
 			return nil, err
 		}
 		if len(rows) > 0 {
-			warnings = append(warnings, duplicateWarning(prefix, rows, it.per, it.owner))
+			warnings = append(warnings, duplicateWarning(prefix, rows, it.per.Float(), it.owner))
 		}
 	}
 	for i := 0; i < n; i++ {
@@ -385,10 +386,10 @@ func sameOwner(a, b movementArg) bool {
 
 func (e *writeEnv) itemText(it createItem) string {
 	text := fmt.Sprintf("%s de %s \"%s\" (%s) em %s, %s",
-		kindWord(it.cat.IsIncome), brl(it.total), it.arg.Description,
+		kindWord(it.cat.IsIncome), brl(it.total.Float()), it.arg.Description,
 		categoryLabel(Sanitize(it.cat.Description, MaxDescription), it.sub), brDate(it.arg.Date), it.owner)
 	if it.arg.Installments >= minInstallments {
-		text += ", " + installmentText(it.arg.Installments, it.per, it.total)
+		text += ", " + installmentText(it.arg.Installments, it.per.Float(), it.total.Float())
 	}
 	if it.arg.CreditCardID == nil {
 		text += ", " + paidWord(it.arg.IsPaid)
@@ -414,7 +415,7 @@ func (e *writeEnv) createChanges(items []createItem) []Change {
 		add := func(label, after string) { out = append(out, createdChange(itemPrefix(i, n, label), after)) }
 		add("Tipo", kindLabel(it.cat.IsIncome))
 		add("Descrição", it.arg.Description)
-		add("Valor", brl(it.total))
+		add("Valor", brl(it.total.Float()))
 		add("Data", brDate(it.arg.Date))
 		add("Categoria", Sanitize(it.cat.Description, MaxDescription))
 		if it.sub != "" {
@@ -427,7 +428,7 @@ func (e *writeEnv) createChanges(items []createItem) []Change {
 			add("Situação", paidLabel(it.arg.IsPaid))
 		}
 		if it.arg.Installments >= minInstallments {
-			add("Parcelas", installmentText(it.arg.Installments, it.per, it.total))
+			add("Parcelas", installmentText(it.arg.Installments, it.per.Float(), it.total.Float()))
 		}
 	}
 	return out

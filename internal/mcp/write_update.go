@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -194,14 +194,14 @@ func (e *writeEnv) runUpdate(ctx context.Context, a updateArgs, before *movement
 	if a.SubcategoryID != nil {
 		next.SubCategoryID = a.SubcategoryID
 	}
-	oldAbs := math.Abs(existing.Amount)
+	oldAbs := existing.Amount.Abs().Float()
 	newAbs := oldAbs
 	if a.Amount != nil {
 		newAbs = *a.Amount
 	}
-	next.Amount = newAbs
+	next.Amount = money.FromFloat(newAbs)
 	if !isIncome {
-		next.Amount = -newAbs
+		next.Amount = -next.Amount
 	}
 	if a.Description != nil {
 		next.Description = *a.Description

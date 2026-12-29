@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -17,7 +17,7 @@ import (
 )
 
 type AdvancePaymentInput struct {
-	Amount               float64
+	Amount               money.Cents
 	WalletID             *uuid.UUID
 	PaymentDate          *time.Time
 	IdempotencyHash      *string
@@ -61,8 +61,8 @@ func (uc Invoice) AdvancePayment(ctx context.Context, invoiceID uuid.UUID, input
 		if err != nil {
 			return err
 		}
-		remaining := domain.RoundCents(invoice.Amount - advancePaid)
-		if remaining >= 0 || centsOf(amount) >= centsOf(remaining) {
+		remaining := invoice.Amount - advancePaid
+		if remaining >= 0 || amount.Abs() >= remaining.Abs() {
 			return fmt.Errorf("advance invoice payment: %w", ErrAdvancePaymentSettlesInvoice)
 		}
 
@@ -195,17 +195,17 @@ func (uc Invoice) findAdvancePayment(invoice domain.Invoice, find func() (domain
 	return movement, nil
 }
 
-func (uc Invoice) advancePaidAmount(ctx context.Context, invoiceID uuid.UUID) (float64, error) {
+func (uc Invoice) advancePaidAmount(ctx context.Context, invoiceID uuid.UUID) (money.Cents, error) {
 	movements, err := uc.movementRepo.FindAdvancePaymentsByInvoiceIDs(ctx, []uuid.UUID{invoiceID})
 	if err != nil {
 		return 0, fmt.Errorf("error finding advance payments: %w", err)
 	}
 
-	var total float64
+	var total money.Cents
 	for _, movement := range movements {
 		total += movement.Amount
 	}
-	return domain.RoundCents(total), nil
+	return total, nil
 }
 
 func (uc Invoice) withAdvancePayment(ctx context.Context, invoice domain.Invoice) (domain.Invoice, error) {
@@ -260,7 +260,7 @@ func withAdvancePayments(ctx context.Context, repo advancePaymentFinder, invoice
 	return result, nil
 }
 
-func buildAdvancePaymentMovement(invoice domain.Invoice, walletID uuid.UUID, amount float64, date time.Time) domain.Movement {
+func buildAdvancePaymentMovement(invoice domain.Invoice, walletID uuid.UUID, amount money.Cents, date time.Time) domain.Movement {
 	defaultCreditCardCategoryID := uuid.MustParse("d47cc960-f08d-480e-bf01-f4ec5ddfcb8b")
 
 	return domain.Movement{
@@ -277,10 +277,6 @@ func buildAdvancePaymentMovement(invoice domain.Invoice, walletID uuid.UUID, amo
 		TypePayment: domain.TypePaymentInvoiceAdvancePayment,
 		CategoryID:  &defaultCreditCardCategoryID,
 	}
-}
-
-func centsOf(value float64) int64 {
-	return int64(math.Round(math.Abs(value) * 100))
 }
 
 func dateOnly(t time.Time) time.Time {

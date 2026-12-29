@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -173,7 +174,7 @@ func (m *MockWalletRepository) Update(_ context.Context, wallet domain.Wallet) (
 	return args.Get(0).(domain.Wallet), args.Error(1)
 }
 
-func (m *MockWalletRepository) AddBalance(_ context.Context, tx *gorm.DB, walletID *uuid.UUID, delta float64) error {
+func (m *MockWalletRepository) AddBalance(_ context.Context, tx *gorm.DB, walletID *uuid.UUID, delta money.Cents) error {
 	args := m.Called(tx, walletID, delta)
 	return args.Error(0)
 }
@@ -273,7 +274,7 @@ func (m *MockCreditCardRepository) Update(_ context.Context, tx *gorm.DB, id uui
 	return args.Get(0).(domain.CreditCard), args.Error(1)
 }
 
-func (m *MockCreditCardRepository) UpdateLimitDelta(_ context.Context, tx *gorm.DB, id uuid.UUID, delta float64) (domain.CreditCard, error) {
+func (m *MockCreditCardRepository) UpdateLimitDelta(_ context.Context, tx *gorm.DB, id uuid.UUID, delta money.Cents) (domain.CreditCard, error) {
 	args := m.Called(tx, id, delta)
 	return args.Get(0).(domain.CreditCard), args.Error(1)
 }
@@ -327,7 +328,7 @@ func (m *MockInvoiceRepository) FindByIDForUpdate(_ context.Context, tx *gorm.DB
 	return args.Get(0).(domain.Invoice), args.Error(1)
 }
 
-func (m *MockInvoiceRepository) AddAmount(_ context.Context, tx *gorm.DB, id uuid.UUID, delta float64) (domain.Invoice, error) {
+func (m *MockInvoiceRepository) AddAmount(_ context.Context, tx *gorm.DB, id uuid.UUID, delta money.Cents) (domain.Invoice, error) {
 	args := m.Called(tx, id, delta)
 	return args.Get(0).(domain.Invoice), args.Error(1)
 }
@@ -351,7 +352,7 @@ func (m *MockInvoice) FindOrCreateInvoiceForMovement(ctx context.Context, invoic
 	return args.Get(0).(domain.Invoice), args.Error(1)
 }
 
-func (m *MockInvoice) UpdateAmount(_ context.Context, id uuid.UUID, amount float64) (domain.Invoice, error) {
+func (m *MockInvoice) UpdateAmount(_ context.Context, id uuid.UUID, amount money.Cents) (domain.Invoice, error) {
 	args := m.Called(id, amount)
 	return args.Get(0).(domain.Invoice), args.Error(1)
 }
@@ -567,12 +568,12 @@ func (m *MockEstimateRepository) AddEstimateSubCategory(_ context.Context, subEs
 	return args.Get(0).(domain.EstimateSubCategories), args.Error(1)
 }
 
-func (m *MockEstimateRepository) UpdateEstimateCategoryAmount(_ context.Context, id *uuid.UUID, amount float64) (domain.EstimateCategories, error) {
+func (m *MockEstimateRepository) UpdateEstimateCategoryAmount(_ context.Context, id *uuid.UUID, amount money.Cents) (domain.EstimateCategories, error) {
 	args := m.Called(id, amount)
 	return args.Get(0).(domain.EstimateCategories), args.Error(1)
 }
 
-func (m *MockEstimateRepository) UpdateEstimateSubCategoryAmount(_ context.Context, id *uuid.UUID, amount float64) (domain.EstimateSubCategories, error) {
+func (m *MockEstimateRepository) UpdateEstimateSubCategoryAmount(_ context.Context, id *uuid.UUID, amount money.Cents) (domain.EstimateSubCategories, error) {
 	args := m.Called(id, amount)
 	return args.Get(0).(domain.EstimateSubCategories), args.Error(1)
 }

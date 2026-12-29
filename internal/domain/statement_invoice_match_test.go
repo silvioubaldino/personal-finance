@@ -36,15 +36,15 @@ func TestIsCardPaymentDescription(t *testing.T) {
 func TestSuggestInvoicePaymentMatch(t *testing.T) {
 	mercadoPago := OpenInvoiceForPayment{
 		InvoiceID: uuid.New(), CreditCardID: uuid.New(), CreditCardName: "Mercado Pago",
-		DueDate: d(2026, 2, 4), RemainingAmount: -1503.90,
+		DueDate: d(2026, 2, 4), RemainingAmount: -150390,
 	}
 	nubank := OpenInvoiceForPayment{
 		InvoiceID: uuid.New(), CreditCardID: uuid.New(), CreditCardName: "Nubank",
-		DueDate: d(2026, 2, 10), RemainingAmount: -800.00,
+		DueDate: d(2026, 2, 10), RemainingAmount: -80000,
 	}
 	nubankNext := OpenInvoiceForPayment{
 		InvoiceID: uuid.New(), CreditCardID: nubank.CreditCardID, CreditCardName: "Nubank",
-		DueDate: d(2026, 3, 10), RemainingAmount: -800.00,
+		DueDate: d(2026, 3, 10), RemainingAmount: -80000,
 	}
 
 	tests := map[string]struct {
@@ -56,103 +56,103 @@ func TestSuggestInvoicePaymentMatch(t *testing.T) {
 		confidence   float64
 	}{
 		"exact remaining amount until due date is a pre-decided settlement": {
-			line:         ExtractedMovement{Date: "2026-02-03", Description: "PAGAMENTO FATURA", Amount: -1503.90},
+			line:         ExtractedMovement{Date: "2026-02-03", Description: "PAGAMENTO FATURA", Amount: -150390},
 			invoices:     []OpenInvoiceForPayment{mercadoPago},
 			expectedID:   mercadoPago.InvoiceID,
 			expectedKind: InvoicePaymentKindSettlement,
 			confidence:   InvoicePaymentMatchConfidenceHigh,
 		},
 		"exact remaining amount up to 5 days after due date is still a settlement": {
-			line:         ExtractedMovement{Date: "2026-02-09", Description: "PAGAMENTO FATURA", Amount: -1503.90},
+			line:         ExtractedMovement{Date: "2026-02-09", Description: "PAGAMENTO FATURA", Amount: -150390},
 			invoices:     []OpenInvoiceForPayment{mercadoPago},
 			expectedID:   mercadoPago.InvoiceID,
 			expectedKind: InvoicePaymentKindSettlement,
 			confidence:   InvoicePaymentMatchConfidenceHigh,
 		},
 		"exact remaining amount 6 days after due date is not matched": {
-			line:        ExtractedMovement{Date: "2026-02-10", Description: "PAGAMENTO FATURA", Amount: -1503.90},
+			line:        ExtractedMovement{Date: "2026-02-10", Description: "PAGAMENTO FATURA", Amount: -150390},
 			invoices:    []OpenInvoiceForPayment{mercadoPago},
 			expectedNil: true,
 		},
 		"one cent of tolerance on the settlement amount": {
-			line:         ExtractedMovement{Date: "2026-02-03", Description: "PAGAMENTO FATURA", Amount: -1503.91},
+			line:         ExtractedMovement{Date: "2026-02-03", Description: "PAGAMENTO FATURA", Amount: -150391},
 			invoices:     []OpenInvoiceForPayment{mercadoPago},
 			expectedID:   mercadoPago.InvoiceID,
 			expectedKind: InvoicePaymentKindSettlement,
 			confidence:   InvoicePaymentMatchConfidenceHigh,
 		},
 		"two cents above the remaining is beyond the tolerance": {
-			line:        ExtractedMovement{Date: "2026-02-03", Description: "PAGAMENTO FATURA", Amount: -1503.92},
+			line:        ExtractedMovement{Date: "2026-02-03", Description: "PAGAMENTO FATURA", Amount: -150392},
 			invoices:    []OpenInvoiceForPayment{mercadoPago},
 			expectedNil: true,
 		},
 		"lower amount flagged by the model is a suggested advance": {
-			line:         ExtractedMovement{Date: "2026-01-11", Description: "PIX MERCADO PAGO FATURA", Amount: -150.00, IsCardPayment: true},
+			line:         ExtractedMovement{Date: "2026-01-11", Description: "PIX MERCADO PAGO FATURA", Amount: -15000, IsCardPayment: true},
 			invoices:     []OpenInvoiceForPayment{mercadoPago},
 			expectedID:   mercadoPago.InvoiceID,
 			expectedKind: InvoicePaymentKindAdvance,
 			confidence:   InvoicePaymentMatchConfidenceMedium,
 		},
 		"lower amount with a card payment phrase is a suggested advance": {
-			line:         ExtractedMovement{Date: "2026-01-11", Description: "PAG FAT CARTAO", Amount: -150.00},
+			line:         ExtractedMovement{Date: "2026-01-11", Description: "PAG FAT CARTAO", Amount: -15000},
 			invoices:     []OpenInvoiceForPayment{mercadoPago},
 			expectedID:   mercadoPago.InvoiceID,
 			expectedKind: InvoicePaymentKindAdvance,
 			confidence:   InvoicePaymentMatchConfidenceMedium,
 		},
 		"lower amount with the card name in the description is a suggested advance": {
-			line:         ExtractedMovement{Date: "2026-01-11", Description: "PIX MERCADO PAGO", Amount: -150.00},
+			line:         ExtractedMovement{Date: "2026-01-11", Description: "PIX MERCADO PAGO", Amount: -15000},
 			invoices:     []OpenInvoiceForPayment{mercadoPago},
 			expectedID:   mercadoPago.InvoiceID,
 			expectedKind: InvoicePaymentKindAdvance,
 			confidence:   InvoicePaymentMatchConfidenceMedium,
 		},
 		"advance after the due date is not matched": {
-			line:        ExtractedMovement{Date: "2026-02-05", Description: "PAGAMENTO FATURA", Amount: -150.00},
+			line:        ExtractedMovement{Date: "2026-02-05", Description: "PAGAMENTO FATURA", Amount: -15000},
 			invoices:    []OpenInvoiceForPayment{mercadoPago},
 			expectedNil: true,
 		},
 		"amount above the remaining is not matched": {
-			line:        ExtractedMovement{Date: "2026-02-03", Description: "PAGAMENTO FATURA", Amount: -2000.00},
+			line:        ExtractedMovement{Date: "2026-02-03", Description: "PAGAMENTO FATURA", Amount: -200000},
 			invoices:    []OpenInvoiceForPayment{mercadoPago},
 			expectedNil: true,
 		},
 		"no textual signal means no match even when the amount coincides": {
-			line:        ExtractedMovement{Date: "2026-02-03", Description: "ALUGUEL", Amount: -1503.90},
+			line:        ExtractedMovement{Date: "2026-02-03", Description: "ALUGUEL", Amount: -150390},
 			invoices:    []OpenInvoiceForPayment{mercadoPago},
 			expectedNil: true,
 		},
 		"income lines are never matched": {
-			line:        ExtractedMovement{Date: "2026-02-03", Description: "PAGAMENTO FATURA ESTORNO", Amount: 1503.90},
+			line:        ExtractedMovement{Date: "2026-02-03", Description: "PAGAMENTO FATURA ESTORNO", Amount: 150390},
 			invoices:    []OpenInvoiceForPayment{mercadoPago},
 			expectedNil: true,
 		},
 		"invalid date is not matched": {
-			line:        ExtractedMovement{Date: "03/02/2026", Description: "PAGAMENTO FATURA", Amount: -1503.90},
+			line:        ExtractedMovement{Date: "03/02/2026", Description: "PAGAMENTO FATURA", Amount: -150390},
 			invoices:    []OpenInvoiceForPayment{mercadoPago},
 			expectedNil: true,
 		},
 		"no open invoices means no match": {
-			line:        ExtractedMovement{Date: "2026-02-03", Description: "PAGAMENTO FATURA", Amount: -1503.90},
+			line:        ExtractedMovement{Date: "2026-02-03", Description: "PAGAMENTO FATURA", Amount: -150390},
 			invoices:    nil,
 			expectedNil: true,
 		},
 		"with two candidates the nearest due date wins": {
-			line:         ExtractedMovement{Date: "2026-02-09", Description: "PAGAMENTO FATURA", Amount: -100.00},
+			line:         ExtractedMovement{Date: "2026-02-09", Description: "PAGAMENTO FATURA", Amount: -10000},
 			invoices:     []OpenInvoiceForPayment{mercadoPago, nubankNext, nubank},
 			expectedID:   nubank.InvoiceID,
 			expectedKind: InvoicePaymentKindAdvance,
 			confidence:   InvoicePaymentMatchConfidenceMedium,
 		},
 		"the card name in the description wins over a nearer due date": {
-			line:         ExtractedMovement{Date: "2026-02-03", Description: "PAGAMENTO FATURA NUBANK", Amount: -100.00},
+			line:         ExtractedMovement{Date: "2026-02-03", Description: "PAGAMENTO FATURA NUBANK", Amount: -10000},
 			invoices:     []OpenInvoiceForPayment{mercadoPago, nubank},
 			expectedID:   nubank.InvoiceID,
 			expectedKind: InvoicePaymentKindAdvance,
 			confidence:   InvoicePaymentMatchConfidenceMedium,
 		},
 		"an already covered invoice (zero remaining) is skipped": {
-			line: ExtractedMovement{Date: "2026-02-03", Description: "PAGAMENTO FATURA", Amount: -100.00},
+			line: ExtractedMovement{Date: "2026-02-03", Description: "PAGAMENTO FATURA", Amount: -10000},
 			invoices: []OpenInvoiceForPayment{{
 				InvoiceID: uuid.New(), CreditCardID: uuid.New(), CreditCardName: "Zero",
 				DueDate: d(2026, 2, 4), RemainingAmount: 0,
@@ -182,16 +182,16 @@ func TestSuggestInvoicePaymentMatch(t *testing.T) {
 func TestSuggestInvoicePaymentMatch_FillsDisplayFields(t *testing.T) {
 	invoice := OpenInvoiceForPayment{
 		InvoiceID: uuid.New(), CreditCardID: uuid.New(), CreditCardName: "Mercado Pago",
-		DueDate: time.Date(2026, 2, 4, 0, 0, 0, 0, time.UTC), RemainingAmount: -1503.90,
+		DueDate: time.Date(2026, 2, 4, 0, 0, 0, 0, time.UTC), RemainingAmount: -150390,
 	}
 
 	match := SuggestInvoicePaymentMatch(
-		ExtractedMovement{Date: "2026-01-11", Description: "PIX", Amount: -150, IsCardPayment: true},
+		ExtractedMovement{Date: "2026-01-11", Description: "PIX", Amount: -15000, IsCardPayment: true},
 		[]OpenInvoiceForPayment{invoice},
 	)
 
 	assert.Equal(t, &InvoicePaymentMatch{
 		InvoiceID: invoice.InvoiceID, CreditCardID: invoice.CreditCardID, CreditCardName: "Mercado Pago",
-		DueDate: "2026-02-04", RemainingAmount: -1503.90, Kind: InvoicePaymentKindAdvance, Confidence: 0.7,
+		DueDate: "2026-02-04", RemainingAmount: -150390, Kind: InvoicePaymentKindAdvance, Confidence: 0.7,
 	}, match)
 }

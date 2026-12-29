@@ -17,7 +17,7 @@ func TestMovement_ensureCreditCardPurchasesNotFrozen(t *testing.T) {
 
 	purchase := func(invoiceID uuid.UUID, isPaid bool) domain.Movement {
 		m := fixture.MovementMock(
-			fixture.AsMovementExpense(100.0),
+			fixture.AsMovementExpense(10000),
 			fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 			fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 			fixture.WithMovementIsPaid(isPaid),

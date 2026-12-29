@@ -1,6 +1,7 @@
 package fixture
 
 import (
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -21,7 +22,7 @@ func InvoiceMock(options ...InvoiceMockOption) domain.Invoice {
 		PeriodStart:  time.Date(2023, 10, 1, 0, 0, 0, 0, time.UTC),
 		PeriodEnd:    time.Date(2023, 10, 31, 0, 0, 0, 0, time.UTC),
 		DueDate:      time.Date(2023, 10, 22, 0, 0, 0, 0, time.UTC),
-		Amount:       -1500.0,
+		Amount:       -150000,
 		IsPaid:       false,
 		UserID:       "user-test-id",
 		DateCreate:   now,
@@ -60,7 +61,7 @@ func WithInvoiceDueDate(dueDate time.Time) InvoiceMockOption {
 	}
 }
 
-func WithInvoiceAmount(amount float64) InvoiceMockOption {
+func WithInvoiceAmount(amount money.Cents) InvoiceMockOption {
 	return func(i *domain.Invoice) {
 		i.Amount = amount
 	}
@@ -93,7 +94,7 @@ func DetailedInvoiceMock(options ...DetailedInvoiceMockOption) domain.DetailedIn
 		Invoice: InvoiceMock(),
 		Movements: []domain.Movement{
 			MovementMock(),
-			MovementMock(WithMovementAmount(-200.0)),
+			MovementMock(WithMovementAmount(-20000)),
 		},
 	}
 

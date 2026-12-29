@@ -3,6 +3,7 @@ package gateway
 import (
 	"encoding/json"
 	"fmt"
+	"personal-finance/internal/domain/money"
 	"strings"
 	"testing"
 
@@ -17,7 +18,7 @@ func TestParseExtractionResponse_PrintedSign(t *testing.T) {
 			response string
 		}
 		expected struct {
-			amounts []float64
+			amounts []money.Cents
 			err     error
 		}
 	)
@@ -31,19 +32,19 @@ func TestParseExtractionResponse_PrintedSign(t *testing.T) {
 		"should turn the Inter plus line into credit": {
 			input: input{response: `{"document_type":"invoice","movements":[
 				{"date":"2026-07-01","description":"ESTORNO","amount":-35.90,"amount_text":"+ R$ 35,90"}]}`},
-			expected: expected{amounts: []float64{35.90}},
+			expected: expected{amounts: []money.Cents{3590}},
 		},
 		"should fix swapped signs on a statement": {
 			input: input{response: "```json\n" + `{"document_type":"statement","movements":[
 				{"date":"2026-07-01","description":"ENTRADA","amount":-50,"amount_text":"+ R$ 50,00"},
 				{"date":"2026-07-02","description":"SAIDA","amount":20,"amount_text":"- R$ 20,00"}]}` + "\n```"},
-			expected: expected{amounts: []float64{50, -20}},
+			expected: expected{amounts: []money.Cents{5000, -2000}},
 		},
 		"should keep the model amount of invoice purchases": {
 			input: input{response: `{"document_type":"invoice","movements":[
 				{"date":"2026-07-01","description":"COMPRA","amount":-80,"amount_text":"R$ 80,00"},
 				{"date":"2026-07-02","description":"COMPRA","amount":-80,"amount_text":"- R$ 80,00"}]}`},
-			expected: expected{amounts: []float64{-80, -80}},
+			expected: expected{amounts: []money.Cents{-8000, -8000}},
 		},
 		"should keep the model amount when amount_text is missing or not a string": {
 			input: input{response: `{"document_type":"statement","movements":[
@@ -52,7 +53,7 @@ func TestParseExtractionResponse_PrintedSign(t *testing.T) {
 				{"date":"2026-07-01","description":"C","amount":-3,"amount_text":null},
 				{"date":"2026-07-01","description":"D","amount":-4,"amount_text":{"value":"+ 4"}},
 				{"date":"2026-07-01","description":"E","amount":-5,"amount_text":["+ 5"]}]}`},
-			expected: expected{amounts: []float64{-1, -2, -3, -4, -5}},
+			expected: expected{amounts: []money.Cents{-100, -200, -300, -400, -500}},
 		},
 	}
 
@@ -151,8 +152,8 @@ func TestSelectPrompt_AmountText(t *testing.T) {
 	}
 }
 
-func amountsOf(result domain.StatementExtractResult) []float64 {
-	var amounts []float64
+func amountsOf(result domain.StatementExtractResult) []money.Cents {
+	var amounts []money.Cents
 	for _, m := range result.Movements {
 		amounts = append(amounts, m.Amount)
 	}

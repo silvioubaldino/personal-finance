@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -13,12 +14,12 @@ import (
 )
 
 type TransferInput struct {
-	OriginWalletID      uuid.UUID `json:"origin_wallet_id"`
-	DestinationWalletID uuid.UUID `json:"destination_wallet_id"`
-	Amount              float64   `json:"amount"`
-	Date                time.Time `json:"date"`
-	Description         string    `json:"description"`
-	IsPaid              bool      `json:"is_paid"`
+	OriginWalletID      uuid.UUID   `json:"origin_wallet_id"`
+	DestinationWalletID uuid.UUID   `json:"destination_wallet_id"`
+	Amount              money.Cents `json:"amount_cents"`
+	Date                time.Time   `json:"date"`
+	Description         string      `json:"description"`
+	IsPaid              bool        `json:"is_paid"`
 }
 
 type TransferOutput struct {

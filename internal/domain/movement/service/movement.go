@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"personal-finance/internal/domain/money"
 	"strconv"
 	"time"
 
@@ -83,7 +84,7 @@ func (s movement) AddSimple(ctx context.Context, movement model.Movement) (model
 	return CreatedMovement, nil
 }
 
-func movementType(amount float64) string {
+func movementType(amount money.Cents) string {
 	if amount > 0 {
 		return "income"
 	}

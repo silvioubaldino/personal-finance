@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"personal-finance/internal/domain/money"
 	"testing"
 
 	"personal-finance/internal/domain"
@@ -31,13 +32,13 @@ func TestDeleteTransfer_Execute(t *testing.T) {
 		"should delete both legs and revert balances when transfer is paid": {
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
 				pair := domain.MovementList{
-					{ID: &originID, Amount: -500, WalletID: &originWalletID, IsPaid: true, TypePayment: domain.TypePaymentInternalTransfer, PairID: &pairID},
-					{ID: &destID, Amount: 500, WalletID: &destinationWalletID, IsPaid: true, TypePayment: domain.TypePaymentInternalTransfer, PairID: &pairID},
+					{ID: &originID, Amount: -50000, WalletID: &originWalletID, IsPaid: true, TypePayment: domain.TypePaymentInternalTransfer, PairID: &pairID},
+					{ID: &destID, Amount: 50000, WalletID: &destinationWalletID, IsPaid: true, TypePayment: domain.TypePaymentInternalTransfer, PairID: &pairID},
 				}
 				mockMovRepo.On("FindByPairIDForUpdate", mock.Anything, pairID).Return(pair, nil)
 
-				mockWalletRepo.On("AddBalance", mock.Anything, &originWalletID, 500.0).Return(nil)
-				mockWalletRepo.On("AddBalance", mock.Anything, &destinationWalletID, -500.0).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, &originWalletID, money.Cents(50000)).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, &destinationWalletID, money.Cents(-50000)).Return(nil)
 
 				mockMovRepo.On("Delete", mock.Anything, originID).Return(nil)
 				mockMovRepo.On("Delete", mock.Anything, destID).Return(nil)
@@ -49,8 +50,8 @@ func TestDeleteTransfer_Execute(t *testing.T) {
 		"should delete both legs without touching balances when transfer is not paid": {
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
 				pair := domain.MovementList{
-					{ID: &originID, Amount: -500, WalletID: &originWalletID, IsPaid: false, TypePayment: domain.TypePaymentInternalTransfer, PairID: &pairID},
-					{ID: &destID, Amount: 500, WalletID: &destinationWalletID, IsPaid: false, TypePayment: domain.TypePaymentInternalTransfer, PairID: &pairID},
+					{ID: &originID, Amount: -50000, WalletID: &originWalletID, IsPaid: false, TypePayment: domain.TypePaymentInternalTransfer, PairID: &pairID},
+					{ID: &destID, Amount: 50000, WalletID: &destinationWalletID, IsPaid: false, TypePayment: domain.TypePaymentInternalTransfer, PairID: &pairID},
 				}
 				mockMovRepo.On("FindByPairIDForUpdate", mock.Anything, pairID).Return(pair, nil)
 
@@ -64,7 +65,7 @@ func TestDeleteTransfer_Execute(t *testing.T) {
 		"should return ErrTransferPairNotFound when pair has less than two movements": {
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
 				mockMovRepo.On("FindByPairIDForUpdate", mock.Anything, pairID).Return(domain.MovementList{
-					{ID: &originID, Amount: -500, TypePayment: domain.TypePaymentInternalTransfer, PairID: &pairID},
+					{ID: &originID, Amount: -50000, TypePayment: domain.TypePaymentInternalTransfer, PairID: &pairID},
 				}, nil)
 				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)
 			},
@@ -73,8 +74,8 @@ func TestDeleteTransfer_Execute(t *testing.T) {
 		"should return ErrMovementNotInternalTransfer when a leg is not an internal transfer": {
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
 				pair := domain.MovementList{
-					{ID: &originID, Amount: -500, TypePayment: domain.TypePaymentMoney, PairID: &pairID},
-					{ID: &destID, Amount: 500, TypePayment: domain.TypePaymentInternalTransfer, PairID: &pairID},
+					{ID: &originID, Amount: -50000, TypePayment: domain.TypePaymentMoney, PairID: &pairID},
+					{ID: &destID, Amount: 50000, TypePayment: domain.TypePaymentInternalTransfer, PairID: &pairID},
 				}
 				mockMovRepo.On("FindByPairIDForUpdate", mock.Anything, pairID).Return(pair, nil)
 				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)

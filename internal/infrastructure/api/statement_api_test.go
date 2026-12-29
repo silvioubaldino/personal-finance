@@ -24,7 +24,7 @@ func (m *classifyUsecaseMock) Classify(_ context.Context, input domain.Statement
 }
 
 func TestStatementHandler_Classify(t *testing.T) {
-	movements := []domain.ExtractedMovement{{Description: "ESTORNO", Amount: 30}}
+	movements := []domain.ExtractedMovement{{Description: "ESTORNO", Amount: 3000}}
 
 	type (
 		input struct {

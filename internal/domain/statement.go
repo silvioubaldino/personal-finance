@@ -2,8 +2,9 @@ package domain
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
-	"math"
+	"personal-finance/internal/domain/money"
 	"regexp"
 	"strconv"
 	"strings"
@@ -60,11 +61,11 @@ const (
 	ExclusionReasonAdvancePayment    = "advance_payment"
 )
 
-// InvoiceTotalTolerance é a folga (em reais) ao comparar a soma dos itens com o
-// total declarado na fatura — absorve arredondamento de ponto flutuante.
-const InvoiceTotalTolerance = 0.01
+// InvoiceTotalTolerance é a folga ao comparar a soma dos itens com o total
+// declarado na fatura.
+const InvoiceTotalTolerance money.Cents = 1
 
-// InstallmentAmountTolerance é a folga (em reais) ao comparar o valor de um item
+// InstallmentAmountTolerance é a folga ao comparar o valor de um item
 // extraído com o da parcela já registrada no app (AYD-004 §"Assinatura do match").
 // O banco distribui o arredondamento do parcelamento entre as parcelas, então
 // parcelas da mesma compra diferem por centavos — tipicamente R$ 0,01, e no
@@ -72,7 +73,7 @@ const InvoiceTotalTolerance = 0.01
 // cobre essa variação sem afrouxar a assinatura a ponto de colar duas compras
 // distintas de valor parecido: o total de parcelas e a raiz da descrição
 // continuam tendo de bater.
-const InstallmentAmountTolerance = 0.05
+const InstallmentAmountTolerance money.Cents = 5
 
 // Níveis de confiança do match de parcela (AYD-004 §"Assinatura do match").
 // Alta vem pré-vinculada; média vira sugestão; nenhuma cai no caminho de criação.
@@ -93,17 +94,19 @@ const (
 
 // ExtractWarning é um aviso não-fatal retornado na extração (ex.: divergência de tipo).
 type ExtractWarning struct {
-	Type          string `json:"type"`
-	MovementIndex *int   `json:"movement_index,omitempty"`
-	Expected      string `json:"expected,omitempty"`
-	Detected      string `json:"detected,omitempty"`
+	Type          string       `json:"type"`
+	MovementIndex *int         `json:"movement_index,omitempty"`
+	Expected      string       `json:"expected,omitempty"`
+	Detected      string       `json:"detected,omitempty"`
+	ExpectedCents *money.Cents `json:"expected_cents,omitempty"`
+	DetectedCents *money.Cents `json:"detected_cents,omitempty"`
 }
 
 // InvoiceMeta contém os metadados da fatura extraídos pelo modelo de visão.
 type InvoiceMeta struct {
-	ClosingDate *string  `json:"closing_date,omitempty"`
-	DueDate     *string  `json:"due_date,omitempty"`
-	TotalAmount *float64 `json:"total_amount,omitempty"`
+	ClosingDate *string      `json:"closing_date,omitempty"`
+	DueDate     *string      `json:"due_date,omitempty"`
+	TotalAmount *money.Cents `json:"total_amount,omitempty"`
 }
 
 // InstallmentMatch é a série de parcelas já registrada no app que corresponde ao
@@ -111,19 +114,19 @@ type InvoiceMeta struct {
 // devolvendo InstallmentGroupID no confirm-invoice (AYD-004 §"Parcelas já
 // registradas no app").
 type InstallmentMatch struct {
-	InstallmentGroupID uuid.UUID `json:"installment_group_id"`
-	MovementID         uuid.UUID `json:"movement_id"`
-	Description        string    `json:"description"`
-	InstallmentNumber  int       `json:"installment_number"`
-	TotalInstallments  int       `json:"total_installments"`
-	Amount             float64   `json:"amount"`
-	Confidence         float64   `json:"confidence"`
+	InstallmentGroupID uuid.UUID   `json:"installment_group_id"`
+	MovementID         uuid.UUID   `json:"movement_id"`
+	Description        string      `json:"description"`
+	InstallmentNumber  int         `json:"installment_number"`
+	TotalInstallments  int         `json:"total_installments"`
+	Amount             money.Cents `json:"amount"`
+	Confidence         float64     `json:"confidence"`
 }
 
 type ExtractedMovement struct {
 	Date              string      `json:"date"`
 	Description       string      `json:"description"`
-	Amount            float64     `json:"amount"`
+	Amount            money.Cents `json:"amount"`
 	TypePayment       TypePayment `json:"type_payment,omitempty"`
 	RecurrenceID      *uuid.UUID  `json:"recurrence_id,omitempty"`
 	CategoryID        *uuid.UUID  `json:"category_id,omitempty"`
@@ -148,13 +151,13 @@ type ExtractedMovement struct {
 }
 
 type InvoicePaymentMatch struct {
-	InvoiceID       uuid.UUID `json:"invoice_id"`
-	CreditCardID    uuid.UUID `json:"credit_card_id"`
-	CreditCardName  string    `json:"credit_card_name"`
-	DueDate         string    `json:"due_date"`
-	RemainingAmount float64   `json:"remaining_amount"`
-	Kind            string    `json:"kind"`
-	Confidence      float64   `json:"confidence"`
+	InvoiceID       uuid.UUID   `json:"invoice_id"`
+	CreditCardID    uuid.UUID   `json:"credit_card_id"`
+	CreditCardName  string      `json:"credit_card_name"`
+	DueDate         string      `json:"due_date"`
+	RemainingAmount money.Cents `json:"remaining_amount"`
+	Kind            string      `json:"kind"`
+	Confidence      float64     `json:"confidence"`
 }
 
 type InvoicePaymentLink struct {
@@ -225,14 +228,14 @@ func NormalizeDescription(desc string) string {
 
 // ComputeIdempotencyHash calcula o hash de idempotência para um movimento importado.
 // scopeKey é o identificador do escopo (walletID ou creditCardID em formato string).
-func ComputeIdempotencyHash(userID, scopeKey string, date time.Time, amount float64, description string) string {
+func ComputeIdempotencyHash(userID, scopeKey string, date time.Time, amount money.Cents, description string) string {
 	return ComputeIdempotencyHashWithOrdinal(userID, scopeKey, date, amount, description, 1)
 }
 
 // O ordinal 1 não entra no hash; linhas idênticas do mesmo documento recebem ordinais distintos.
-func ComputeIdempotencyHashWithOrdinal(userID, scopeKey string, date time.Time, amount float64, description string, ordinal int) string {
+func ComputeIdempotencyHashWithOrdinal(userID, scopeKey string, date time.Time, amount money.Cents, description string, ordinal int) string {
 	dateStr := date.Format("2006-01-02")
-	data := fmt.Sprintf("%s|%s|%s|%.2f|%s", userID, scopeKey, dateStr, amount, IdempotencyDescriptionKey(description))
+	data := fmt.Sprintf("%s|%s|%s|%s|%s", userID, scopeKey, dateStr, amount.Decimal(), IdempotencyDescriptionKey(description))
 	if ordinal > 1 {
 		data += fmt.Sprintf("|#%d", ordinal)
 	}
@@ -245,11 +248,11 @@ func IdempotencyDescriptionKey(description string) string {
 	return strings.ReplaceAll(NormalizeDescription(description), " ", "")
 }
 
-func IdenticalLineOrdinals(dates []time.Time, amounts []float64, descriptions []string) []int {
+func IdenticalLineOrdinals(dates []time.Time, amounts []money.Cents, descriptions []string) []int {
 	seen := make(map[string]int, len(dates))
 	ordinals := make([]int, len(dates))
 	for i := range dates {
-		key := fmt.Sprintf("%s|%.2f|%s", dates[i].Format("2006-01-02"), amounts[i], IdempotencyDescriptionKey(descriptions[i]))
+		key := fmt.Sprintf("%s|%s|%s", dates[i].Format("2006-01-02"), amounts[i].Decimal(), IdempotencyDescriptionKey(descriptions[i]))
 		seen[key]++
 		ordinals[i] = seen[key]
 	}
@@ -324,7 +327,7 @@ func IsInvoicePaymentDescription(description string) bool {
 //
 // Sem referência (cartão não informado, fatura anterior inexistente no app), toda
 // linha vira quitação — o caso mais comum, e o usuário ajusta na revisão.
-func ClassifyInvoicePaymentLines(amounts []float64, previousPaid *float64) []string {
+func ClassifyInvoicePaymentLines(amounts []money.Cents, previousPaid *money.Cents) []string {
 	reasons := make([]string, len(amounts))
 	matched := false
 	for i, amount := range amounts {
@@ -341,15 +344,15 @@ func ClassifyInvoicePaymentLines(amounts []float64, previousPaid *float64) []str
 	return reasons
 }
 
-func InvoiceTotalReconciles(sum, declared float64) bool {
-	return math.Abs(math.Abs(sum)-math.Abs(declared)) <= InvoiceTotalTolerance
+func InvoiceTotalReconciles(sum, declared money.Cents) bool {
+	return (sum.Abs() - declared.Abs()).Abs() <= InvoiceTotalTolerance
 }
 
 var printedValueRegex = regexp.MustCompile(
 	`(?:([+−–-]) ?)?(?:(?:R\$|US\$) ?)?(?:([+−–-]) ?)?\d+(?:[.,]\d+)*(?: ?([+−–-]))?(?: ?[CDcd])?$`,
 )
 
-func ApplyPrintedSign(amount float64, amountText string, documentType DocumentType) float64 {
+func ApplyPrintedSign(amount money.Cents, amountText string, documentType DocumentType) money.Cents {
 	if amount == 0 {
 		return amount
 	}
@@ -357,12 +360,12 @@ func ApplyPrintedSign(amount float64, amountText string, documentType DocumentTy
 	case "":
 		return amount
 	case "+":
-		return math.Abs(amount)
+		return amount.Abs()
 	}
 	if documentType != DocStatement {
 		return amount
 	}
-	return -math.Abs(amount)
+	return -amount.Abs()
 }
 
 func printedSign(amountText string) string {
@@ -378,13 +381,12 @@ func printedSign(amountText string) string {
 	return ""
 }
 
-func PossibleSignErrorIndex(movements []ExtractedMovement, sum, declared float64) (int, bool) {
-	diff := signedCents(sum) - signedCents(-math.Abs(declared))
+func PossibleSignErrorIndex(movements []ExtractedMovement, sum, declared money.Cents) (int, bool) {
+	diff := sum + declared.Abs()
 
 	var candidates []int
 	for i, m := range movements {
-		cents := signedCents(m.Amount)
-		if !m.Excluded && cents != 0 && diff == 2*cents {
+		if !m.Excluded && m.Amount != 0 && diff == 2*m.Amount {
 			candidates = append(candidates, i)
 		}
 	}
@@ -392,10 +394,6 @@ func PossibleSignErrorIndex(movements []ExtractedMovement, sum, declared float64
 		return 0, false
 	}
 	return candidates[0], true
-}
-
-func signedCents(value float64) int64 {
-	return int64(math.Round(value * 100))
 }
 
 // installmentSuffixRegex casa o sufixo de parcela nos formatos que os bancos
@@ -468,7 +466,7 @@ func InstallmentMatchConfidence(extracted ExtractedMovement, candidate Movement)
 		*candidate.CreditCardInfo.InstallmentNumber != *extracted.InstallmentNumber {
 		return InstallmentMatchConfidenceNone
 	}
-	if math.Abs(candidate.Amount-extracted.Amount) > InstallmentAmountTolerance {
+	if (candidate.Amount - extracted.Amount).Abs() > InstallmentAmountTolerance {
 		return InstallmentMatchConfidenceNone
 	}
 
@@ -576,17 +574,6 @@ func descriptionMentionsCard(description, cardName string) bool {
 	return strings.Contains(" "+foldDescription(description)+" ", " "+name+" ")
 }
 
-func toCents(value float64) int64 {
-	return int64(math.Round(math.Abs(value) * 100))
-}
-
-func absInt64(v int64) int64 {
-	if v < 0 {
-		return -v
-	}
-	return v
-}
-
 func truncateToDay(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 }
@@ -596,7 +583,7 @@ type OpenInvoiceForPayment struct {
 	CreditCardID    uuid.UUID
 	CreditCardName  string
 	DueDate         time.Time
-	RemainingAmount float64
+	RemainingAmount money.Cents
 }
 
 func SuggestInvoicePaymentMatch(line ExtractedMovement, invoices []OpenInvoiceForPayment) *InvoicePaymentMatch {
@@ -619,7 +606,7 @@ func SuggestInvoicePaymentMatch(line ExtractedMovement, invoices []OpenInvoiceFo
 		return nil
 	}
 
-	lineCents := toCents(line.Amount)
+	lineCents := line.Amount.Abs()
 
 	type candidate struct {
 		invoice  OpenInvoiceForPayment
@@ -630,7 +617,7 @@ func SuggestInvoicePaymentMatch(line ExtractedMovement, invoices []OpenInvoiceFo
 	var best *candidate
 
 	for _, invoice := range invoices {
-		remainingCents := toCents(invoice.RemainingAmount)
+		remainingCents := invoice.RemainingAmount.Abs()
 		if invoice.RemainingAmount >= 0 || remainingCents == 0 {
 			continue
 		}
@@ -638,7 +625,7 @@ func SuggestInvoicePaymentMatch(line ExtractedMovement, invoices []OpenInvoiceFo
 
 		var kind string
 		switch {
-		case absInt64(lineCents-remainingCents) <= 1 && !date.After(due.AddDate(0, 0, InvoicePaymentSettlementGraceDays)):
+		case (lineCents-remainingCents).Abs() <= 1 && !date.After(due.AddDate(0, 0, InvoicePaymentSettlementGraceDays)):
 			kind = InvoicePaymentKindSettlement
 		case lineCents < remainingCents-1 && !date.After(due):
 			kind = InvoicePaymentKindAdvance
@@ -702,4 +689,115 @@ type OccurrenceKey struct {
 	RecurrentID uuid.UUID
 	Year        int
 	Month       time.Month
+}
+
+func (v InvoiceMeta) MarshalJSON() ([]byte, error) {
+	type alias InvoiceMeta
+	return json.Marshal(struct {
+		alias
+		TotalAmount      *money.Reais `json:"total_amount,omitempty"`
+		TotalAmountCents *money.Cents `json:"total_amount_cents,omitempty"`
+	}{
+		alias:            alias(v),
+		TotalAmount:      (*money.Reais)(v.TotalAmount),
+		TotalAmountCents: v.TotalAmount,
+	})
+}
+
+func (v *InvoiceMeta) UnmarshalJSON(data []byte) error {
+	type alias InvoiceMeta
+	aux := struct {
+		*alias
+		TotalAmount      *money.Reais `json:"total_amount"`
+		TotalAmountCents *money.Cents `json:"total_amount_cents"`
+	}{alias: (*alias)(v)}
+	if err := money.Decode(data, &aux, v); err != nil {
+		return err
+	}
+	resolvedTotalAmount, err := money.Resolve(aux.TotalAmount, aux.TotalAmountCents)
+	if err != nil {
+		return fmt.Errorf("total_amount: %w", err)
+	}
+	if resolvedTotalAmount != nil {
+		v.TotalAmount = resolvedTotalAmount
+	}
+	return nil
+}
+
+func (v InstallmentMatch) MarshalJSON() ([]byte, error) {
+	type alias InstallmentMatch
+	return json.Marshal(struct {
+		alias
+		Amount      money.Reais `json:"amount"`
+		AmountCents money.Cents `json:"amount_cents"`
+	}{
+		alias:       alias(v),
+		Amount:      v.Amount.Reais(),
+		AmountCents: v.Amount,
+	})
+}
+
+func (v *InstallmentMatch) UnmarshalJSON(data []byte) error {
+	type alias InstallmentMatch
+	aux := struct {
+		*alias
+		Amount      *money.Reais `json:"amount"`
+		AmountCents *money.Cents `json:"amount_cents"`
+	}{alias: (*alias)(v)}
+	if err := money.Decode(data, &aux, v); err != nil {
+		return err
+	}
+	return money.Assign(&v.Amount, "amount", aux.Amount, aux.AmountCents)
+}
+
+func (v ExtractedMovement) MarshalJSON() ([]byte, error) {
+	type alias ExtractedMovement
+	return json.Marshal(struct {
+		alias
+		Amount      money.Reais `json:"amount"`
+		AmountCents money.Cents `json:"amount_cents"`
+	}{
+		alias:       alias(v),
+		Amount:      v.Amount.Reais(),
+		AmountCents: v.Amount,
+	})
+}
+
+func (v *ExtractedMovement) UnmarshalJSON(data []byte) error {
+	type alias ExtractedMovement
+	aux := struct {
+		*alias
+		Amount      *money.Reais `json:"amount"`
+		AmountCents *money.Cents `json:"amount_cents"`
+	}{alias: (*alias)(v)}
+	if err := money.Decode(data, &aux, v); err != nil {
+		return err
+	}
+	return money.Assign(&v.Amount, "amount", aux.Amount, aux.AmountCents)
+}
+
+func (v InvoicePaymentMatch) MarshalJSON() ([]byte, error) {
+	type alias InvoicePaymentMatch
+	return json.Marshal(struct {
+		alias
+		RemainingAmount      money.Reais `json:"remaining_amount"`
+		RemainingAmountCents money.Cents `json:"remaining_amount_cents"`
+	}{
+		alias:                alias(v),
+		RemainingAmount:      v.RemainingAmount.Reais(),
+		RemainingAmountCents: v.RemainingAmount,
+	})
+}
+
+func (v *InvoicePaymentMatch) UnmarshalJSON(data []byte) error {
+	type alias InvoicePaymentMatch
+	aux := struct {
+		*alias
+		RemainingAmount      *money.Reais `json:"remaining_amount"`
+		RemainingAmountCents *money.Cents `json:"remaining_amount_cents"`
+	}{alias: (*alias)(v)}
+	if err := money.Decode(data, &aux, v); err != nil {
+		return err
+	}
+	return money.Assign(&v.RemainingAmount, "remaining_amount", aux.RemainingAmount, aux.RemainingAmountCents)
 }

@@ -9,7 +9,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
+	domainmoney "personal-finance/internal/domain/money"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -70,7 +71,7 @@ func importInline(ctx context.Context, mode, kind, target, total string, table *
 		if err != nil {
 			return err
 		}
-		m := domain.ExtractedMovement{Date: row["date"], Description: row["description"], Amount: amount}
+		m := domain.ExtractedMovement{Date: row["date"], Description: row["description"], Amount: domainmoney.FromFloat(amount)}
 		if kind == "invoice" {
 			m.TypePayment = domain.TypePaymentCreditCard
 		}
@@ -88,7 +89,8 @@ func importInline(ctx context.Context, mode, kind, target, total string, table *
 		if err != nil {
 			return err
 		}
-		reading.InvoiceMeta = &domain.InvoiceMeta{TotalAmount: &v}
+		declared := domainmoney.FromFloat(v)
+		reading.InvoiceMeta = &domain.InvoiceMeta{TotalAmount: &declared}
 	}
 	return runImport(ctx, mode, kind, target, w.RegisterReading(reading), "")
 }
@@ -305,8 +307,9 @@ func theImportWarnsAboutTheLimit(ctx context.Context, limit string) error {
 	if err != nil {
 		return err
 	}
-	want := []domain.ExtractWarning{{Type: domain.WarningCreditLimitExceeded, Detected: fmt.Sprintf("%.2f", amount)}}
-	if got := w.Import.Result.Warnings; !slices.Equal(got, want) {
+	cents := domainmoney.FromFloat(amount)
+	want := []domain.ExtractWarning{{Type: domain.WarningCreditLimitExceeded, Detected: fmt.Sprintf("%.2f", amount), DetectedCents: &cents}}
+	if got := w.Import.Result.Warnings; !reflect.DeepEqual(got, want) {
 		return fmt.Errorf("expected warnings %+v, got %+v", want, got)
 	}
 	return nil
@@ -449,7 +452,7 @@ func theInvoiceMatchesTheDocumentTotal(ctx context.Context, card, month string) 
 	if inv == nil {
 		return fmt.Errorf("card %q has no invoice due in %s", card, month)
 	}
-	want := -abs(*w.Import.Extraction.InvoiceMeta.TotalAmount)
+	want := -abs(w.Import.Extraction.InvoiceMeta.TotalAmount.Float())
 	if world.Cents(inv.Amount) != world.Cents(want) {
 		return fmt.Errorf("invoice of card %q due in %s: document total %.2f, app has %.2f\n%s",
 			card, month, want, inv.Amount, describeInvoice(*inv))
@@ -500,7 +503,7 @@ func everyItemIsInTheApp(ctx context.Context) error {
 		}
 		found := -1
 		for i, m := range pool {
-			if used[i] || world.Cents(m.Amount) != world.Cents(item.Amount) {
+			if used[i] || world.Cents(m.Amount) != int64(item.Amount) {
 				continue
 			}
 			if item.InstallmentGroupID != nil {
@@ -518,7 +521,7 @@ func everyItemIsInTheApp(ctx context.Context) error {
 			}
 		}
 		if found < 0 {
-			missing = append(missing, fmt.Sprintf("%s %q %.2f", item.Date, item.Description, item.Amount))
+			missing = append(missing, fmt.Sprintf("%s %q %.2f", item.Date, item.Description, item.Amount.Float()))
 			continue
 		}
 		used[found] = true

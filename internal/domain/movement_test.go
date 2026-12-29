@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"personal-finance/internal/domain/money"
 	"testing"
 	"time"
 
@@ -21,7 +22,7 @@ func TestMovement_GenerateInstallmentMovements(t *testing.T) {
 		"should generate installment movements with valid data": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Compra Parcelada"),
-				fixture.AsMovementExpense(100.50),
+				fixture.AsMovementExpense(10050),
 				fixture.WithMovementIsPaid(false),
 				fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 				fixture.WithMovementCreditCardID(&fixture.CreditCardID),
@@ -60,7 +61,7 @@ func TestMovement_GenerateInstallmentMovements(t *testing.T) {
 		"should return empty list when movement is not installment movement": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Compra no cartão à vista"),
-				fixture.AsMovementExpense(100.50),
+				fixture.AsMovementExpense(10050),
 				fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 				fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 				fixture.WithMovementDate(time.Date(2024, 1, 15, 0, 0, 0, 0, time.UTC)),
@@ -75,7 +76,7 @@ func TestMovement_GenerateInstallmentMovements(t *testing.T) {
 		"should return empty list when CreditCardInfo is nil": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Compra sem cartão"),
-				fixture.AsMovementExpense(100.50),
+				fixture.AsMovementExpense(10050),
 				fixture.WithMovementDate(time.Date(2024, 1, 15, 0, 0, 0, 0, time.UTC)),
 			),
 			expectedCount: 0,
@@ -88,7 +89,7 @@ func TestMovement_GenerateInstallmentMovements(t *testing.T) {
 			movementInput: func() domain.Movement {
 				m := fixture.MovementMock(
 					fixture.WithMovementDescription("Compra Parcelada"),
-					fixture.AsMovementExpense(100.50),
+					fixture.AsMovementExpense(10050),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementDate(time.Date(2024, 1, 15, 0, 0, 0, 0, time.UTC)),
 				)
@@ -109,7 +110,7 @@ func TestMovement_GenerateInstallmentMovements(t *testing.T) {
 			movementInput: func() domain.Movement {
 				m := fixture.MovementMock(
 					fixture.WithMovementDescription("Compra Parcelada"),
-					fixture.AsMovementExpense(100.50),
+					fixture.AsMovementExpense(10050),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementDate(time.Date(2024, 1, 15, 0, 0, 0, 0, time.UTC)),
 				)
@@ -129,7 +130,7 @@ func TestMovement_GenerateInstallmentMovements(t *testing.T) {
 		"should return last installment when on final installment": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Compra Parcelada - Última parcela"),
-				fixture.AsMovementExpense(100.50),
+				fixture.AsMovementExpense(10050),
 				fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 				fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 				fixture.WithMovementInstallment(5, 5),
@@ -148,7 +149,7 @@ func TestMovement_GenerateInstallmentMovements(t *testing.T) {
 		"should return empty list when installment number exceeds total": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Compra Parcelada - Número inválido"),
-				fixture.AsMovementExpense(100.50),
+				fixture.AsMovementExpense(10050),
 				fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 				fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 				fixture.WithMovementInstallment(6, 5),
@@ -163,7 +164,7 @@ func TestMovement_GenerateInstallmentMovements(t *testing.T) {
 		"should return empty list when remaining installments is negative": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Compra Parcelada - Parcela além do limite"),
-				fixture.AsMovementExpense(100.50),
+				fixture.AsMovementExpense(10050),
 				fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 				fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 				fixture.WithMovementInstallment(8, 5),
@@ -180,7 +181,7 @@ func TestMovement_GenerateInstallmentMovements(t *testing.T) {
 		"should generate remaining installments for second-to-last installment": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Compra Parcelada - Penúltima"),
-				fixture.AsMovementExpense(100.50),
+				fixture.AsMovementExpense(10050),
 				fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 				fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 				fixture.WithMovementInstallment(4, 5),
@@ -226,7 +227,7 @@ func TestMovementList_GetSumByCategory(t *testing.T) {
 			movements domain.MovementList
 		}
 		expected struct {
-			sums map[uuid.UUID]float64
+			sums map[uuid.UUID]money.Cents
 		}
 	)
 
@@ -242,33 +243,33 @@ func TestMovementList_GetSumByCategory(t *testing.T) {
 		"should accumulate two movements of the same category": {
 			input: input{
 				movements: domain.MovementList{
-					fixture.MovementMock(fixture.WithMovementCategoryID(categoryA), fixture.WithMovementAmount(-100)),
-					fixture.MovementMock(fixture.WithMovementCategoryID(categoryA), fixture.WithMovementAmount(-50)),
+					fixture.MovementMock(fixture.WithMovementCategoryID(categoryA), fixture.WithMovementAmount(-10000)),
+					fixture.MovementMock(fixture.WithMovementCategoryID(categoryA), fixture.WithMovementAmount(-5000)),
 				},
 			},
 			expected: expected{
-				sums: map[uuid.UUID]float64{categoryA: -150},
+				sums: map[uuid.UUID]money.Cents{categoryA: -15000},
 			},
 		},
 		"should keep separate sums for different categories": {
 			input: input{
 				movements: domain.MovementList{
-					fixture.MovementMock(fixture.WithMovementCategoryID(categoryA), fixture.WithMovementAmount(-100)),
-					fixture.MovementMock(fixture.WithMovementCategoryID(categoryB), fixture.WithMovementAmount(200)),
+					fixture.MovementMock(fixture.WithMovementCategoryID(categoryA), fixture.WithMovementAmount(-10000)),
+					fixture.MovementMock(fixture.WithMovementCategoryID(categoryB), fixture.WithMovementAmount(20000)),
 				},
 			},
 			expected: expected{
-				sums: map[uuid.UUID]float64{categoryA: -100, categoryB: 200},
+				sums: map[uuid.UUID]money.Cents{categoryA: -10000, categoryB: 20000},
 			},
 		},
 		"should ignore movements without a category": {
 			input: input{
 				movements: domain.MovementList{
-					movementWithoutCategory(-100),
+					movementWithoutCategory(-10000),
 				},
 			},
 			expected: expected{
-				sums: map[uuid.UUID]float64{},
+				sums: map[uuid.UUID]money.Cents{},
 			},
 		},
 	}
@@ -284,7 +285,7 @@ func TestMovementList_GetSumByCategory(t *testing.T) {
 	}
 }
 
-func movementWithoutCategory(amount float64) domain.Movement {
+func movementWithoutCategory(amount money.Cents) domain.Movement {
 	m := fixture.MovementMock(fixture.WithMovementAmount(amount))
 	m.CategoryID = nil
 	return m

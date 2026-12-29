@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -211,7 +212,7 @@ func (r *MovementRepository) Update(ctx context.Context, tx *gorm.DB, id uuid.UU
 	movement.DateUpdate = now
 	dbMovement := FromMovementDomain(movement)
 
-	columns := []string{"description", "amount", "date", "wallet_id", "category_id", "sub_category_id", "type_payment", "recurrent_id", "date_update"}
+	columns := []string{"description", "amount_cents", "date", "wallet_id", "category_id", "sub_category_id", "type_payment", "recurrent_id", "date_update"}
 	if movement.CreditCardInfo != nil && movement.CreditCardInfo.InvoiceID != nil {
 		columns = append(columns, "invoice_id")
 	}
@@ -272,12 +273,12 @@ func (r *MovementRepository) UpdateStatementLink(ctx context.Context, tx *gorm.D
 	now := time.Now()
 
 	fields := map[string]interface{}{
-		"description": movement.Description,
-		"amount":      movement.Amount,
-		"date":        movement.Date,
-		"wallet_id":   movement.WalletID,
-		"is_paid":     true,
-		"date_update": now,
+		"description":  movement.Description,
+		"amount_cents": movement.Amount,
+		"date":         movement.Date,
+		"wallet_id":    movement.WalletID,
+		"is_paid":      true,
+		"date_update":  now,
 	}
 	if movement.IdempotencyHash != nil {
 		fields["idempotency_hash"] = *movement.IdempotencyHash
@@ -350,7 +351,7 @@ func (r *MovementRepository) FindInstallmentCandidatesByCreditCard(
 // o banco de fato cobrou naquela competência, e nada mais. UpdateStatementLink
 // não serve — ele sobrescreve descrição, data e carteira e ainda força
 // is_paid = true (AYD-004 §"Semântica do vínculo no confirm-invoice").
-func (r *MovementRepository) UpdateAmount(ctx context.Context, tx *gorm.DB, id uuid.UUID, amount float64) (domain.Movement, error) {
+func (r *MovementRepository) UpdateAmount(ctx context.Context, tx *gorm.DB, id uuid.UUID, amount money.Cents) (domain.Movement, error) {
 	var isLocalTx bool
 	if tx == nil {
 		isLocalTx = true
@@ -364,8 +365,8 @@ func (r *MovementRepository) UpdateAmount(ctx context.Context, tx *gorm.DB, id u
 	result := tx.Model(&MovementDB{}).
 		Where("id = ? AND user_id = ?", id, userID).
 		Updates(map[string]interface{}{
-			"amount":      amount,
-			"date_update": now,
+			"amount_cents": amount,
+			"date_update":  now,
 		})
 
 	if err := result.Error; err != nil {

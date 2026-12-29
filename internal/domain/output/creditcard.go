@@ -1,6 +1,7 @@
 package output
 
 import (
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -9,26 +10,28 @@ import (
 )
 
 type CreditCardOutput struct {
-	ID            *uuid.UUID   `json:"id,omitempty"`
-	Name          string       `json:"name"`
-	CreditLimit   float64      `json:"credit_limit"`
-	ClosingDay    int          `json:"closing_day"`
-	DueDay        int          `json:"due_day"`
-	Color         string       `json:"color,omitempty"`
-	DefaultWallet WalletOutput `json:"default_wallet,omitempty"`
-	DateUpdate    time.Time    `json:"date_update"`
+	ID               *uuid.UUID   `json:"id,omitempty"`
+	Name             string       `json:"name"`
+	CreditLimit      money.Reais  `json:"credit_limit"`
+	CreditLimitCents money.Cents  `json:"credit_limit_cents"`
+	ClosingDay       int          `json:"closing_day"`
+	DueDay           int          `json:"due_day"`
+	Color            string       `json:"color,omitempty"`
+	DefaultWallet    WalletOutput `json:"default_wallet,omitempty"`
+	DateUpdate       time.Time    `json:"date_update"`
 }
 
 func ToCreditCardOutput(input domain.CreditCard) CreditCardOutput {
 	return CreditCardOutput{
-		ID:            input.ID,
-		Name:          input.Name,
-		CreditLimit:   input.CreditLimit,
-		ClosingDay:    input.ClosingDay,
-		DueDay:        input.DueDay,
-		Color:         input.Color,
-		DefaultWallet: ToWalletOutput(input.DefaultWallet),
-		DateUpdate:    input.DateUpdate,
+		ID:               input.ID,
+		Name:             input.Name,
+		CreditLimit:      input.CreditLimit.Reais(),
+		CreditLimitCents: input.CreditLimit,
+		ClosingDay:       input.ClosingDay,
+		DueDay:           input.DueDay,
+		Color:            input.Color,
+		DefaultWallet:    ToWalletOutput(input.DefaultWallet),
+		DateUpdate:       input.DateUpdate,
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"personal-finance/internal/domain/money"
 	"strconv"
 	"time"
 
@@ -42,7 +43,7 @@ type (
 
 	InvoiceUseCase interface {
 		FindOrCreateInvoiceForMovement(ctx context.Context, invoiceID *uuid.UUID, creditCardID *uuid.UUID, movementDate time.Time) (domain.Invoice, error)
-		UpdateAmount(ctx context.Context, id uuid.UUID, amount float64) (domain.Invoice, error)
+		UpdateAmount(ctx context.Context, id uuid.UUID, amount money.Cents) (domain.Invoice, error)
 		FindDetailedInvoicesByPeriod(ctx context.Context, period domain.Period) ([]domain.DetailedInvoice, error)
 	}
 
@@ -103,7 +104,7 @@ func (u *Movement) validateSubCategory(ctx context.Context, subCategoryID, categ
 	return nil
 }
 
-func (u *Movement) checkWalletBalance(ctx context.Context, walletID *uuid.UUID, amount float64) (*uuid.UUID, error) {
+func (u *Movement) checkWalletBalance(ctx context.Context, walletID *uuid.UUID, amount money.Cents) (*uuid.UUID, error) {
 	wallet, err := u.walletRepo.FindByID(ctx, walletID)
 	if err != nil {
 		return nil, err
@@ -116,7 +117,7 @@ func (u *Movement) checkWalletBalance(ctx context.Context, walletID *uuid.UUID, 
 	return wallet.ID, nil
 }
 
-func (u *Movement) updateWalletBalance(ctx context.Context, tx *gorm.DB, walletID *uuid.UUID, amount float64) error {
+func (u *Movement) updateWalletBalance(ctx context.Context, tx *gorm.DB, walletID *uuid.UUID, amount money.Cents) error {
 	id, err := u.checkWalletBalance(ctx, walletID, amount)
 	if err != nil {
 		return err
@@ -125,7 +126,7 @@ func (u *Movement) updateWalletBalance(ctx context.Context, tx *gorm.DB, walletI
 	return u.walletRepo.AddBalance(ctx, tx, id, amount)
 }
 
-func (u *Movement) validateCreditLimit(ctx context.Context, creditCardID *uuid.UUID, amount float64) error {
+func (u *Movement) validateCreditLimit(ctx context.Context, creditCardID *uuid.UUID, amount money.Cents) error {
 	if creditCardID == nil {
 		return fmt.Errorf("credit card ID is required")
 	}
@@ -183,7 +184,7 @@ func (u *Movement) handleCreditCardMovement(
 		movements = movement.GenerateInstallmentMovements()
 	}
 
-	totalAmount := float64(0)
+	totalAmount := money.Cents(0)
 	for _, m := range movements {
 		totalAmount += m.Amount
 	}
@@ -285,7 +286,7 @@ func (u *Movement) Add(ctx context.Context, movement domain.Movement) (domain.Mo
 	return result, nil
 }
 
-func movementType(amount float64) string {
+func movementType(amount money.Cents) string {
 	if amount > 0 {
 		return "income"
 	}

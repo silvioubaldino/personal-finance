@@ -1,7 +1,7 @@
 package fixture
 
 import (
-	"math"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -25,7 +25,7 @@ func MovementMock(options ...MovementMockOption) domain.Movement {
 	m := domain.Movement{
 		ID:            &MovementID,
 		Description:   "Movimento de teste",
-		Amount:        -100.0,
+		Amount:        -10000,
 		Date:          &now,
 		UserID:        "user-test-id",
 		IsPaid:        true,
@@ -64,7 +64,7 @@ func WithMovementType(movementType domain.TypePayment) MovementMockOption {
 	}
 }
 
-func WithMovementAmount(amount float64) MovementMockOption {
+func WithMovementAmount(amount money.Cents) MovementMockOption {
 	return func(m *domain.Movement) {
 		m.Amount = amount
 	}
@@ -142,15 +142,15 @@ func WithMovementDateUpdate(dateUpdate time.Time) MovementMockOption {
 	}
 }
 
-func AsMovementExpense(amount float64) MovementMockOption {
+func AsMovementExpense(amount money.Cents) MovementMockOption {
 	return func(m *domain.Movement) {
-		m.Amount = -math.Abs(amount)
+		m.Amount = -amount.Abs()
 	}
 }
 
-func AsMovementIncome(amount float64) MovementMockOption {
+func AsMovementIncome(amount money.Cents) MovementMockOption {
 	return func(m *domain.Movement) {
-		m.Amount = math.Abs(amount)
+		m.Amount = amount.Abs()
 	}
 }
 

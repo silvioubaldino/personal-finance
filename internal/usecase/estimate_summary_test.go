@@ -2,6 +2,7 @@ package usecase_test
 
 import (
 	"context"
+	"personal-finance/internal/domain/money"
 	"testing"
 	"time"
 
@@ -22,7 +23,7 @@ func testMonthPeriod(month, year int) domain.Period {
 	return domain.Period{From: from, To: to}
 }
 
-func movementWithCategory(amount float64, isPaid bool, typePayment domain.TypePayment, category domain.Category) domain.Movement {
+func movementWithCategory(amount money.Cents, isPaid bool, typePayment domain.TypePayment, category domain.Category) domain.Movement {
 	id := uuid.New()
 	return domain.Movement{
 		ID:          &id,
@@ -42,10 +43,10 @@ type simplifiedCategoryRow struct {
 	CategoryName string
 	IsIncome     bool
 	IsPlanned    bool
-	Budgeted     float64
-	Realized     float64
-	RealizedPaid float64
-	Result       float64
+	Budgeted     money.Cents
+	Realized     money.Cents
+	RealizedPaid money.Cents
+	Result       money.Cents
 	Progress     *float64
 }
 
@@ -127,40 +128,40 @@ func TestEstimate_FindSummary(t *testing.T) {
 			input: input{month: 8, year: 2026},
 			mockSetup: func(mockMovRepo *usecase.MockMovementRepository, mockInvoiceUC *usecase.MockInvoice, mockEstimateRepo *usecase.MockEstimateRepository) {
 				mockMovRepo.On("FindByPeriod", period).Return(domain.MovementList{
-					movementWithCategory(5000, true, domain.TypePaymentDebit, salaryCat),
-					movementWithCategory(-600, true, domain.TypePaymentDebit, foodCat),
-					movementWithCategory(-300, false, domain.TypePaymentDebit, foodCat),
-					movementWithCategory(-400, true, domain.TypePaymentInvoicePayment, cardPaymentCat),
-					movementWithCategory(1000, true, domain.TypePaymentInternalTransfer, transferCat),
-					movementWithCategory(-1000, true, domain.TypePaymentInternalTransfer, transferCat),
+					movementWithCategory(500000, true, domain.TypePaymentDebit, salaryCat),
+					movementWithCategory(-60000, true, domain.TypePaymentDebit, foodCat),
+					movementWithCategory(-30000, false, domain.TypePaymentDebit, foodCat),
+					movementWithCategory(-40000, true, domain.TypePaymentInvoicePayment, cardPaymentCat),
+					movementWithCategory(100000, true, domain.TypePaymentInternalTransfer, transferCat),
+					movementWithCategory(-100000, true, domain.TypePaymentInternalTransfer, transferCat),
 				}, nil)
 				mockInvoiceUC.On("FindDetailedInvoicesByPeriod", context.Background(), period).Return([]domain.DetailedInvoice{
 					{Movements: domain.MovementList{
-						movementWithCategory(-400, true, domain.TypePaymentCreditCard, foodCat),
+						movementWithCategory(-40000, true, domain.TypePaymentCreditCard, foodCat),
 					}},
 				}, nil)
 				mockEstimateRepo.On("FindCategoriesByMonth", 8, 2026).Return([]domain.EstimateCategories{
-					{ID: &salaryEstID, CategoryID: &salaryID, CategoryName: "Salário", IsCategoryIncome: true, Amount: 5000},
-					{ID: &foodEstID, CategoryID: &foodID, CategoryName: "Alimentação", IsCategoryIncome: false, Amount: -1000},
+					{ID: &salaryEstID, CategoryID: &salaryID, CategoryName: "Salário", IsCategoryIncome: true, Amount: 500000},
+					{ID: &foodEstID, CategoryID: &foodID, CategoryName: "Alimentação", IsCategoryIncome: false, Amount: -100000},
 				}, nil)
 				mockEstimateRepo.On("FindSubcategoriesByMonth", 8, 2026).Return([]domain.EstimateSubCategories{}, nil)
 			},
 			expected: expected{
 				totals: domain.EstimateSummaryTotals{
-					Income:        domain.EstimateTotalsBucket{Budgeted: 5000, Realized: 5000, RealizedPaid: 5000, Consolidated: 5000},
-					Expense:       domain.EstimateTotalsBucket{Budgeted: -1000, Realized: -1300, RealizedPaid: -1000, Consolidated: -1300},
-					PeriodBalance: 3700,
+					Income:        domain.EstimateTotalsBucket{Budgeted: 500000, Realized: 500000, RealizedPaid: 500000, Consolidated: 500000},
+					Expense:       domain.EstimateTotalsBucket{Budgeted: -100000, Realized: -130000, RealizedPaid: -100000, Consolidated: -130000},
+					PeriodBalance: 370000,
 				},
 				categories: []simplifiedCategoryRow{
 					{
 						EstimateID: &salaryEstID, CategoryID: &salaryID, CategoryName: "Salário",
-						IsIncome: true, IsPlanned: true, Budgeted: 5000, Realized: 5000, RealizedPaid: 5000,
+						IsIncome: true, IsPlanned: true, Budgeted: 500000, Realized: 500000, RealizedPaid: 500000,
 						Result: 0, Progress: floatPtr(1.0),
 					},
 					{
 						EstimateID: &foodEstID, CategoryID: &foodID, CategoryName: "Alimentação",
-						IsIncome: false, IsPlanned: true, Budgeted: -1000, Realized: -1300, RealizedPaid: -1000,
-						Result: -300, Progress: floatPtr(1.3),
+						IsIncome: false, IsPlanned: true, Budgeted: -100000, Realized: -130000, RealizedPaid: -100000,
+						Result: -30000, Progress: floatPtr(1.3),
 					},
 				},
 			},
@@ -169,24 +170,24 @@ func TestEstimate_FindSummary(t *testing.T) {
 			input: input{month: 8, year: 2026},
 			mockSetup: func(mockMovRepo *usecase.MockMovementRepository, mockInvoiceUC *usecase.MockInvoice, mockEstimateRepo *usecase.MockEstimateRepository) {
 				mockMovRepo.On("FindByPeriod", period).Return(domain.MovementList{
-					movementWithCategory(-300, false, domain.TypePaymentDebit, foodCat),
+					movementWithCategory(-30000, false, domain.TypePaymentDebit, foodCat),
 				}, nil)
 				mockInvoiceUC.On("FindDetailedInvoicesByPeriod", context.Background(), period).Return([]domain.DetailedInvoice{}, nil)
 				mockEstimateRepo.On("FindCategoriesByMonth", 8, 2026).Return([]domain.EstimateCategories{
-					{ID: &foodEstID, CategoryID: &foodID, CategoryName: "Alimentação", IsCategoryIncome: false, Amount: -1000},
+					{ID: &foodEstID, CategoryID: &foodID, CategoryName: "Alimentação", IsCategoryIncome: false, Amount: -100000},
 				}, nil)
 				mockEstimateRepo.On("FindSubcategoriesByMonth", 8, 2026).Return([]domain.EstimateSubCategories{}, nil)
 			},
 			expected: expected{
 				totals: domain.EstimateSummaryTotals{
-					Expense:       domain.EstimateTotalsBucket{Budgeted: -1000, Realized: -300, RealizedPaid: 0, Consolidated: -1000},
-					PeriodBalance: -1000,
+					Expense:       domain.EstimateTotalsBucket{Budgeted: -100000, Realized: -30000, RealizedPaid: 0, Consolidated: -100000},
+					PeriodBalance: -100000,
 				},
 				categories: []simplifiedCategoryRow{
 					{
 						EstimateID: &foodEstID, CategoryID: &foodID, CategoryName: "Alimentação",
-						IsIncome: false, IsPlanned: true, Budgeted: -1000, Realized: -300, RealizedPaid: 0,
-						Result: 700, Progress: floatPtr(0.3),
+						IsIncome: false, IsPlanned: true, Budgeted: -100000, Realized: -30000, RealizedPaid: 0,
+						Result: 70000, Progress: floatPtr(0.3),
 					},
 				},
 			},
@@ -195,8 +196,8 @@ func TestEstimate_FindSummary(t *testing.T) {
 			input: input{month: 8, year: 2026},
 			mockSetup: func(mockMovRepo *usecase.MockMovementRepository, mockInvoiceUC *usecase.MockInvoice, mockEstimateRepo *usecase.MockEstimateRepository) {
 				mockMovRepo.On("FindByPeriod", period).Return(domain.MovementList{
-					movementWithCategory(1000, true, domain.TypePaymentInternalTransfer, transferCat),
-					movementWithCategory(-1000, true, domain.TypePaymentInternalTransfer, transferCat),
+					movementWithCategory(100000, true, domain.TypePaymentInternalTransfer, transferCat),
+					movementWithCategory(-100000, true, domain.TypePaymentInternalTransfer, transferCat),
 				}, nil)
 				mockInvoiceUC.On("FindDetailedInvoicesByPeriod", context.Background(), period).Return([]domain.DetailedInvoice{}, nil)
 				mockEstimateRepo.On("FindCategoriesByMonth", 8, 2026).Return([]domain.EstimateCategories{}, nil)
@@ -210,7 +211,7 @@ func TestEstimate_FindSummary(t *testing.T) {
 			input: input{month: 8, year: 2026},
 			mockSetup: func(mockMovRepo *usecase.MockMovementRepository, mockInvoiceUC *usecase.MockInvoice, mockEstimateRepo *usecase.MockEstimateRepository) {
 				mockMovRepo.On("FindByPeriod", period).Return(domain.MovementList{
-					movementWithCategory(-400, true, domain.TypePaymentInvoicePayment, cardPaymentCat),
+					movementWithCategory(-40000, true, domain.TypePaymentInvoicePayment, cardPaymentCat),
 				}, nil)
 				mockInvoiceUC.On("FindDetailedInvoicesByPeriod", context.Background(), period).Return([]domain.DetailedInvoice{}, nil)
 				mockEstimateRepo.On("FindCategoriesByMonth", 8, 2026).Return([]domain.EstimateCategories{}, nil)
@@ -226,24 +227,24 @@ func TestEstimate_FindSummary(t *testing.T) {
 				mockMovRepo.On("FindByPeriod", period).Return(domain.MovementList{}, nil)
 				mockInvoiceUC.On("FindDetailedInvoicesByPeriod", context.Background(), period).Return([]domain.DetailedInvoice{
 					{Movements: domain.MovementList{
-						movementWithCategory(-400, true, domain.TypePaymentCreditCard, foodCat),
+						movementWithCategory(-40000, true, domain.TypePaymentCreditCard, foodCat),
 					}},
 				}, nil)
 				mockEstimateRepo.On("FindCategoriesByMonth", 8, 2026).Return([]domain.EstimateCategories{
-					{ID: &foodEstID, CategoryID: &foodID, CategoryName: "Alimentação", IsCategoryIncome: false, Amount: -1000},
+					{ID: &foodEstID, CategoryID: &foodID, CategoryName: "Alimentação", IsCategoryIncome: false, Amount: -100000},
 				}, nil)
 				mockEstimateRepo.On("FindSubcategoriesByMonth", 8, 2026).Return([]domain.EstimateSubCategories{}, nil)
 			},
 			expected: expected{
 				totals: domain.EstimateSummaryTotals{
-					Expense:       domain.EstimateTotalsBucket{Budgeted: -1000, Realized: -400, RealizedPaid: -400, Consolidated: -1000},
-					PeriodBalance: -1000,
+					Expense:       domain.EstimateTotalsBucket{Budgeted: -100000, Realized: -40000, RealizedPaid: -40000, Consolidated: -100000},
+					PeriodBalance: -100000,
 				},
 				categories: []simplifiedCategoryRow{
 					{
 						EstimateID: &foodEstID, CategoryID: &foodID, CategoryName: "Alimentação",
-						IsIncome: false, IsPlanned: true, Budgeted: -1000, Realized: -400, RealizedPaid: -400,
-						Result: 600, Progress: floatPtr(0.4),
+						IsIncome: false, IsPlanned: true, Budgeted: -100000, Realized: -40000, RealizedPaid: -40000,
+						Result: 60000, Progress: floatPtr(0.4),
 					},
 				},
 			},
@@ -254,7 +255,7 @@ func TestEstimate_FindSummary(t *testing.T) {
 				mockMovRepo.On("FindByPeriod", period).Return(domain.MovementList{}, nil)
 				mockInvoiceUC.On("FindDetailedInvoicesByPeriod", context.Background(), period).Return([]domain.DetailedInvoice{
 					{Movements: domain.MovementList{
-						movementWithCategory(-300, false, domain.TypePaymentInvoiceRemainder, cardFixedCat),
+						movementWithCategory(-30000, false, domain.TypePaymentInvoiceRemainder, cardFixedCat),
 					}},
 				}, nil)
 				mockEstimateRepo.On("FindCategoriesByMonth", 8, 2026).Return([]domain.EstimateCategories{}, nil)
@@ -262,14 +263,14 @@ func TestEstimate_FindSummary(t *testing.T) {
 			},
 			expected: expected{
 				totals: domain.EstimateSummaryTotals{
-					Expense:       domain.EstimateTotalsBucket{Realized: -300, Consolidated: -300},
-					PeriodBalance: -300,
+					Expense:       domain.EstimateTotalsBucket{Realized: -30000, Consolidated: -30000},
+					PeriodBalance: -30000,
 				},
 				categories: []simplifiedCategoryRow{
 					{
 						CategoryID: &cardFixedCatID, CategoryName: "Fatura futura",
-						IsIncome: false, IsPlanned: false, Budgeted: 0, Realized: -300, RealizedPaid: 0,
-						Result: -300, Progress: nil,
+						IsIncome: false, IsPlanned: false, Budgeted: 0, Realized: -30000, RealizedPaid: 0,
+						Result: -30000, Progress: nil,
 					},
 				},
 			},
@@ -278,7 +279,7 @@ func TestEstimate_FindSummary(t *testing.T) {
 			input: input{month: 8, year: 2026},
 			mockSetup: func(mockMovRepo *usecase.MockMovementRepository, mockInvoiceUC *usecase.MockInvoice, mockEstimateRepo *usecase.MockEstimateRepository) {
 				mockMovRepo.On("FindByPeriod", period).Return(domain.MovementList{
-					movementWithCategory(-250, true, domain.TypePaymentDebit, miscCat),
+					movementWithCategory(-25000, true, domain.TypePaymentDebit, miscCat),
 				}, nil)
 				mockInvoiceUC.On("FindDetailedInvoicesByPeriod", context.Background(), period).Return([]domain.DetailedInvoice{}, nil)
 				mockEstimateRepo.On("FindCategoriesByMonth", 8, 2026).Return([]domain.EstimateCategories{}, nil)
@@ -286,14 +287,14 @@ func TestEstimate_FindSummary(t *testing.T) {
 			},
 			expected: expected{
 				totals: domain.EstimateSummaryTotals{
-					Expense:       domain.EstimateTotalsBucket{Realized: -250, RealizedPaid: -250, Consolidated: -250},
-					PeriodBalance: -250,
+					Expense:       domain.EstimateTotalsBucket{Realized: -25000, RealizedPaid: -25000, Consolidated: -25000},
+					PeriodBalance: -25000,
 				},
 				categories: []simplifiedCategoryRow{
 					{
 						CategoryID: &miscCatID, CategoryName: "Diversos",
-						IsIncome: false, IsPlanned: false, Budgeted: 0, Realized: -250, RealizedPaid: -250,
-						Result: -250, Progress: nil,
+						IsIncome: false, IsPlanned: false, Budgeted: 0, Realized: -25000, RealizedPaid: -25000,
+						Result: -25000, Progress: nil,
 					},
 				},
 			},
@@ -302,24 +303,24 @@ func TestEstimate_FindSummary(t *testing.T) {
 			input: input{month: 8, year: 2026},
 			mockSetup: func(mockMovRepo *usecase.MockMovementRepository, mockInvoiceUC *usecase.MockInvoice, mockEstimateRepo *usecase.MockEstimateRepository) {
 				mockMovRepo.On("FindByPeriod", period).Return(domain.MovementList{
-					movementWithCategory(150, true, domain.TypePaymentDebit, foodCat),
+					movementWithCategory(15000, true, domain.TypePaymentDebit, foodCat),
 				}, nil)
 				mockInvoiceUC.On("FindDetailedInvoicesByPeriod", context.Background(), period).Return([]domain.DetailedInvoice{}, nil)
 				mockEstimateRepo.On("FindCategoriesByMonth", 8, 2026).Return([]domain.EstimateCategories{
-					{ID: &foodEstID, CategoryID: &foodID, CategoryName: "Alimentação", IsCategoryIncome: false, Amount: -1000},
+					{ID: &foodEstID, CategoryID: &foodID, CategoryName: "Alimentação", IsCategoryIncome: false, Amount: -100000},
 				}, nil)
 				mockEstimateRepo.On("FindSubcategoriesByMonth", 8, 2026).Return([]domain.EstimateSubCategories{}, nil)
 			},
 			expected: expected{
 				totals: domain.EstimateSummaryTotals{
-					Expense:       domain.EstimateTotalsBucket{Budgeted: -1000, Realized: 150, RealizedPaid: 150, Consolidated: -1000},
-					PeriodBalance: -1000,
+					Expense:       domain.EstimateTotalsBucket{Budgeted: -100000, Realized: 15000, RealizedPaid: 15000, Consolidated: -100000},
+					PeriodBalance: -100000,
 				},
 				categories: []simplifiedCategoryRow{
 					{
 						EstimateID: &foodEstID, CategoryID: &foodID, CategoryName: "Alimentação",
-						IsIncome: false, IsPlanned: true, Budgeted: -1000, Realized: 150, RealizedPaid: 150,
-						Result: 1150, Progress: floatPtr(0.15),
+						IsIncome: false, IsPlanned: true, Budgeted: -100000, Realized: 15000, RealizedPaid: 15000,
+						Result: 115000, Progress: floatPtr(0.15),
 					},
 				},
 			},
@@ -328,44 +329,44 @@ func TestEstimate_FindSummary(t *testing.T) {
 			input: input{month: 8, year: 2026},
 			mockSetup: func(mockMovRepo *usecase.MockMovementRepository, mockInvoiceUC *usecase.MockInvoice, mockEstimateRepo *usecase.MockEstimateRepository) {
 				mockMovRepo.On("FindByPeriod", period).Return(domain.MovementList{
-					movementWithCategory(5000, true, domain.TypePaymentDebit, salaryCat),
-					movementWithCategory(200, true, domain.TypePaymentDebit, bonusCat),
-					movementWithCategory(-500, true, domain.TypePaymentDebit, foodCat),
-					movementWithCategory(-100, true, domain.TypePaymentDebit, funCat),
+					movementWithCategory(500000, true, domain.TypePaymentDebit, salaryCat),
+					movementWithCategory(20000, true, domain.TypePaymentDebit, bonusCat),
+					movementWithCategory(-50000, true, domain.TypePaymentDebit, foodCat),
+					movementWithCategory(-10000, true, domain.TypePaymentDebit, funCat),
 				}, nil)
 				mockInvoiceUC.On("FindDetailedInvoicesByPeriod", context.Background(), period).Return([]domain.DetailedInvoice{}, nil)
 				mockEstimateRepo.On("FindCategoriesByMonth", 8, 2026).Return([]domain.EstimateCategories{
-					{ID: &salaryEstID, CategoryID: &salaryID, CategoryName: "Salário", IsCategoryIncome: true, Amount: 5000},
-					{ID: &foodEstID, CategoryID: &foodID, CategoryName: "Alimentação", IsCategoryIncome: false, Amount: -1000},
+					{ID: &salaryEstID, CategoryID: &salaryID, CategoryName: "Salário", IsCategoryIncome: true, Amount: 500000},
+					{ID: &foodEstID, CategoryID: &foodID, CategoryName: "Alimentação", IsCategoryIncome: false, Amount: -100000},
 				}, nil)
 				mockEstimateRepo.On("FindSubcategoriesByMonth", 8, 2026).Return([]domain.EstimateSubCategories{}, nil)
 			},
 			expected: expected{
 				totals: domain.EstimateSummaryTotals{
-					Income:        domain.EstimateTotalsBucket{Budgeted: 5000, Realized: 5200, RealizedPaid: 5200, Consolidated: 5200},
-					Expense:       domain.EstimateTotalsBucket{Budgeted: -1000, Realized: -600, RealizedPaid: -600, Consolidated: -1100},
-					PeriodBalance: 4100,
+					Income:        domain.EstimateTotalsBucket{Budgeted: 500000, Realized: 520000, RealizedPaid: 520000, Consolidated: 520000},
+					Expense:       domain.EstimateTotalsBucket{Budgeted: -100000, Realized: -60000, RealizedPaid: -60000, Consolidated: -110000},
+					PeriodBalance: 410000,
 				},
 				categories: []simplifiedCategoryRow{
 					{
 						EstimateID: &salaryEstID, CategoryID: &salaryID, CategoryName: "Salário",
-						IsIncome: true, IsPlanned: true, Budgeted: 5000, Realized: 5000, RealizedPaid: 5000,
+						IsIncome: true, IsPlanned: true, Budgeted: 500000, Realized: 500000, RealizedPaid: 500000,
 						Result: 0, Progress: floatPtr(1.0),
 					},
 					{
 						CategoryID: &bonusID, CategoryName: "Bônus",
-						IsIncome: true, IsPlanned: false, Budgeted: 0, Realized: 200, RealizedPaid: 200,
-						Result: 200, Progress: nil,
+						IsIncome: true, IsPlanned: false, Budgeted: 0, Realized: 20000, RealizedPaid: 20000,
+						Result: 20000, Progress: nil,
 					},
 					{
 						EstimateID: &foodEstID, CategoryID: &foodID, CategoryName: "Alimentação",
-						IsIncome: false, IsPlanned: true, Budgeted: -1000, Realized: -500, RealizedPaid: -500,
-						Result: 500, Progress: floatPtr(0.5),
+						IsIncome: false, IsPlanned: true, Budgeted: -100000, Realized: -50000, RealizedPaid: -50000,
+						Result: 50000, Progress: floatPtr(0.5),
 					},
 					{
 						CategoryID: &funID, CategoryName: "Lazer",
-						IsIncome: false, IsPlanned: false, Budgeted: 0, Realized: -100, RealizedPaid: -100,
-						Result: -100, Progress: nil,
+						IsIncome: false, IsPlanned: false, Budgeted: 0, Realized: -10000, RealizedPaid: -10000,
+						Result: -10000, Progress: nil,
 					},
 				},
 			},

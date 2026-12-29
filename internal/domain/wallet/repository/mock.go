@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"personal-finance/internal/domain/money"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/mock"
@@ -24,7 +25,7 @@ func (m *Mock) Add(_ context.Context, wallet model.Wallet) (model.Wallet, error)
 	return args.Get(0).(model.Wallet), args.Error(1)
 }
 
-func (m *Mock) AddBalance(_ context.Context, tx *gorm.DB, id *uuid.UUID, delta float64) error {
+func (m *Mock) AddBalance(_ context.Context, tx *gorm.DB, id *uuid.UUID, delta money.Cents) error {
 	args := m.Called(tx, id, delta)
 	return args.Error(0)
 }

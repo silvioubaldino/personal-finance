@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"personal-finance/internal/domain/money"
 	"testing"
 	"time"
 
@@ -18,7 +19,7 @@ import (
 
 var advanceMovementID = uuid.MustParse("99999999-9999-9999-9999-999999999999")
 
-func advanceMovement(amount float64, date time.Time) domain.Movement {
+func advanceMovement(amount money.Cents, date time.Time) domain.Movement {
 	return fixture.MovementMock(
 		fixture.WithMovementID(advanceMovementID),
 		fixture.WithMovementAmount(amount),
@@ -45,60 +46,60 @@ func TestInvoice_AdvancePayment(t *testing.T) {
 		input         AdvancePaymentInput
 		ctx           context.Context
 		expectWrite   bool
-		expectedDebit float64
+		expectedDebit money.Cents
 		expectedError error
 		expected      func(t *testing.T, invoice domain.Invoice)
 	}{
 		"should register advance payment debiting wallet and releasing limit": {
 			setup: setup{invoice: fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate))},
-			input: AdvancePaymentInput{Amount: 150, WalletID: &fixture.DefaultWalletID, PaymentDate: &advanceDate},
+			input: AdvancePaymentInput{Amount: 15000, WalletID: &fixture.DefaultWalletID, PaymentDate: &advanceDate},
 			ctx:   context.Background(),
 
 			expectWrite:   true,
-			expectedDebit: -150,
+			expectedDebit: -15000,
 			expected: func(t *testing.T, invoice domain.Invoice) {
-				assert.Equal(t, -1500.0, invoice.Amount)
+				assert.Equal(t, money.Cents(-150000), invoice.Amount)
 				assert.False(t, invoice.IsPaid)
 			},
 		},
 		"should normalize negative amount and default wallet to invoice wallet": {
 			setup: setup{invoice: fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate), func(i *domain.Invoice) { i.WalletID = &fixture.DefaultWalletID })},
-			input: AdvancePaymentInput{Amount: -150, PaymentDate: &advanceDate},
+			input: AdvancePaymentInput{Amount: -15000, PaymentDate: &advanceDate},
 			ctx:   context.Background(),
 
 			expectWrite:   true,
-			expectedDebit: -150,
+			expectedDebit: -15000,
 		},
 		"should default payment date to today": {
 			setup: setup{invoice: fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate))},
-			input: AdvancePaymentInput{Amount: 150, WalletID: &fixture.DefaultWalletID},
+			input: AdvancePaymentInput{Amount: 15000, WalletID: &fixture.DefaultWalletID},
 			ctx:   clock.WithNow(context.Background(), advanceDate),
 
 			expectWrite:   true,
-			expectedDebit: -150,
+			expectedDebit: -15000,
 		},
 		"should accept a second advance below the remaining amount": {
 			setup: setup{
 				invoice:  fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate)),
-				existing: domain.MovementList{advanceMovement(-1000, advanceDate)},
+				existing: domain.MovementList{advanceMovement(-100000, advanceDate)},
 			},
-			input: AdvancePaymentInput{Amount: 499.99, WalletID: &fixture.DefaultWalletID, PaymentDate: &advanceDate},
+			input: AdvancePaymentInput{Amount: 49999, WalletID: &fixture.DefaultWalletID, PaymentDate: &advanceDate},
 			ctx:   context.Background(),
 
 			expectWrite:   true,
-			expectedDebit: -499.99,
+			expectedDebit: -49999,
 		},
 		"should accept advance on the due date": {
 			setup: setup{invoice: fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate))},
-			input: AdvancePaymentInput{Amount: 150, WalletID: &fixture.DefaultWalletID, PaymentDate: &dueDate},
+			input: AdvancePaymentInput{Amount: 15000, WalletID: &fixture.DefaultWalletID, PaymentDate: &dueDate},
 			ctx:   context.Background(),
 
 			expectWrite:   true,
-			expectedDebit: -150,
+			expectedDebit: -15000,
 		},
 		"should reject paid invoice": {
 			setup:         setup{invoice: fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate), fixture.WithInvoiceIsPaid(true))},
-			input:         AdvancePaymentInput{Amount: 150, WalletID: &fixture.DefaultWalletID, PaymentDate: &advanceDate},
+			input:         AdvancePaymentInput{Amount: 15000, WalletID: &fixture.DefaultWalletID, PaymentDate: &advanceDate},
 			ctx:           context.Background(),
 			expectedError: ErrAdvanceInvoiceAlreadyPaid,
 		},
@@ -110,34 +111,34 @@ func TestInvoice_AdvancePayment(t *testing.T) {
 		},
 		"should reject amount equal to the remaining amount": {
 			setup:         setup{invoice: fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate))},
-			input:         AdvancePaymentInput{Amount: 1500, WalletID: &fixture.DefaultWalletID, PaymentDate: &advanceDate},
+			input:         AdvancePaymentInput{Amount: 150000, WalletID: &fixture.DefaultWalletID, PaymentDate: &advanceDate},
 			ctx:           context.Background(),
 			expectedError: ErrAdvancePaymentSettlesInvoice,
 		},
 		"should reject amount above the remaining amount (no credit balance)": {
 			setup:         setup{invoice: fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate))},
-			input:         AdvancePaymentInput{Amount: 1600, WalletID: &fixture.DefaultWalletID, PaymentDate: &advanceDate},
+			input:         AdvancePaymentInput{Amount: 160000, WalletID: &fixture.DefaultWalletID, PaymentDate: &advanceDate},
 			ctx:           context.Background(),
 			expectedError: ErrAdvancePaymentSettlesInvoice,
 		},
 		"should compare against the remaining amount after previous advances": {
 			setup: setup{
 				invoice:  fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate)),
-				existing: domain.MovementList{advanceMovement(-1000, advanceDate)},
+				existing: domain.MovementList{advanceMovement(-100000, advanceDate)},
 			},
-			input:         AdvancePaymentInput{Amount: 500, WalletID: &fixture.DefaultWalletID, PaymentDate: &advanceDate},
+			input:         AdvancePaymentInput{Amount: 50000, WalletID: &fixture.DefaultWalletID, PaymentDate: &advanceDate},
 			ctx:           context.Background(),
 			expectedError: ErrAdvancePaymentSettlesInvoice,
 		},
 		"should reject payment date after due date": {
 			setup:         setup{invoice: fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate))},
-			input:         AdvancePaymentInput{Amount: 150, WalletID: &fixture.DefaultWalletID, PaymentDate: ptr(dueDate.AddDate(0, 0, 1))},
+			input:         AdvancePaymentInput{Amount: 15000, WalletID: &fixture.DefaultWalletID, PaymentDate: ptr(dueDate.AddDate(0, 0, 1))},
 			ctx:           context.Background(),
 			expectedError: ErrAdvancePaymentAfterDueDate,
 		},
 		"should reject when there is no wallet at all": {
 			setup:         setup{invoice: fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate))},
-			input:         AdvancePaymentInput{Amount: 150, PaymentDate: &advanceDate},
+			input:         AdvancePaymentInput{Amount: 15000, PaymentDate: &advanceDate},
 			ctx:           context.Background(),
 			expectedError: ErrInvoiceWithoutWallet,
 		},
@@ -161,7 +162,7 @@ func TestInvoice_AdvancePayment(t *testing.T) {
 			movementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(existing, nil).Maybe()
 
 			if tc.expectWrite {
-				wallet := fixture.WalletMock(fixture.WithWalletBalance(5000))
+				wallet := fixture.WalletMock(fixture.WithWalletBalance(500000))
 				walletRepo.On("FindByID", &fixture.DefaultWalletID).Return(wallet, nil)
 				walletRepo.On("AddBalance", mock.Anything, &fixture.DefaultWalletID, tc.expectedDebit).Return(nil)
 				movementRepo.On("Add", mock.Anything, mock.MatchedBy(func(m domain.Movement) bool {
@@ -198,7 +199,7 @@ func TestInvoice_AdvancePayment(t *testing.T) {
 func TestInvoice_AdvancePayment_Errors(t *testing.T) {
 	dueDate := time.Date(2023, 10, 22, 0, 0, 0, 0, time.UTC)
 	date := time.Date(2023, 10, 11, 0, 0, 0, 0, time.UTC)
-	input := AdvancePaymentInput{Amount: 150, WalletID: &fixture.DefaultWalletID, PaymentDate: &date}
+	input := AdvancePaymentInput{Amount: 15000, WalletID: &fixture.DefaultWalletID, PaymentDate: &date}
 
 	tests := map[string]struct {
 		mockSetup     func(invoiceRepo *MockInvoiceRepository, walletRepo *MockWalletRepository, movementRepo *MockMovementRepository)
@@ -224,7 +225,7 @@ func TestInvoice_AdvancePayment_Errors(t *testing.T) {
 				invoiceRepo.On("FindByID", fixture.InvoiceID).Return(fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate)), nil)
 				invoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate)), nil)
 				movementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(domain.MovementList{}, nil)
-				walletRepo.On("FindByID", &fixture.DefaultWalletID).Return(fixture.WalletMock(fixture.WithWalletBalance(10)), nil)
+				walletRepo.On("FindByID", &fixture.DefaultWalletID).Return(fixture.WalletMock(fixture.WithWalletBalance(1000)), nil)
 			},
 			expectedError: domain.ErrWalletInsufficient,
 		},
@@ -269,12 +270,12 @@ func TestInvoice_RevertAdvancePayment(t *testing.T) {
 	}{
 		"should revert advance payment returning money and consuming limit": {
 			invoice:      fixture.InvoiceMock(),
-			movement:     advanceMovement(-150, date),
+			movement:     advanceMovement(-15000, date),
 			expectRevert: true,
 		},
 		"should reject paid invoice": {
 			invoice:       fixture.InvoiceMock(fixture.WithInvoiceIsPaid(true)),
-			movement:      advanceMovement(-150, date),
+			movement:      advanceMovement(-15000, date),
 			expectedError: ErrAdvanceInvoiceAlreadyPaid,
 		},
 		"should return not found when movement does not exist": {
@@ -317,10 +318,10 @@ func TestInvoice_RevertAdvancePayment(t *testing.T) {
 			movementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(domain.MovementList{}, nil).Maybe()
 
 			if tc.expectRevert {
-				walletRepo.On("FindByID", &fixture.DefaultWalletID).Return(fixture.WalletMock(fixture.WithWalletBalance(1000)), nil)
-				walletRepo.On("AddBalance", mock.Anything, &fixture.DefaultWalletID, 150.0).Return(nil)
+				walletRepo.On("FindByID", &fixture.DefaultWalletID).Return(fixture.WalletMock(fixture.WithWalletBalance(100000)), nil)
+				walletRepo.On("AddBalance", mock.Anything, &fixture.DefaultWalletID, money.Cents(15000)).Return(nil)
 				movementRepo.On("Delete", mock.Anything, advanceMovementID).Return(nil)
-				creditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, -150.0).Return(domain.CreditCard{}, nil)
+				creditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, money.Cents(-15000)).Return(domain.CreditCard{}, nil)
 				txManager.On("WithTransaction", mock.Anything).Return(nil)
 			}
 
@@ -334,8 +335,8 @@ func TestInvoice_RevertAdvancePayment(t *testing.T) {
 				return
 			}
 			assert.NoError(t, err)
-			assert.Equal(t, 0.0, result.AdvancePaidAmount)
-			assert.Equal(t, -1500.0, result.RemainingAmount)
+			assert.Equal(t, money.Cents(0), result.AdvancePaidAmount)
+			assert.Equal(t, money.Cents(-150000), result.RemainingAmount)
 			walletRepo.AssertExpectations(t)
 			movementRepo.AssertExpectations(t)
 			creditCardRepo.AssertExpectations(t)
@@ -349,31 +350,31 @@ func TestInvoice_FindByID_AdvanceDerivedFields(t *testing.T) {
 	tests := map[string]struct {
 		invoice           domain.Invoice
 		advances          domain.MovementList
-		expectedAdvance   float64
-		expectedRemaining float64
+		expectedAdvance   money.Cents
+		expectedRemaining money.Cents
 		expectedCount     int
 	}{
 		"should expose zero advance when there is none": {
 			invoice:           fixture.InvoiceMock(),
 			advances:          domain.MovementList{},
 			expectedAdvance:   0,
-			expectedRemaining: -1500,
+			expectedRemaining: -150000,
 		},
 		"should derive advance and remaining from advance payments": {
-			invoice: fixture.InvoiceMock(fixture.WithInvoiceAmount(-1503.90)),
+			invoice: fixture.InvoiceMock(fixture.WithInvoiceAmount(-150390)),
 			advances: domain.MovementList{
-				advanceMovement(-150, date),
-				advanceMovement(-49, date.AddDate(0, 0, 5)),
+				advanceMovement(-15000, date),
+				advanceMovement(-4900, date.AddDate(0, 0, 5)),
 			},
-			expectedAdvance:   -199,
-			expectedRemaining: -1304.90,
+			expectedAdvance:   -19900,
+			expectedRemaining: -130490,
 			expectedCount:     2,
 		},
 		"should keep remaining as the covered value after the invoice is paid": {
-			invoice:           fixture.InvoiceMock(fixture.WithInvoiceAmount(-1503.90), fixture.WithInvoiceIsPaid(true)),
-			advances:          domain.MovementList{advanceMovement(-199, date)},
-			expectedAdvance:   -199,
-			expectedRemaining: -1304.90,
+			invoice:           fixture.InvoiceMock(fixture.WithInvoiceAmount(-150390), fixture.WithInvoiceIsPaid(true)),
+			advances:          domain.MovementList{advanceMovement(-19900, date)},
+			expectedAdvance:   -19900,
+			expectedRemaining: -130490,
 			expectedCount:     1,
 		},
 	}
@@ -402,29 +403,29 @@ func TestInvoice_Pay_OperatesOnRemainingAmount(t *testing.T) {
 	payDate := time.Date(2023, 10, 22, 0, 0, 0, 0, time.UTC)
 
 	tests := map[string]struct {
-		invoiceAmount  float64
+		invoiceAmount  money.Cents
 		advances       domain.MovementList
-		amount         *float64
-		expectedPaid   float64
-		expectedRemain float64 // sobra lançada na fatura seguinte (0 = nenhuma)
+		amount         *money.Cents
+		expectedPaid   money.Cents
+		expectedRemain money.Cents // sobra lançada na fatura seguinte (0 = nenhuma)
 		expectedError  error
 	}{
 		"should pay the remaining amount by default without leftover (Mercado Pago case)": {
-			invoiceAmount: -1503.90,
-			advances:      domain.MovementList{advanceMovement(-150, date), advanceMovement(-49, date)},
-			expectedPaid:  -1304.90,
+			invoiceAmount: -150390,
+			advances:      domain.MovementList{advanceMovement(-15000, date), advanceMovement(-4900, date)},
+			expectedPaid:  -130490,
 		},
 		"should send to next invoice only what is left of the remaining amount": {
-			invoiceAmount:  -1500,
-			advances:       domain.MovementList{advanceMovement(-500, date)},
-			amount:         ptr(-600.0),
-			expectedPaid:   -600,
-			expectedRemain: -400,
+			invoiceAmount:  -150000,
+			advances:       domain.MovementList{advanceMovement(-50000, date)},
+			amount:         ptr(money.Cents(-60000)),
+			expectedPaid:   -60000,
+			expectedRemain: -40000,
 		},
 		"should reject amount greater than the remaining amount": {
-			invoiceAmount: -1500,
-			advances:      domain.MovementList{advanceMovement(-500, date)},
-			amount:        ptr(-1200.0),
+			invoiceAmount: -150000,
+			advances:      domain.MovementList{advanceMovement(-50000, date)},
+			amount:        ptr(money.Cents(-120000)),
 			expectedError: ErrInvalidPaymentAmount,
 		},
 	}
@@ -441,7 +442,7 @@ func TestInvoice_Pay_OperatesOnRemainingAmount(t *testing.T) {
 			invoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
 			invoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil).Maybe()
 			movementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(tc.advances, nil)
-			walletRepo.On("FindByID", &fixture.DefaultWalletID).Return(fixture.WalletMock(fixture.WithWalletBalance(5000)), nil)
+			walletRepo.On("FindByID", &fixture.DefaultWalletID).Return(fixture.WalletMock(fixture.WithWalletBalance(500000)), nil)
 
 			if tc.expectedError == nil {
 				paid := fixture.InvoiceMock(fixture.WithInvoiceAmount(tc.invoiceAmount), fixture.WithInvoicePayment(payDate, fixture.DefaultWalletID))
@@ -503,12 +504,12 @@ func TestInvoice_RevertPayment_KeepsAdvancePayments(t *testing.T) {
 	invoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil).Maybe()
 	invoiceRepo.On("UpdateStatus", mock.Anything, mock.Anything, fixture.InvoiceID, false, (*time.Time)(nil), (*uuid.UUID)(nil)).Return(invoice, nil)
 	movementRepo.On("FindInvoicePaymentByInvoiceID", fixture.InvoiceID).Return(fixture.MovementMock(
-		fixture.WithMovementAmount(-1000), fixture.WithMovementType(domain.TypePaymentInvoicePayment)), nil)
-	movementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(domain.MovementList{advanceMovement(-500, date)}, nil)
-	walletRepo.On("FindByID", &fixture.WalletID).Return(fixture.WalletMock(fixture.WithWalletBalance(2000)), nil)
-	walletRepo.On("AddBalance", mock.Anything, &fixture.WalletID, 1000.0).Return(nil)
+		fixture.WithMovementAmount(-100000), fixture.WithMovementType(domain.TypePaymentInvoicePayment)), nil)
+	movementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(domain.MovementList{advanceMovement(-50000, date)}, nil)
+	walletRepo.On("FindByID", &fixture.WalletID).Return(fixture.WalletMock(fixture.WithWalletBalance(200000)), nil)
+	walletRepo.On("AddBalance", mock.Anything, &fixture.WalletID, money.Cents(100000)).Return(nil)
 	movementRepo.On("DeleteByInvoiceID", mock.Anything, fixture.InvoiceID).Return(nil)
-	creditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, -1000.0).Return(domain.CreditCard{}, nil)
+	creditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, money.Cents(-100000)).Return(domain.CreditCard{}, nil)
 	movementRepo.On("RevertPayByInvoiceID", mock.Anything, fixture.InvoiceID).Return(nil)
 	txManager.On("WithTransaction", mock.Anything).Return(nil)
 	invoiceRepo.On("FindByMonthAndCreditCard", mock.Anything, fixture.CreditCardID).
@@ -519,8 +520,8 @@ func TestInvoice_RevertPayment_KeepsAdvancePayments(t *testing.T) {
 	result, err := useCase.RevertPayment(context.Background(), fixture.InvoiceID)
 
 	assert.NoError(t, err)
-	assert.Equal(t, -500.0, result.AdvancePaidAmount)
-	assert.Equal(t, -1000.0, result.RemainingAmount)
+	assert.Equal(t, money.Cents(-50000), result.AdvancePaidAmount)
+	assert.Equal(t, money.Cents(-100000), result.RemainingAmount)
 	movementRepo.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything)
 	movementRepo.AssertExpectations(t)
 	creditCardRepo.AssertExpectations(t)

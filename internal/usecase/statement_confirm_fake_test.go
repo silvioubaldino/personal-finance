@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"maps"
+	"personal-finance/internal/domain/money"
 	"testing"
 	"time"
 
@@ -29,16 +30,16 @@ type fakeImportStore struct {
 	insertErr    error
 	lockErr      error
 
-	concurrentLimitDelta float64
+	concurrentLimitDelta money.Cents
 
 	hashesAsked   []string
 	movements     domain.MovementList
 	newInvoices   []domain.Invoice
-	amounts       map[uuid.UUID]float64
+	amounts       map[uuid.UUID]money.Cents
 	links         domain.MovementList
-	invoiceDeltas map[uuid.UUID]float64
-	walletDeltas  map[uuid.UUID]float64
-	limitDelta    float64
+	invoiceDeltas map[uuid.UUID]money.Cents
+	walletDeltas  map[uuid.UUID]money.Cents
+	limitDelta    money.Cents
 }
 
 func (f *fakeImportStore) wroteNothing() bool {
@@ -122,7 +123,7 @@ func (f *fakeImportStore) InsertMovements(_ context.Context, _ *gorm.DB, movemen
 	return nil
 }
 
-func (f *fakeImportStore) UpdateMovementAmounts(_ context.Context, _ *gorm.DB, amounts map[uuid.UUID]float64) error {
+func (f *fakeImportStore) UpdateMovementAmounts(_ context.Context, _ *gorm.DB, amounts map[uuid.UUID]money.Cents) error {
 	f.amounts = maps.Clone(amounts)
 	return nil
 }
@@ -132,19 +133,19 @@ func (f *fakeImportStore) UpdateStatementLinks(_ context.Context, _ *gorm.DB, mo
 	return nil
 }
 
-func (f *fakeImportStore) AddInvoiceAmounts(_ context.Context, _ *gorm.DB, deltas map[uuid.UUID]float64) error {
+func (f *fakeImportStore) AddInvoiceAmounts(_ context.Context, _ *gorm.DB, deltas map[uuid.UUID]money.Cents) error {
 	f.invoiceDeltas = maps.Clone(deltas)
 	return nil
 }
 
-func (f *fakeImportStore) AddCreditLimit(_ context.Context, _ *gorm.DB, _ uuid.UUID, delta float64) (float64, error) {
+func (f *fakeImportStore) AddCreditLimit(_ context.Context, _ *gorm.DB, _ uuid.UUID, delta money.Cents) (money.Cents, error) {
 	f.limitDelta += delta
 	return f.card.CreditLimit + f.concurrentLimitDelta + f.limitDelta, nil
 }
 
-func (f *fakeImportStore) AddWalletBalances(_ context.Context, _ *gorm.DB, deltas map[uuid.UUID]float64) error {
+func (f *fakeImportStore) AddWalletBalances(_ context.Context, _ *gorm.DB, deltas map[uuid.UUID]money.Cents) error {
 	if f.walletDeltas == nil {
-		f.walletDeltas = map[uuid.UUID]float64{}
+		f.walletDeltas = map[uuid.UUID]money.Cents{}
 	}
 	for id, delta := range deltas {
 		f.walletDeltas[id] += delta

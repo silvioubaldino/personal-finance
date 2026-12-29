@@ -72,7 +72,7 @@ func TestHandler_Add(t *testing.T) {
 			mockedWallet: walletsMock[0],
 			mockedError:  nil,
 			expectedCode: http.StatusCreated,
-			expectedBody: `{"id":"00000000-0000-0000-0000-000000000001","description":"Nubank","balance":0,"initial_balance":0,"initial_date":"0001-01-01T00:00:00Z"}`,
+			expectedBody: `{"id":"00000000-0000-0000-0000-000000000001","description":"Nubank","balance":0,"balance_cents":0,"initial_balance":0,"initial_balance_cents":0,"initial_date":"0001-01-01T00:00:00Z"}`,
 		},
 		{
 			name:         "service error",
@@ -148,7 +148,7 @@ func TestHandler_FindAll(t *testing.T) {
 			name:         "success",
 			mockedWallet: walletsMock,
 			mockedErr:    nil,
-			expectedBody: `[{"id":"00000000-0000-0000-0000-000000000001","description":"Nubank","balance":0,"initial_balance":0,"initial_date":"0001-01-01T00:00:00Z"},{"id":"00000000-0000-0000-0000-000000000002","description":"Banco do brasil","balance":0,"initial_balance":0,"initial_date":"0001-01-01T00:00:00Z"},{"id":"00000000-0000-0000-0000-000000000003","description":"Santander","balance":0,"initial_balance":0,"initial_date":"0001-01-01T00:00:00Z"}]`,
+			expectedBody: `[{"id":"00000000-0000-0000-0000-000000000001","description":"Nubank","balance":0,"balance_cents":0,"initial_balance":0,"initial_balance_cents":0,"initial_date":"0001-01-01T00:00:00Z"},{"id":"00000000-0000-0000-0000-000000000002","description":"Banco do brasil","balance":0,"balance_cents":0,"initial_balance":0,"initial_balance_cents":0,"initial_date":"0001-01-01T00:00:00Z"},{"id":"00000000-0000-0000-0000-000000000003","description":"Santander","balance":0,"balance_cents":0,"initial_balance":0,"initial_balance_cents":0,"initial_date":"0001-01-01T00:00:00Z"}]`,
 		},
 		{
 			name:         "not found",
@@ -207,7 +207,7 @@ func TestHandler_FindByID(t *testing.T) {
 			mockedErr:    nil,
 			mockedID:     &wid1,
 			expectedCode: 200,
-			expectedBody: `{"description":"Nubank","balance":0,"initial_balance":0,"initial_date":"0001-01-01T00:00:00Z"}`,
+			expectedBody: `{"description":"Nubank","balance":0,"balance_cents":0,"initial_balance":0,"initial_balance_cents":0,"initial_date":"0001-01-01T00:00:00Z"}`,
 		},
 		{
 			name:         "not found",
@@ -285,7 +285,7 @@ func TestHandler_Update(t *testing.T) {
 			mockedWallet: model.Wallet{Description: walletsMock[0].Description, UserID: walletsMock[0].UserID},
 			mockedID:     &wid1,
 			mockedError:  nil,
-			expectedBody: `{"description":"Nubank","balance":0,"initial_balance":0,"initial_date":"0001-01-01T00:00:00Z"}`,
+			expectedBody: `{"description":"Nubank","balance":0,"balance_cents":0,"initial_balance":0,"initial_balance_cents":0,"initial_date":"0001-01-01T00:00:00Z"}`,
 		},
 		{
 			name:         "service error",

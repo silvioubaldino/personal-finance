@@ -8,6 +8,12 @@ info:
     Todos os endpoints (exceto `/ping`, `/subscription/plan`, `/subscription/return` e webhooks públicos) requerem um Firebase ID Token no header `user_token`.
     Endpoints sob `/jobs` requerem uma API key interna no header `x-api-key`.
 
+    ## Dinheiro
+    Todo campo de dinheiro tem um par `<campo>_cents` (inteiro, centavos). Respostas trazem os dois, e o campo em reais
+    tem no máximo 2 casas. Requisições aceitam qualquer um: só `_cents`; só o campo em reais (arredondado para o centavo,
+    metade para longe de zero); ou os dois, desde que iguais em centavos (senão 400 e nada é gravado). `_cents`
+    fracionado, em texto ou fora de ±(2^53-1) é 400. `GET /me/export` segue só em reais.
+
     ## Versionamento
     - **V2 (Clean Architecture):** prefixo `/v2/` — versão atual, recomendada
     - **V1 (Legacy):** sem prefixo — mantida para retrocompatibilidade
@@ -3259,7 +3265,10 @@ components:
 
     MovementInput:
       type: object
-      required: [description, amount, date]
+      required: [description, date]
+      anyOf:
+        - required: [amount]
+        - required: [amount_cents]
       properties:
         id:
           type: string
@@ -3273,6 +3282,9 @@ components:
           format: double
           example: -150.50
           description: Negativo para despesas, positivo para receitas
+        amount_cents:
+          type: integer
+          format: int64
         date:
           type: string
           format: date-time
@@ -3324,9 +3336,15 @@ components:
         balance:
           type: number
           format: double
+        balance_cents:
+          type: integer
+          format: int64
         initial_balance:
           type: number
           format: double
+        initial_balance_cents:
+          type: integer
+          format: int64
         initial_date:
           type: string
           format: date-time
@@ -3372,6 +3390,9 @@ components:
         amount:
           type: number
           format: double
+        amount_cents:
+          type: integer
+          format: int64
         date:
           type: string
           format: date-time
@@ -3428,6 +3449,9 @@ components:
         amount:
           type: number
           format: double
+        amount_cents:
+          type: integer
+          format: int64
         date:
           type: string
           format: date-time
@@ -3462,6 +3486,9 @@ components:
         amount:
           type: number
           format: double
+        amount_cents:
+          type: integer
+          format: int64
         date:
           type: string
           format: date-time
@@ -3545,6 +3572,9 @@ components:
           format: double
           default: 0
           example: 1000.00
+        initial_balance_cents:
+          type: integer
+          format: int64
         initial_date:
           type: string
           format: date-time
@@ -3562,9 +3592,15 @@ components:
         balance:
           type: number
           format: double
+        balance_cents:
+          type: integer
+          format: int64
         initial_balance:
           type: number
           format: double
+        initial_balance_cents:
+          type: integer
+          format: int64
         initial_date:
           type: string
           format: date-time
@@ -3574,7 +3610,10 @@ components:
 
     CreditCardInput:
       type: object
-      required: [name, credit_limit, closing_day, due_day]
+      required: [name, closing_day, due_day]
+      anyOf:
+        - required: [credit_limit]
+        - required: [credit_limit_cents]
       properties:
         name:
           type: string
@@ -3585,6 +3624,9 @@ components:
           description: |
             Limite disponível. Negativo só é aceito na atualização e quando igual ao valor atual do cartão.
           example: 5000.00
+        credit_limit_cents:
+          type: integer
+          format: int64
         closing_day:
           type: integer
           minimum: 1
@@ -3615,6 +3657,9 @@ components:
         credit_limit:
           type: number
           format: double
+        credit_limit_cents:
+          type: integer
+          format: int64
         closing_day:
           type: integer
         due_day:
@@ -3689,14 +3734,23 @@ components:
           type: number
           format: double
           description: Bruto — soma das compras da competência (não desconta adiantamentos)
+        amount_cents:
+          type: integer
+          format: int64
         advance_paid_amount:
           type: number
           format: double
           description: Soma dos adiantamentos (mesmo sinal de `amount`); 0 quando não há
+        advance_paid_amount_cents:
+          type: integer
+          format: int64
         remaining_amount:
           type: number
           format: double
           description: "`amount − advance_paid_amount` — o que falta pagar. Depois de quitada segue sendo o valor que a quitação cobriu"
+        remaining_amount_cents:
+          type: integer
+          format: int64
         is_paid:
           type: boolean
         wallet:
@@ -3719,6 +3773,9 @@ components:
         amount:
           type: number
           format: double
+        amount_cents:
+          type: integer
+          format: int64
         wallet_id:
           type: string
           format: uuid
@@ -3740,12 +3797,17 @@ components:
 
     AdvancePaymentRequest:
       type: object
-      required: [amount]
+      anyOf:
+        - required: [amount]
+        - required: [amount_cents]
       properties:
         amount:
           type: number
           format: double
           description: Positivo ou negativo, normalizado para negativo. Deve ser menor que o restante em módulo.
+        amount_cents:
+          type: integer
+          format: int64
         wallet_id:
           type: string
           format: uuid
@@ -3788,12 +3850,19 @@ components:
           format: double
           nullable: true
           description: Valor a pagar. Padrão — `remaining_amount` (valor total menos adiantamentos).
+        amount_cents:
+          type: integer
+          format: int64
+          nullable: true
 
     # ── TRANSFER ─────────────────────────────
 
     TransferRequest:
       type: object
-      required: [origin_wallet_id, destination_wallet_id, amount, date]
+      required: [origin_wallet_id, destination_wallet_id, date]
+      anyOf:
+        - required: [amount]
+        - required: [amount_cents]
       properties:
         origin_wallet_id:
           type: string
@@ -3806,6 +3875,9 @@ components:
           format: double
           minimum: 0.01
           example: 500.00
+        amount_cents:
+          type: integer
+          format: int64
         date:
           type: string
           format: date
@@ -3831,7 +3903,10 @@ components:
 
     UpdateTransferRequest:
       type: object
-      required: [origin_wallet_id, destination_wallet_id, amount, date]
+      required: [origin_wallet_id, destination_wallet_id, date]
+      anyOf:
+        - required: [amount]
+        - required: [amount_cents]
       properties:
         origin_wallet_id:
           type: string
@@ -3844,6 +3919,9 @@ components:
           format: double
           minimum: 0.01
           example: 500.00
+        amount_cents:
+          type: integer
+          format: int64
         date:
           type: string
           format: date
@@ -3856,7 +3934,10 @@ components:
 
     EstimateCategoryInput:
       type: object
-      required: [category_id, month, year, amount]
+      required: [category_id, month, year]
+      anyOf:
+        - required: [amount]
+        - required: [amount_cents]
       properties:
         category_id:
           type: string
@@ -3873,6 +3954,9 @@ components:
           type: number
           format: double
           example: 800.00
+        amount_cents:
+          type: integer
+          format: int64
 
     EstimateCategories:
       type: object
@@ -3894,10 +3978,16 @@ components:
         amount:
           type: number
           format: double
+        amount_cents:
+          type: integer
+          format: int64
 
     EstimateSubCategoryInput:
       type: object
-      required: [sub_category_id, estimate_category_id, month, year, amount]
+      required: [sub_category_id, estimate_category_id, month, year]
+      anyOf:
+        - required: [amount]
+        - required: [amount_cents]
       properties:
         sub_category_id:
           type: string
@@ -3914,6 +4004,9 @@ components:
         amount:
           type: number
           format: double
+        amount_cents:
+          type: integer
+          format: int64
 
     EstimateSubCategories:
       type: object
@@ -3936,15 +4029,23 @@ components:
         amount:
           type: number
           format: double
+        amount_cents:
+          type: integer
+          format: int64
 
     EstimateAmountUpdate:
       type: object
-      required: [amount]
+      anyOf:
+        - required: [amount]
+        - required: [amount_cents]
       properties:
         amount:
           type: number
           format: double
           example: 1200.00
+        amount_cents:
+          type: integer
+          format: int64
 
     EstimateTotalsBucket:
       type: object
@@ -3952,18 +4053,30 @@ components:
         budgeted:
           type: number
           format: double
+        budgeted_cents:
+          type: integer
+          format: int64
         realized:
           type: number
           format: double
           description: Soma de todos os Movements do recorte canônico, pagos e pendentes.
+        realized_cents:
+          type: integer
+          format: int64
         realized_paid:
           type: number
           format: double
           description: O mesmo recorte, restrito a is_paid=true. Informativo — não alimenta consolidated.
+        realized_paid_cents:
+          type: integer
+          format: int64
         consolidated:
           type: number
           format: double
           description: Teto/piso entre budgeted e realized por categoria (min para despesa, max para receita).
+        consolidated_cents:
+          type: integer
+          format: int64
 
     EstimateSummarySubCategory:
       type: object
@@ -3983,15 +4096,27 @@ components:
         budgeted:
           type: number
           format: double
+        budgeted_cents:
+          type: integer
+          format: int64
         realized:
           type: number
           format: double
+        realized_cents:
+          type: integer
+          format: int64
         realized_paid:
           type: number
           format: double
+        realized_paid_cents:
+          type: integer
+          format: int64
         result:
           type: number
           format: double
+        result_cents:
+          type: integer
+          format: int64
         progress:
           type: number
           format: double
@@ -4017,15 +4142,27 @@ components:
         budgeted:
           type: number
           format: double
+        budgeted_cents:
+          type: integer
+          format: int64
         realized:
           type: number
           format: double
+        realized_cents:
+          type: integer
+          format: int64
         realized_paid:
           type: number
           format: double
+        realized_paid_cents:
+          type: integer
+          format: int64
         result:
           type: number
           format: double
+        result_cents:
+          type: integer
+          format: int64
         progress:
           type: number
           format: double
@@ -4052,6 +4189,9 @@ components:
             period_balance:
               type: number
               format: double
+            period_balance_cents:
+              type: integer
+              format: int64
         categories:
           type: array
           items:
@@ -4066,14 +4206,23 @@ components:
           type: number
           format: double
           description: Total de despesas no período (min entre real e estimado por categoria)
+        expense_cents:
+          type: integer
+          format: int64
         income:
           type: number
           format: double
           description: Total de receitas no período (max entre real e estimado por categoria)
+        income_cents:
+          type: integer
+          format: int64
         period_balance:
           type: number
           format: double
           description: income - expense
+        period_balance_cents:
+          type: integer
+          format: int64
 
     # ── STATEMENT ────────────────────────────
 
@@ -4094,6 +4243,9 @@ components:
             O sinal é o sentido da linha: negativo é compra/saída, positivo é crédito, estorno ou entrada.
             No `extract`, um `+` impresso junto ao valor força positivo e, só no extrato, um `-` força negativo.
           example: -89.90
+        amount_cents:
+          type: integer
+          format: int64
         recurrence_id:
           type: string
           format: uuid
@@ -4126,6 +4278,7 @@ components:
             credit_card_name: {type: string}
             due_date: {type: string, format: date}
             remaining_amount: {type: number, format: double}
+            remaining_amount_cents: {type: integer, format: int64}
             kind: {type: string, enum: [settlement, advance]}
             confidence: {type: number, format: double}
         invoice_payment:
@@ -4165,10 +4318,18 @@ components:
           type: string
           description: Valor esperado (em `possible_sign_error`, o valor da linha com o sentido trocado)
           example: "35.90"
+        expected_cents:
+          type: integer
+          format: int64
+          description: Presente apenas quando `expected` é um valor em dinheiro
         detected:
           type: string
           description: Valor encontrado (em `possible_sign_error`, o valor da linha como extraída)
           example: "-35.90"
+        detected_cents:
+          type: integer
+          format: int64
+          description: Presente apenas quando `detected` é um valor em dinheiro
 
     StatementExtractResult:
       type: object
@@ -4281,6 +4442,10 @@ components:
               detected:
                 type: string
                 example: "-350.20"
+              detected_cents:
+                type: integer
+                format: int64
+                description: Presente apenas quando `detected` é um valor em dinheiro
 
     # ── COUPON ───────────────────────────────
 

@@ -1,7 +1,9 @@
 package model
 
 import (
+	"encoding/json"
 	"errors"
+	"personal-finance/internal/domain/money"
 	"regexp"
 	"time"
 
@@ -12,14 +14,14 @@ import (
 
 type (
 	Wallet struct {
-		ID             *uuid.UUID `json:"id,omitempty" gorm:"primaryKey"`
-		Description    string     `json:"description,omitempty"`
-		Balance        float64    `json:"balance"`
-		UserID         string     `json:"user_id"`
-		InitialBalance float64    `json:"initial_balance"`
-		InitialDate    time.Time  `json:"initial_date"`
-		DateCreate     time.Time  `json:"date_create"`
-		DateUpdate     time.Time  `json:"date_update"`
+		ID             *uuid.UUID  `json:"id,omitempty" gorm:"primaryKey"`
+		Description    string      `json:"description,omitempty"`
+		Balance        money.Cents `json:"balance" gorm:"column:balance_cents"`
+		UserID         string      `json:"user_id"`
+		InitialBalance money.Cents `json:"initial_balance" gorm:"column:initial_balance_cents"`
+		InitialDate    time.Time   `json:"initial_date"`
+		DateCreate     time.Time   `json:"date_create"`
+		DateUpdate     time.Time   `json:"date_update"`
 	}
 
 	TypePayment string
@@ -47,33 +49,33 @@ type (
 	SubCategoryList []SubCategory
 
 	EstimateCategories struct {
-		ID               *uuid.UUID `json:"id" gorm:"primaryKey"`
-		CategoryID       *uuid.UUID `json:"category_id"`
-		CategoryName     string     `json:"category_name"`
-		IsCategoryIncome bool       `json:"is_category_income"`
-		Month            time.Month `json:"month"`
-		Year             int        `json:"year"`
-		Amount           float64    `json:"amount"`
-		UserID           string     `json:"user_id"`
+		ID               *uuid.UUID  `json:"id" gorm:"primaryKey"`
+		CategoryID       *uuid.UUID  `json:"category_id"`
+		CategoryName     string      `json:"category_name"`
+		IsCategoryIncome bool        `json:"is_category_income"`
+		Month            time.Month  `json:"month"`
+		Year             int         `json:"year"`
+		Amount           money.Cents `json:"amount" gorm:"column:amount_cents"`
+		UserID           string      `json:"user_id"`
 	}
 
 	EstimateCategoriesList []EstimateCategories
 
 	EstimateSubCategories struct {
-		ID                 *uuid.UUID `json:"id" gorm:"primaryKey"`
-		SubCategoryID      *uuid.UUID `json:"sub_category_id"`
-		SubCategoryName    string     `json:"sub_category_name"`
-		EstimateCategoryID *uuid.UUID `json:"estimate_category_id"`
-		Month              time.Month `json:"month"`
-		Year               int        `json:"year"`
-		Amount             float64    `json:"amount"`
-		UserID             string     `json:"user_id"`
+		ID                 *uuid.UUID  `json:"id" gorm:"primaryKey"`
+		SubCategoryID      *uuid.UUID  `json:"sub_category_id"`
+		SubCategoryName    string      `json:"sub_category_name"`
+		EstimateCategoryID *uuid.UUID  `json:"estimate_category_id"`
+		Month              time.Month  `json:"month"`
+		Year               int         `json:"year"`
+		Amount             money.Cents `json:"amount" gorm:"column:amount_cents"`
+		UserID             string      `json:"user_id"`
 	}
 
 	Movement struct {
 		ID            *uuid.UUID  `json:"id,omitempty" gorm:"primaryKey"`
 		Description   string      `json:"description,omitempty"`
-		Amount        float64     `json:"amount"`
+		Amount        money.Cents `json:"amount" gorm:"column:amount_cents"`
 		Date          *time.Time  `json:"date"`
 		UserID        string      `json:"user_id"`
 		IsPaid        bool        `json:"is_paid"`
@@ -96,7 +98,7 @@ type (
 	RecurrentMovement struct {
 		ID            *uuid.UUID  `json:"id,omitempty" gorm:"primaryKey"`
 		Description   string      `json:"description,omitempty"`
-		Amount        float64     `json:"amount"`
+		Amount        money.Cents `json:"amount" gorm:"column:amount_cents"`
 		InitialDate   *time.Time  `json:"initial_date"`
 		EndDate       *time.Time  `json:"end_date"`
 		UserID        string      `json:"user_id"`
@@ -110,9 +112,9 @@ type (
 	}
 
 	Balance struct {
-		Expense       float64 `json:"expense"`
-		Income        float64 `json:"income"`
-		PeriodBalance float64 `json:"period_balance"`
+		Expense       money.Cents `json:"expense"`
+		Income        money.Cents `json:"income"`
+		PeriodBalance money.Cents `json:"period_balance"`
 	}
 
 	Period struct {
@@ -197,8 +199,8 @@ func (ml MovementList) GetIncomeMovements() MovementList {
 	return expenseList
 }
 
-func (ml MovementList) GetSumByCategory() map[*uuid.UUID]float64 {
-	m := make(map[*uuid.UUID]float64)
+func (ml MovementList) GetSumByCategory() map[*uuid.UUID]money.Cents {
+	m := make(map[*uuid.UUID]money.Cents)
 	for _, movement := range ml {
 		if _, ok := m[movement.CategoryID]; !ok {
 			m[movement.Category.ID] = movement.Amount
@@ -209,8 +211,8 @@ func (ml MovementList) GetSumByCategory() map[*uuid.UUID]float64 {
 	return m
 }
 
-func (el EstimateCategoriesList) GetEstimateByCategory() map[*uuid.UUID]float64 {
-	m := make(map[*uuid.UUID]float64)
+func (el EstimateCategoriesList) GetEstimateByCategory() map[*uuid.UUID]money.Cents {
+	m := make(map[*uuid.UUID]money.Cents)
 	for _, estimate := range el {
 		if _, ok := m[estimate.CategoryID]; !ok {
 			m[estimate.CategoryID] = estimate.Amount
@@ -303,4 +305,187 @@ func SetMonthYear(date time.Time, month time.Month, year int) time.Time {
 		date.Nanosecond(),
 		date.Location(),
 	)
+}
+
+func (v Wallet) MarshalJSON() ([]byte, error) {
+	type alias Wallet
+	return json.Marshal(struct {
+		alias
+		Balance             money.Reais `json:"balance"`
+		BalanceCents        money.Cents `json:"balance_cents"`
+		InitialBalance      money.Reais `json:"initial_balance"`
+		InitialBalanceCents money.Cents `json:"initial_balance_cents"`
+	}{
+		alias:               alias(v),
+		Balance:             v.Balance.Reais(),
+		BalanceCents:        v.Balance,
+		InitialBalance:      v.InitialBalance.Reais(),
+		InitialBalanceCents: v.InitialBalance,
+	})
+}
+
+func (v *Wallet) UnmarshalJSON(data []byte) error {
+	type alias Wallet
+	aux := struct {
+		*alias
+		Balance             *money.Reais `json:"balance"`
+		BalanceCents        *money.Cents `json:"balance_cents"`
+		InitialBalance      *money.Reais `json:"initial_balance"`
+		InitialBalanceCents *money.Cents `json:"initial_balance_cents"`
+	}{alias: (*alias)(v)}
+	if err := money.Decode(data, &aux, v); err != nil {
+		return err
+	}
+	if err := money.Assign(&v.Balance, "balance", aux.Balance, aux.BalanceCents); err != nil {
+		return err
+	}
+	return money.Assign(&v.InitialBalance, "initial_balance", aux.InitialBalance, aux.InitialBalanceCents)
+}
+
+func (v EstimateCategories) MarshalJSON() ([]byte, error) {
+	type alias EstimateCategories
+	return json.Marshal(struct {
+		alias
+		Amount      money.Reais `json:"amount"`
+		AmountCents money.Cents `json:"amount_cents"`
+	}{
+		alias:       alias(v),
+		Amount:      v.Amount.Reais(),
+		AmountCents: v.Amount,
+	})
+}
+
+func (v *EstimateCategories) UnmarshalJSON(data []byte) error {
+	type alias EstimateCategories
+	aux := struct {
+		*alias
+		Amount      *money.Reais `json:"amount"`
+		AmountCents *money.Cents `json:"amount_cents"`
+	}{alias: (*alias)(v)}
+	if err := money.Decode(data, &aux, v); err != nil {
+		return err
+	}
+	return money.Assign(&v.Amount, "amount", aux.Amount, aux.AmountCents)
+}
+
+func (v EstimateSubCategories) MarshalJSON() ([]byte, error) {
+	type alias EstimateSubCategories
+	return json.Marshal(struct {
+		alias
+		Amount      money.Reais `json:"amount"`
+		AmountCents money.Cents `json:"amount_cents"`
+	}{
+		alias:       alias(v),
+		Amount:      v.Amount.Reais(),
+		AmountCents: v.Amount,
+	})
+}
+
+func (v *EstimateSubCategories) UnmarshalJSON(data []byte) error {
+	type alias EstimateSubCategories
+	aux := struct {
+		*alias
+		Amount      *money.Reais `json:"amount"`
+		AmountCents *money.Cents `json:"amount_cents"`
+	}{alias: (*alias)(v)}
+	if err := money.Decode(data, &aux, v); err != nil {
+		return err
+	}
+	return money.Assign(&v.Amount, "amount", aux.Amount, aux.AmountCents)
+}
+
+func (v Movement) MarshalJSON() ([]byte, error) {
+	type alias Movement
+	return json.Marshal(struct {
+		alias
+		Amount      money.Reais `json:"amount"`
+		AmountCents money.Cents `json:"amount_cents"`
+	}{
+		alias:       alias(v),
+		Amount:      v.Amount.Reais(),
+		AmountCents: v.Amount,
+	})
+}
+
+func (v *Movement) UnmarshalJSON(data []byte) error {
+	type alias Movement
+	aux := struct {
+		*alias
+		Amount      *money.Reais `json:"amount"`
+		AmountCents *money.Cents `json:"amount_cents"`
+	}{alias: (*alias)(v)}
+	if err := money.Decode(data, &aux, v); err != nil {
+		return err
+	}
+	return money.Assign(&v.Amount, "amount", aux.Amount, aux.AmountCents)
+}
+
+func (v RecurrentMovement) MarshalJSON() ([]byte, error) {
+	type alias RecurrentMovement
+	return json.Marshal(struct {
+		alias
+		Amount      money.Reais `json:"amount"`
+		AmountCents money.Cents `json:"amount_cents"`
+	}{
+		alias:       alias(v),
+		Amount:      v.Amount.Reais(),
+		AmountCents: v.Amount,
+	})
+}
+
+func (v *RecurrentMovement) UnmarshalJSON(data []byte) error {
+	type alias RecurrentMovement
+	aux := struct {
+		*alias
+		Amount      *money.Reais `json:"amount"`
+		AmountCents *money.Cents `json:"amount_cents"`
+	}{alias: (*alias)(v)}
+	if err := money.Decode(data, &aux, v); err != nil {
+		return err
+	}
+	return money.Assign(&v.Amount, "amount", aux.Amount, aux.AmountCents)
+}
+
+func (v Balance) MarshalJSON() ([]byte, error) {
+	type alias Balance
+	return json.Marshal(struct {
+		alias
+		Expense            money.Reais `json:"expense"`
+		ExpenseCents       money.Cents `json:"expense_cents"`
+		Income             money.Reais `json:"income"`
+		IncomeCents        money.Cents `json:"income_cents"`
+		PeriodBalance      money.Reais `json:"period_balance"`
+		PeriodBalanceCents money.Cents `json:"period_balance_cents"`
+	}{
+		alias:              alias(v),
+		Expense:            v.Expense.Reais(),
+		ExpenseCents:       v.Expense,
+		Income:             v.Income.Reais(),
+		IncomeCents:        v.Income,
+		PeriodBalance:      v.PeriodBalance.Reais(),
+		PeriodBalanceCents: v.PeriodBalance,
+	})
+}
+
+func (v *Balance) UnmarshalJSON(data []byte) error {
+	type alias Balance
+	aux := struct {
+		*alias
+		Expense            *money.Reais `json:"expense"`
+		ExpenseCents       *money.Cents `json:"expense_cents"`
+		Income             *money.Reais `json:"income"`
+		IncomeCents        *money.Cents `json:"income_cents"`
+		PeriodBalance      *money.Reais `json:"period_balance"`
+		PeriodBalanceCents *money.Cents `json:"period_balance_cents"`
+	}{alias: (*alias)(v)}
+	if err := money.Decode(data, &aux, v); err != nil {
+		return err
+	}
+	if err := money.Assign(&v.Expense, "expense", aux.Expense, aux.ExpenseCents); err != nil {
+		return err
+	}
+	if err := money.Assign(&v.Income, "income", aux.Income, aux.IncomeCents); err != nil {
+		return err
+	}
+	return money.Assign(&v.PeriodBalance, "period_balance", aux.PeriodBalance, aux.PeriodBalanceCents)
 }

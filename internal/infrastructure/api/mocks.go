@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -108,7 +109,7 @@ func (m *MockInvoiceUseCase) FindByID(ctx context.Context, id uuid.UUID) (domain
 	return args.Get(0).(domain.Invoice), args.Error(1)
 }
 
-func (m *MockInvoiceUseCase) Pay(ctx context.Context, id uuid.UUID, walletID uuid.UUID, paymentDate *time.Time, amount *float64) (domain.Invoice, error) {
+func (m *MockInvoiceUseCase) Pay(ctx context.Context, id uuid.UUID, walletID uuid.UUID, paymentDate *time.Time, amount *money.Cents) (domain.Invoice, error) {
 	args := m.Called(ctx, id, walletID, paymentDate, amount)
 	return args.Get(0).(domain.Invoice), args.Error(1)
 }

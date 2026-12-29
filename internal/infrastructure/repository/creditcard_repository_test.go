@@ -72,14 +72,14 @@ func TestCreditCardRepository_Add(t *testing.T) {
 			},
 			input: fixture.CreditCardMock(
 				fixture.WithCreditCardName("Cartão Premium"),
-				fixture.WithCreditCardLimit(10000.0),
+				fixture.WithCreditCardLimit(1000000),
 			),
 			inputTx: func(repository *CreditCardRepository) *gorm.DB {
 				return nil
 			},
 			expectedCreditCard: fixture.CreditCardMock(
 				fixture.WithCreditCardName("Cartão Premium"),
-				fixture.WithCreditCardLimit(10000.0),
+				fixture.WithCreditCardLimit(1000000),
 			),
 			expectedErr: nil,
 		},
@@ -324,12 +324,12 @@ func TestCreditCardRepository_Update(t *testing.T) {
 			},
 			input: fixture.CreditCardMock(
 				fixture.WithCreditCardName("Cartão Atualizado"),
-				fixture.WithCreditCardLimit(15000.0),
+				fixture.WithCreditCardLimit(1500000),
 				fixture.WithCreditCardColor("#AAAAAA"),
 			),
 			expectedCreditCard: fixture.CreditCardMock(
 				fixture.WithCreditCardName("Cartão Atualizado"),
-				fixture.WithCreditCardLimit(15000.0),
+				fixture.WithCreditCardLimit(1500000),
 				fixture.WithCreditCardColor("#AAAAAA"),
 			),
 			expectedErr: nil,

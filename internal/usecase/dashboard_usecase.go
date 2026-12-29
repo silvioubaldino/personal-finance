@@ -3,7 +3,7 @@ package usecase
 import (
 	"context"
 	"fmt"
-	"math"
+	"personal-finance/internal/domain/money"
 	"sort"
 	"time"
 
@@ -165,11 +165,11 @@ func isIncomeMovement(movement domain.Movement) bool {
 	return movement.Category.IsIncome
 }
 
-func buildMonthlySeries(period domain.Period, money realizedEntries) []domain.MonthlyPoint {
-	incomeByMonth := make(map[monthKey]float64)
-	expenseByMonth := make(map[monthKey]float64)
+func buildMonthlySeries(period domain.Period, entries realizedEntries) []domain.MonthlyPoint {
+	incomeByMonth := make(map[monthKey]money.Cents)
+	expenseByMonth := make(map[monthKey]money.Cents)
 
-	for _, entry := range money {
+	for _, entry := range entries {
 		if isIncomeMovement(entry.movement) {
 			incomeByMonth[entry.month] += entry.movement.Amount
 			continue
@@ -228,7 +228,7 @@ func (uc dashboardUseCase) buildCurrentMonth(
 }
 
 func buildKPIs(series []domain.MonthlyPoint) domain.DashboardKPIs {
-	var totalIncome, totalExpense float64
+	var totalIncome, totalExpense money.Cents
 	for _, p := range series {
 		totalIncome += p.Income
 		totalExpense += p.Expense
@@ -241,7 +241,7 @@ func buildKPIs(series []domain.MonthlyPoint) domain.DashboardKPIs {
 }
 
 func buildCreditCardInvoices(period domain.Period, invoices []domain.DetailedInvoice) domain.CreditCardInvoiceSummary {
-	amountByMonthAndCard := make(map[monthKey]map[uuid.UUID]float64)
+	amountByMonthAndCard := make(map[monthKey]map[uuid.UUID]money.Cents)
 	cardsByID := make(map[uuid.UUID]domain.CreditCardRef)
 
 	for _, detailed := range invoices {
@@ -262,7 +262,7 @@ func buildCreditCardInvoices(period domain.Period, invoices []domain.DetailedInv
 
 		k := keyFromTime(invoice.DueDate)
 		if amountByMonthAndCard[k] == nil {
-			amountByMonthAndCard[k] = make(map[uuid.UUID]float64)
+			amountByMonthAndCard[k] = make(map[uuid.UUID]money.Cents)
 		}
 		amountByMonthAndCard[k][cardID] += invoice.Amount
 	}
@@ -272,7 +272,7 @@ func buildCreditCardInvoices(period domain.Period, invoices []domain.DetailedInv
 	series := make([]domain.CreditCardInvoicePoint, 0)
 	for _, k := range monthsOf(period) {
 		byCard := make([]domain.CreditCardInvoiceSlice, 0, len(cards))
-		var total float64
+		var total money.Cents
 		for _, card := range cards {
 			amount := amountByMonthAndCard[k][*card.CreditCardID]
 			total += amount
@@ -342,11 +342,11 @@ func buildExpenseWeekdayDistribution(realized realizedEntries) []domain.ExpenseW
 	return distribution
 }
 
-func buildExpenseByCategory(money realizedEntries) []domain.CategoryExpensePoint {
-	totalByCategory := make(map[uuid.UUID]float64)
+func buildExpenseByCategory(entries realizedEntries) []domain.CategoryExpensePoint {
+	totalByCategory := make(map[uuid.UUID]money.Cents)
 	categoryByID := make(map[uuid.UUID]domain.Category)
 
-	for _, entry := range money {
+	for _, entry := range entries {
 		movement := entry.movement
 		if isIncomeMovement(movement) {
 			continue
@@ -378,7 +378,7 @@ func buildExpenseByCategory(money realizedEntries) []domain.CategoryExpensePoint
 	}
 
 	sort.Slice(points, func(i, j int) bool {
-		absI, absJ := math.Abs(points[i].Total), math.Abs(points[j].Total)
+		absI, absJ := points[i].Total.Abs(), points[j].Total.Abs()
 		if absI == absJ {
 			return points[i].Name < points[j].Name
 		}

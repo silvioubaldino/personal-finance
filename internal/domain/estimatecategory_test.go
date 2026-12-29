@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"personal-finance/internal/domain/money"
 	"testing"
 
 	"personal-finance/internal/domain"
@@ -15,7 +16,7 @@ func TestEstimateCategoriesList_GetEstimateByCategory(t *testing.T) {
 			estimates domain.EstimateCategoriesList
 		}
 		expected struct {
-			sums map[uuid.UUID]float64
+			sums map[uuid.UUID]money.Cents
 		}
 	)
 
@@ -31,33 +32,33 @@ func TestEstimateCategoriesList_GetEstimateByCategory(t *testing.T) {
 		"should accumulate two estimates of the same category": {
 			input: input{
 				estimates: domain.EstimateCategoriesList{
-					{CategoryID: &categoryA, Amount: -600},
-					{CategoryID: &categoryA, Amount: -400},
+					{CategoryID: &categoryA, Amount: -60000},
+					{CategoryID: &categoryA, Amount: -40000},
 				},
 			},
 			expected: expected{
-				sums: map[uuid.UUID]float64{categoryA: -1000},
+				sums: map[uuid.UUID]money.Cents{categoryA: -100000},
 			},
 		},
 		"should keep separate sums for different categories": {
 			input: input{
 				estimates: domain.EstimateCategoriesList{
-					{CategoryID: &categoryA, Amount: -1000},
-					{CategoryID: &categoryB, Amount: 5000},
+					{CategoryID: &categoryA, Amount: -100000},
+					{CategoryID: &categoryB, Amount: 500000},
 				},
 			},
 			expected: expected{
-				sums: map[uuid.UUID]float64{categoryA: -1000, categoryB: 5000},
+				sums: map[uuid.UUID]money.Cents{categoryA: -100000, categoryB: 500000},
 			},
 		},
 		"should ignore estimates without a category": {
 			input: input{
 				estimates: domain.EstimateCategoriesList{
-					{CategoryID: nil, Amount: -1000},
+					{CategoryID: nil, Amount: -100000},
 				},
 			},
 			expected: expected{
-				sums: map[uuid.UUID]float64{},
+				sums: map[uuid.UUID]money.Cents{},
 			},
 		},
 	}

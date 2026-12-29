@@ -5,9 +5,9 @@ package harness
 import (
 	"context"
 	"encoding/json"
-	"math"
 	"os"
 	"path/filepath"
+	"personal-finance/internal/domain/money"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -48,13 +48,13 @@ func TestImportFixturesAreConsistent(t *testing.T) {
 			if reading.DocumentType == domain.DocInvoice {
 				require.NotNil(t, reading.InvoiceMeta)
 				require.NotNil(t, reading.InvoiceMeta.TotalAmount)
-				var sum float64
+				var sum money.Cents
 				for _, m := range reading.Movements {
 					if !domain.IsInvoicePaymentDescription(m.Description) {
 						sum += m.Amount
 					}
 				}
-				assert.InDelta(t, math.Abs(*reading.InvoiceMeta.TotalAmount), math.Abs(sum), 0.005,
+				assert.Equal(t, reading.InvoiceMeta.TotalAmount.Abs(), sum.Abs(),
 					"declared total must match the items that belong to the invoice")
 			}
 

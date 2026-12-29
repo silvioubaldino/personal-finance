@@ -3,7 +3,7 @@ package usecase
 import (
 	"context"
 	"fmt"
-	"math"
+	"personal-finance/internal/domain/money"
 	"regexp"
 	"slices"
 	"time"
@@ -22,7 +22,7 @@ type CreditCardRepository interface {
 	FindByID(ctx context.Context, id uuid.UUID) (domain.CreditCard, error)
 	FindNameByID(ctx context.Context, id uuid.UUID) (string, error)
 	Update(ctx context.Context, tx *gorm.DB, id uuid.UUID, creditCard domain.CreditCard) (domain.CreditCard, error)
-	UpdateLimitDelta(ctx context.Context, tx *gorm.DB, id uuid.UUID, delta float64) (domain.CreditCard, error)
+	UpdateLimitDelta(ctx context.Context, tx *gorm.DB, id uuid.UUID, delta money.Cents) (domain.CreditCard, error)
 	Delete(ctx context.Context, tx *gorm.DB, id uuid.UUID) error
 }
 
@@ -172,7 +172,7 @@ func (uc CreditCard) Update(ctx context.Context, id uuid.UUID, creditCard domain
 		if err != nil {
 			return domain.CreditCard{}, fmt.Errorf("error finding credit card: %w", err)
 		}
-		if math.Round(current.CreditLimit*100) == math.Round(creditCard.CreditLimit*100) {
+		if current.CreditLimit == creditCard.CreditLimit {
 			validated.CreditLimit = 0
 		}
 	}

@@ -41,14 +41,14 @@ func TestBalance_CalculateBalance(t *testing.T) {
 					To:   time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC),
 				}
 				movements := domain.MovementList{
-					dashboardMovementWithCategory(-300, dashboardDate(2026, 2, 5), true, &categoryID),
-					dashboardMovement(1000, dashboardDate(2026, 2, 6), true),
+					dashboardMovementWithCategory(-30000, dashboardDate(2026, 2, 5), true, &categoryID),
+					dashboardMovement(100000, dashboardDate(2026, 2, 6), true),
 				}
 				mockMovRepo.On("FindByPeriod", period).Return(movements, nil)
 				mockEstRepo.On("FindCategoriesByMonth", 2, 2026).Return([]domain.EstimateCategories{}, nil)
 			},
 			expected: expected{
-				output: domain.Balance{Expense: -300, Income: 1000, PeriodBalance: 700},
+				output: domain.Balance{Expense: -30000, Income: 100000, PeriodBalance: 70000},
 				err:    nil,
 			},
 		},
@@ -63,16 +63,16 @@ func TestBalance_CalculateBalance(t *testing.T) {
 					To:   time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC),
 				}
 				movements := domain.MovementList{
-					dashboardMovementWithCategory(-300, dashboardDate(2026, 2, 5), true, &categoryID),
-					dashboardMovement(1000, dashboardDate(2026, 2, 6), true),
-					dashboardMovementWithPayment(-500, dashboardDate(2026, 2, 7), true, domain.TypePaymentInternalTransfer),
-					dashboardMovementWithPayment(500, dashboardDate(2026, 2, 7), true, domain.TypePaymentInternalTransfer),
+					dashboardMovementWithCategory(-30000, dashboardDate(2026, 2, 5), true, &categoryID),
+					dashboardMovement(100000, dashboardDate(2026, 2, 6), true),
+					dashboardMovementWithPayment(-50000, dashboardDate(2026, 2, 7), true, domain.TypePaymentInternalTransfer),
+					dashboardMovementWithPayment(50000, dashboardDate(2026, 2, 7), true, domain.TypePaymentInternalTransfer),
 				}
 				mockMovRepo.On("FindByPeriod", period).Return(movements, nil)
 				mockEstRepo.On("FindCategoriesByMonth", 2, 2026).Return([]domain.EstimateCategories{}, nil)
 			},
 			expected: expected{
-				output: domain.Balance{Expense: -300, Income: 1000, PeriodBalance: 700},
+				output: domain.Balance{Expense: -30000, Income: 100000, PeriodBalance: 70000},
 				err:    nil,
 			},
 		},
@@ -87,15 +87,15 @@ func TestBalance_CalculateBalance(t *testing.T) {
 					To:   time.Date(2026, 8, 31, 23, 59, 59, 0, time.UTC),
 				}
 				mockMovRepo.On("FindByPeriod", period).Return(domain.MovementList{
-					fixture.MovementMock(fixture.AsMovementExpense(700), fixture.WithMovementIsPaid(true)),
-					fixture.MovementMock(fixture.AsMovementExpense(600), fixture.WithMovementIsPaid(true)),
+					fixture.MovementMock(fixture.AsMovementExpense(70000), fixture.WithMovementIsPaid(true)),
+					fixture.MovementMock(fixture.AsMovementExpense(60000), fixture.WithMovementIsPaid(true)),
 				}, nil)
 				mockEstRepo.On("FindCategoriesByMonth", 8, 2026).Return([]domain.EstimateCategories{
-					{CategoryID: &fixture.CategoryID, Amount: -1000},
+					{CategoryID: &fixture.CategoryID, Amount: -100000},
 				}, nil)
 			},
 			expected: expected{
-				output: domain.Balance{Expense: -1300, Income: 0, PeriodBalance: -1300},
+				output: domain.Balance{Expense: -130000, Income: 0, PeriodBalance: -130000},
 				err:    nil,
 			},
 		},

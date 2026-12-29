@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"personal-finance/internal/domain/money"
 	"testing"
 	"time"
 
@@ -155,30 +156,30 @@ func TestInvoice_FindOrCreateInvoiceForMovement(t *testing.T) {
 func TestInvoice_UpdateAmount(t *testing.T) {
 	tests := map[string]struct {
 		invoiceID       uuid.UUID
-		amount          float64
+		amount          money.Cents
 		mockSetup       func(mockInvoiceRepo *MockInvoiceRepository, mockTxManager *MockTransactionManager)
 		expectedInvoice domain.Invoice
 		expectedError   error
 	}{
 		"should update amount successfully": {
 			invoiceID: fixture.InvoiceID,
-			amount:    2000.0,
+			amount:    200000,
 			mockSetup: func(mockInvoiceRepo *MockInvoiceRepository, mockTxManager *MockTransactionManager) {
 				invoice := fixture.InvoiceMock(fixture.WithInvoiceIsPaid(false))
 				mockInvoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
 				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil)
 
 				// new amount = current (-1500) + delta (2000) = 500
-				updatedInvoice := fixture.InvoiceMock(fixture.WithInvoiceAmount(500.0))
+				updatedInvoice := fixture.InvoiceMock(fixture.WithInvoiceAmount(50000))
 				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)
-				mockInvoiceRepo.On("AddAmount", mock.Anything, fixture.InvoiceID, 2000.0).Return(updatedInvoice, nil)
+				mockInvoiceRepo.On("AddAmount", mock.Anything, fixture.InvoiceID, money.Cents(200000)).Return(updatedInvoice, nil)
 			},
-			expectedInvoice: fixture.InvoiceMock(fixture.WithInvoiceAmount(500.0)),
+			expectedInvoice: fixture.InvoiceMock(fixture.WithInvoiceAmount(50000)),
 			expectedError:   nil,
 		},
 		"should fail when invoice is already paid": {
 			invoiceID: fixture.InvoiceID,
-			amount:    2000.0,
+			amount:    200000,
 			mockSetup: func(mockInvoiceRepo *MockInvoiceRepository, mockTxManager *MockTransactionManager) {
 				invoice := fixture.InvoiceMock(fixture.WithInvoiceIsPaid(true))
 				mockInvoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
@@ -188,7 +189,7 @@ func TestInvoice_UpdateAmount(t *testing.T) {
 		},
 		"should fail when invoice not found": {
 			invoiceID: fixture.InvoiceID,
-			amount:    2000.0,
+			amount:    200000,
 			mockSetup: func(mockInvoiceRepo *MockInvoiceRepository, mockTxManager *MockTransactionManager) {
 				mockInvoiceRepo.On("FindByID", fixture.InvoiceID).Return(domain.Invoice{}, assert.AnError)
 			},
@@ -197,14 +198,14 @@ func TestInvoice_UpdateAmount(t *testing.T) {
 		},
 		"should fail when repo.AddAmount returns error": {
 			invoiceID: fixture.InvoiceID,
-			amount:    2000.0,
+			amount:    200000,
 			mockSetup: func(mockInvoiceRepo *MockInvoiceRepository, mockTxManager *MockTransactionManager) {
 				invoice := fixture.InvoiceMock(fixture.WithInvoiceIsPaid(false))
 				mockInvoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
 				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil)
 
 				// new amount = current (-1500) + delta (2000) = 500
-				mockInvoiceRepo.On("AddAmount", mock.Anything, fixture.InvoiceID, 2000.0).Return(domain.Invoice{}, assert.AnError)
+				mockInvoiceRepo.On("AddAmount", mock.Anything, fixture.InvoiceID, money.Cents(200000)).Return(domain.Invoice{}, assert.AnError)
 
 				mockTxManager.On("WithTransaction", mock.Anything).Run(func(args mock.Arguments) {
 					fn := args.Get(0).(func(*gorm.DB) error)
@@ -266,7 +267,7 @@ func TestInvoice_Pay(t *testing.T) {
 				mockInvoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
 				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil)
 
-				wallet := fixture.WalletMock(fixture.WithWalletBalance(2000.0))
+				wallet := fixture.WalletMock(fixture.WithWalletBalance(200000))
 				mockWalletRepo.On("FindByID", &fixture.DefaultWalletID).Return(wallet, nil)
 
 				paidInvoice := fixture.InvoiceMock(
@@ -276,18 +277,18 @@ func TestInvoice_Pay(t *testing.T) {
 				mockTxManager.On("WithTransaction", mock.Anything).Run(func(args mock.Arguments) {
 					fn := args.Get(0).(func(*gorm.DB) error)
 
-					mockWalletRepo.On("AddBalance", mock.Anything, &fixture.DefaultWalletID, mock.AnythingOfType("float64")).Return(nil)
+					mockWalletRepo.On("AddBalance", mock.Anything, &fixture.DefaultWalletID, mock.AnythingOfType("money.Cents")).Return(nil)
 					mockInvoiceRepo.On("UpdateStatus", mock.Anything, mock.Anything, fixture.InvoiceID, true, mock.Anything, &fixture.DefaultWalletID).Return(paidInvoice, nil)
 
 					movement := fixture.MovementMock(
-						fixture.WithMovementAmount(-1500.0),
+						fixture.WithMovementAmount(-150000),
 						fixture.WithMovementDate(time.Date(2023, 10, 22, 0, 0, 0, 0, time.UTC)),
 						fixture.WithMovementType(domain.TypePaymentInvoicePayment),
 						fixture.WithMovementDescription("Pagamento da fatura "),
 					)
 					mockMovementRepo.On("Add", mock.Anything, mock.MatchedBy(func(m domain.Movement) bool {
 						return m.TypePayment == domain.TypePaymentInvoicePayment &&
-							m.Amount == -1500.0 &&
+							m.Amount == -150000 &&
 							m.Date != nil && m.Date.Equal(time.Date(2023, 10, 22, 0, 0, 0, 0, time.UTC))
 					})).Return(movement, nil)
 
@@ -321,13 +322,13 @@ func TestInvoice_Pay(t *testing.T) {
 			paymentDate: nil,
 			mockSetup: func(mockInvoiceRepo *MockInvoiceRepository, mockWalletRepo *MockWalletRepository, mockMovementRepo *MockMovementRepository, mockTxManager *MockTransactionManager, mockCreditCardRepo *MockCreditCardRepository) {
 				invoice := fixture.InvoiceMock(
-					fixture.WithInvoiceAmount(-1500.0),
+					fixture.WithInvoiceAmount(-150000),
 					fixture.WithInvoiceIsPaid(false),
 				)
 				mockInvoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
 				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil)
 
-				wallet := fixture.WalletMock(fixture.WithWalletBalance(1000.0))
+				wallet := fixture.WalletMock(fixture.WithWalletBalance(100000))
 				mockWalletRepo.On("FindByID", &fixture.DefaultWalletID).Return(wallet, nil)
 				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)
 			},
@@ -372,12 +373,12 @@ func TestInvoice_Pay(t *testing.T) {
 				mockInvoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
 				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil)
 
-				wallet := fixture.WalletMock(fixture.WithWalletBalance(2000.0))
+				wallet := fixture.WalletMock(fixture.WithWalletBalance(200000))
 				mockWalletRepo.On("FindByID", &fixture.DefaultWalletID).Return(wallet, nil)
 
 				mockTxManager.On("WithTransaction", mock.Anything).Run(func(args mock.Arguments) {
 					fn := args.Get(0).(func(*gorm.DB) error)
-					mockWalletRepo.On("AddBalance", mock.Anything, &fixture.DefaultWalletID, mock.AnythingOfType("float64")).Return(errors.New("wallet update constraint violation"))
+					mockWalletRepo.On("AddBalance", mock.Anything, &fixture.DefaultWalletID, mock.AnythingOfType("money.Cents")).Return(errors.New("wallet update constraint violation"))
 					mockInvoiceRepo.On("UpdateStatus", mock.Anything, mock.Anything, fixture.InvoiceID, true, mock.Anything, &fixture.DefaultWalletID).Return(invoice, nil)
 					mockMovementRepo.On("Add", mock.Anything, mock.Anything).Return(domain.Movement{}, nil)
 					mockMovementRepo.On("PayByInvoiceID", mock.Anything, fixture.InvoiceID).Return(nil)
@@ -399,7 +400,7 @@ func TestInvoice_Pay(t *testing.T) {
 				mockInvoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
 				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil)
 
-				wallet := fixture.WalletMock(fixture.WithWalletBalance(2000.0))
+				wallet := fixture.WalletMock(fixture.WithWalletBalance(200000))
 				mockWalletRepo.On("FindByID", &fixture.DefaultWalletID).Return(wallet, nil)
 
 				mockTxManager.On("WithTransaction", mock.Anything).Run(func(args mock.Arguments) {
@@ -422,7 +423,7 @@ func TestInvoice_Pay(t *testing.T) {
 				mockInvoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
 				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil)
 
-				wallet := fixture.WalletMock(fixture.WithWalletBalance(2000.0))
+				wallet := fixture.WalletMock(fixture.WithWalletBalance(200000))
 				mockWalletRepo.On("FindByID", &fixture.DefaultWalletID).Return(wallet, nil)
 
 				paidInvoice := fixture.InvoiceMock(
@@ -478,7 +479,7 @@ func TestInvoice_PayPartial(t *testing.T) {
 		invoiceID       uuid.UUID
 		walletID        uuid.UUID
 		paymentDate     *time.Time
-		amount          *float64
+		amount          *money.Cents
 		mockSetup       func(mockInvoiceRepo *MockInvoiceRepository, mockWalletRepo *MockWalletRepository, mockMovementRepo *MockMovementRepository, mockTxManager *MockTransactionManager, mockCreditCardRepo *MockCreditCardRepository)
 		expectedInvoice domain.Invoice
 		expectedError   error
@@ -490,24 +491,24 @@ func TestInvoice_PayPartial(t *testing.T) {
 				t := time.Date(2023, 10, 22, 0, 0, 0, 0, time.UTC)
 				return &t
 			}(),
-			amount: func() *float64 {
-				a := -1000.0
+			amount: func() *money.Cents {
+				a := money.Cents(-100000)
 				return &a
 			}(),
 			mockSetup: func(mockInvoiceRepo *MockInvoiceRepository, mockWalletRepo *MockWalletRepository, mockMovementRepo *MockMovementRepository, mockTxManager *MockTransactionManager, mockCreditCardRepo *MockCreditCardRepository) {
 				invoice := fixture.InvoiceMock(
 					fixture.WithInvoiceIsPaid(false),
-					fixture.WithInvoiceAmount(-1500.0),
+					fixture.WithInvoiceAmount(-150000),
 				)
 				mockInvoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
 				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil)
 
-				wallet := fixture.WalletMock(fixture.WithWalletBalance(2000.0))
+				wallet := fixture.WalletMock(fixture.WithWalletBalance(200000))
 				mockWalletRepo.On("FindByID", &fixture.DefaultWalletID).Return(wallet, nil)
 
 				paidInvoice := fixture.InvoiceMock(
 					fixture.WithInvoicePayment(time.Date(2023, 10, 22, 0, 0, 0, 0, time.UTC), fixture.DefaultWalletID),
-					fixture.WithInvoiceAmount(-1500.0),
+					fixture.WithInvoiceAmount(-150000),
 				)
 
 				nextInvoice := fixture.InvoiceMock(
@@ -518,27 +519,27 @@ func TestInvoice_PayPartial(t *testing.T) {
 				mockTxManager.On("WithTransaction", mock.Anything).Run(func(args mock.Arguments) {
 					fn := args.Get(0).(func(*gorm.DB) error)
 
-					mockWalletRepo.On("AddBalance", mock.Anything, &fixture.DefaultWalletID, mock.AnythingOfType("float64")).Return(nil)
+					mockWalletRepo.On("AddBalance", mock.Anything, &fixture.DefaultWalletID, mock.AnythingOfType("money.Cents")).Return(nil)
 					mockInvoiceRepo.On("UpdateStatus", mock.Anything, mock.Anything, fixture.InvoiceID, true, mock.Anything, &fixture.DefaultWalletID).Return(paidInvoice, nil)
 
 					paymentMovement := fixture.MovementMock(
-						fixture.WithMovementAmount(-1000.0),
+						fixture.WithMovementAmount(-100000),
 						fixture.WithMovementDate(time.Date(2023, 10, 22, 0, 0, 0, 0, time.UTC)),
 						fixture.WithMovementType(domain.TypePaymentInvoicePayment),
 					)
 					mockMovementRepo.On("Add", mock.Anything, mock.MatchedBy(func(m domain.Movement) bool {
 						return m.TypePayment == domain.TypePaymentInvoicePayment &&
-							m.Amount == -1000.0 &&
+							m.Amount == -100000 &&
 							m.Date != nil && m.Date.Equal(time.Date(2023, 10, 22, 0, 0, 0, 0, time.UTC))
 					})).Return(paymentMovement, nil)
 
-					mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, 1000.0).Return(domain.CreditCard{}, nil)
+					mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, money.Cents(100000)).Return(domain.CreditCard{}, nil)
 
 					mockInvoiceRepo.On("FindByMonthAndCreditCard", mock.Anything, fixture.CreditCardID).Return(nextInvoice, nil)
-					mockInvoiceRepo.On("AddAmount", mock.Anything, *nextInvoice.ID, -500.0).Return(nextInvoice, nil)
+					mockInvoiceRepo.On("AddAmount", mock.Anything, *nextInvoice.ID, money.Cents(-50000)).Return(nextInvoice, nil)
 
 					remainderMovement := fixture.MovementMock(
-						fixture.WithMovementAmount(-500.0),
+						fixture.WithMovementAmount(-50000),
 						fixture.WithMovementType(domain.TypePaymentInvoiceRemainder),
 					)
 					mockMovementRepo.On("Add", mock.Anything, mock.MatchedBy(func(m domain.Movement) bool {
@@ -562,24 +563,24 @@ func TestInvoice_PayPartial(t *testing.T) {
 				t := time.Date(2023, 10, 22, 0, 0, 0, 0, time.UTC)
 				return &t
 			}(),
-			amount: func() *float64 {
-				a := 1000.0
+			amount: func() *money.Cents {
+				a := money.Cents(100000)
 				return &a
 			}(),
 			mockSetup: func(mockInvoiceRepo *MockInvoiceRepository, mockWalletRepo *MockWalletRepository, mockMovementRepo *MockMovementRepository, mockTxManager *MockTransactionManager, mockCreditCardRepo *MockCreditCardRepository) {
 				invoice := fixture.InvoiceMock(
 					fixture.WithInvoiceIsPaid(false),
-					fixture.WithInvoiceAmount(-1500.0),
+					fixture.WithInvoiceAmount(-150000),
 				)
 				mockInvoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
 				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil)
 
-				wallet := fixture.WalletMock(fixture.WithWalletBalance(2000.0))
+				wallet := fixture.WalletMock(fixture.WithWalletBalance(200000))
 				mockWalletRepo.On("FindByID", &fixture.DefaultWalletID).Return(wallet, nil)
 
 				paidInvoice := fixture.InvoiceMock(
 					fixture.WithInvoicePayment(time.Date(2023, 10, 22, 0, 0, 0, 0, time.UTC), fixture.DefaultWalletID),
-					fixture.WithInvoiceAmount(-1500.0),
+					fixture.WithInvoiceAmount(-150000),
 				)
 
 				nextInvoice := fixture.InvoiceMock(
@@ -590,12 +591,12 @@ func TestInvoice_PayPartial(t *testing.T) {
 				mockTxManager.On("WithTransaction", mock.Anything).Run(func(args mock.Arguments) {
 					fn := args.Get(0).(func(*gorm.DB) error)
 
-					mockWalletRepo.On("AddBalance", mock.Anything, &fixture.DefaultWalletID, mock.AnythingOfType("float64")).Return(nil)
+					mockWalletRepo.On("AddBalance", mock.Anything, &fixture.DefaultWalletID, mock.AnythingOfType("money.Cents")).Return(nil)
 					mockInvoiceRepo.On("UpdateStatus", mock.Anything, mock.Anything, fixture.InvoiceID, true, mock.Anything, &fixture.DefaultWalletID).Return(paidInvoice, nil)
 					mockMovementRepo.On("Add", mock.Anything, mock.Anything).Return(domain.Movement{}, nil)
-					mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, mock.AnythingOfType("float64")).Return(domain.CreditCard{}, nil)
+					mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, mock.AnythingOfType("money.Cents")).Return(domain.CreditCard{}, nil)
 					mockInvoiceRepo.On("FindByMonthAndCreditCard", mock.Anything, fixture.CreditCardID).Return(nextInvoice, nil)
-					mockInvoiceRepo.On("AddAmount", mock.Anything, *nextInvoice.ID, mock.AnythingOfType("float64")).Return(nextInvoice, nil)
+					mockInvoiceRepo.On("AddAmount", mock.Anything, *nextInvoice.ID, mock.AnythingOfType("money.Cents")).Return(nextInvoice, nil)
 
 					mockMovementRepo.On("PayByInvoiceID", mock.Anything, fixture.InvoiceID).Return(nil)
 
@@ -614,19 +615,19 @@ func TestInvoice_PayPartial(t *testing.T) {
 				t := time.Date(2023, 10, 22, 0, 0, 0, 0, time.UTC)
 				return &t
 			}(),
-			amount: func() *float64 {
-				a := -2000.0
+			amount: func() *money.Cents {
+				a := money.Cents(-200000)
 				return &a
 			}(),
 			mockSetup: func(mockInvoiceRepo *MockInvoiceRepository, mockWalletRepo *MockWalletRepository, mockMovementRepo *MockMovementRepository, mockTxManager *MockTransactionManager, mockCreditCardRepo *MockCreditCardRepository) {
 				invoice := fixture.InvoiceMock(
 					fixture.WithInvoiceIsPaid(false),
-					fixture.WithInvoiceAmount(-1500.0),
+					fixture.WithInvoiceAmount(-150000),
 				)
 				mockInvoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
 				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil)
 
-				wallet := fixture.WalletMock(fixture.WithWalletBalance(3000.0))
+				wallet := fixture.WalletMock(fixture.WithWalletBalance(300000))
 				mockWalletRepo.On("FindByID", &fixture.DefaultWalletID).Return(wallet, nil)
 				mockInvoiceRepo.On("FindByMonthAndCreditCard", mock.Anything, fixture.CreditCardID).Return(domain.Invoice{}, repository.ErrInvoiceNotFound)
 				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)
@@ -641,19 +642,19 @@ func TestInvoice_PayPartial(t *testing.T) {
 				t := time.Date(2023, 10, 22, 0, 0, 0, 0, time.UTC)
 				return &t
 			}(),
-			amount: func() *float64 {
-				a := 0.0
+			amount: func() *money.Cents {
+				a := money.Cents(0)
 				return &a
 			}(),
 			mockSetup: func(mockInvoiceRepo *MockInvoiceRepository, mockWalletRepo *MockWalletRepository, mockMovementRepo *MockMovementRepository, mockTxManager *MockTransactionManager, mockCreditCardRepo *MockCreditCardRepository) {
 				invoice := fixture.InvoiceMock(
 					fixture.WithInvoiceIsPaid(false),
-					fixture.WithInvoiceAmount(-1500.0),
+					fixture.WithInvoiceAmount(-150000),
 				)
 				mockInvoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
 				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil)
 
-				wallet := fixture.WalletMock(fixture.WithWalletBalance(2000.0))
+				wallet := fixture.WalletMock(fixture.WithWalletBalance(200000))
 				mockWalletRepo.On("FindByID", &fixture.DefaultWalletID).Return(wallet, nil)
 				mockInvoiceRepo.On("FindByMonthAndCreditCard", mock.Anything, fixture.CreditCardID).Return(domain.Invoice{}, repository.ErrInvoiceNotFound)
 				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)
@@ -702,15 +703,15 @@ func TestInvoice_FindByMonth(t *testing.T) {
 			date: time.Date(2023, 10, 15, 0, 0, 0, 0, time.UTC),
 			mockSetup: func(mockInvoiceRepo *MockInvoiceRepository) {
 				invoices := []domain.Invoice{
-					fixture.InvoiceMock(fixture.WithInvoiceAmount(1500.0)),
-					fixture.InvoiceMock(fixture.WithInvoiceAmount(800.0)),
+					fixture.InvoiceMock(fixture.WithInvoiceAmount(150000)),
+					fixture.InvoiceMock(fixture.WithInvoiceAmount(80000)),
 				}
 				date := time.Date(2023, 10, 15, 0, 0, 0, 0, time.UTC)
 				mockInvoiceRepo.On("FindOpenByMonth", date).Return(invoices, nil)
 			},
 			expectedInvoices: []domain.Invoice{
-				fixture.InvoiceMock(fixture.WithInvoiceAmount(1500.0)),
-				fixture.InvoiceMock(fixture.WithInvoiceAmount(800.0)),
+				fixture.InvoiceMock(fixture.WithInvoiceAmount(150000)),
+				fixture.InvoiceMock(fixture.WithInvoiceAmount(80000)),
 			},
 			expectedError: nil,
 		},
@@ -773,13 +774,13 @@ func TestInvoice_FindByID(t *testing.T) {
 			invoiceID: fixture.InvoiceID,
 			mockSetup: func(mockInvoiceRepo *MockInvoiceRepository) {
 				invoice := fixture.InvoiceMock(
-					fixture.WithInvoiceAmount(1200.0),
+					fixture.WithInvoiceAmount(120000),
 					fixture.WithInvoiceIsPaid(false),
 				)
 				mockInvoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
 			},
 			expectedInvoice: fixture.InvoiceMock(
-				fixture.WithInvoiceAmount(1200.0),
+				fixture.WithInvoiceAmount(120000),
 				fixture.WithInvoiceIsPaid(false),
 			),
 			expectedError: nil,
@@ -843,23 +844,23 @@ func TestInvoice_FindDetailedInvoicesByPeriod(t *testing.T) {
 		"should find detailed invoices successfully": {
 			period: period,
 			mockSetup: func(mockInvoiceRepo *MockInvoiceRepository, mockMovementRepo *MockMovementRepository) {
-				invoice := fixture.InvoiceMock(fixture.WithInvoiceAmount(1500.0))
+				invoice := fixture.InvoiceMock(fixture.WithInvoiceAmount(150000))
 				invoices := []domain.Invoice{invoice}
 				mockInvoiceRepo.On("FindByPeriod", period).Return(invoices, nil)
 
 				movements := domain.MovementList{
-					fixture.MovementMock(fixture.WithMovementAmount(-500.0), fixture.WithMovementInvoiceID(invoice.ID)),
-					fixture.MovementMock(fixture.WithMovementAmount(-300.0), fixture.WithMovementInvoiceID(invoice.ID)),
+					fixture.MovementMock(fixture.WithMovementAmount(-50000), fixture.WithMovementInvoiceID(invoice.ID)),
+					fixture.MovementMock(fixture.WithMovementAmount(-30000), fixture.WithMovementInvoiceID(invoice.ID)),
 				}
 
 				mockMovementRepo.On("FindByInvoiceIDs", []uuid.UUID{*invoice.ID}).Return(movements, nil)
 			},
 			expectedDetailedInvoices: []domain.DetailedInvoice{
 				{
-					Invoice: fixture.InvoiceMock(fixture.WithInvoiceAmount(1500.0)),
+					Invoice: fixture.InvoiceMock(fixture.WithInvoiceAmount(150000)),
 					Movements: domain.MovementList{
-						fixture.MovementMock(fixture.WithMovementAmount(-500.0)),
-						fixture.MovementMock(fixture.WithMovementAmount(-300.0)),
+						fixture.MovementMock(fixture.WithMovementAmount(-50000)),
+						fixture.MovementMock(fixture.WithMovementAmount(-30000)),
 					},
 				},
 			},
@@ -873,8 +874,8 @@ func TestInvoice_FindDetailedInvoicesByPeriod(t *testing.T) {
 			mockSetup: func(mockInvoiceRepo *MockInvoiceRepository, mockMovementRepo *MockMovementRepository) {
 				octoberID := uuid.MustParse("aaaaaaaa-0000-0000-0000-000000000001")
 				novemberID := uuid.MustParse("aaaaaaaa-0000-0000-0000-000000000002")
-				october := fixture.InvoiceMock(fixture.WithID(octoberID), fixture.WithInvoiceAmount(-300.0))
-				november := fixture.InvoiceMock(fixture.WithID(novemberID), fixture.WithInvoiceAmount(-700.0))
+				october := fixture.InvoiceMock(fixture.WithID(octoberID), fixture.WithInvoiceAmount(-30000))
+				november := fixture.InvoiceMock(fixture.WithID(novemberID), fixture.WithInvoiceAmount(-70000))
 
 				mockInvoiceRepo.On("FindByPeriod", domain.Period{
 					From: time.Date(2023, 10, 1, 0, 0, 0, 0, time.UTC),
@@ -883,18 +884,18 @@ func TestInvoice_FindDetailedInvoicesByPeriod(t *testing.T) {
 
 				mockMovementRepo.On("FindByInvoiceIDs", []uuid.UUID{octoberID, novemberID}).
 					Return(domain.MovementList{
-						fixture.MovementMock(fixture.WithMovementAmount(-700.0), fixture.WithMovementInvoiceID(&novemberID)),
-						fixture.MovementMock(fixture.WithMovementAmount(-300.0), fixture.WithMovementInvoiceID(&octoberID)),
+						fixture.MovementMock(fixture.WithMovementAmount(-70000), fixture.WithMovementInvoiceID(&novemberID)),
+						fixture.MovementMock(fixture.WithMovementAmount(-30000), fixture.WithMovementInvoiceID(&octoberID)),
 					}, nil)
 			},
 			expectedDetailedInvoices: []domain.DetailedInvoice{
 				{
-					Invoice:   fixture.InvoiceMock(fixture.WithInvoiceAmount(-300.0)),
-					Movements: domain.MovementList{fixture.MovementMock(fixture.WithMovementAmount(-300.0))},
+					Invoice:   fixture.InvoiceMock(fixture.WithInvoiceAmount(-30000)),
+					Movements: domain.MovementList{fixture.MovementMock(fixture.WithMovementAmount(-30000))},
 				},
 				{
-					Invoice:   fixture.InvoiceMock(fixture.WithInvoiceAmount(-700.0)),
-					Movements: domain.MovementList{fixture.MovementMock(fixture.WithMovementAmount(-700.0))},
+					Invoice:   fixture.InvoiceMock(fixture.WithInvoiceAmount(-70000)),
+					Movements: domain.MovementList{fixture.MovementMock(fixture.WithMovementAmount(-70000))},
 				},
 			},
 			expectedError: nil,
@@ -912,14 +913,14 @@ func TestInvoice_FindDetailedInvoicesByPeriod(t *testing.T) {
 			period: period,
 			mockSetup: func(mockInvoiceRepo *MockInvoiceRepository, mockMovementRepo *MockMovementRepository) {
 				invoices := []domain.Invoice{
-					fixture.InvoiceMock(fixture.WithInvoiceAmount(1000.0)),
+					fixture.InvoiceMock(fixture.WithInvoiceAmount(100000)),
 				}
 				mockInvoiceRepo.On("FindByPeriod", period).Return(invoices, nil)
 				mockMovementRepo.On("FindByInvoiceIDs", []uuid.UUID{*invoices[0].ID}).Return(domain.MovementList{}, nil)
 			},
 			expectedDetailedInvoices: []domain.DetailedInvoice{
 				{
-					Invoice:   fixture.InvoiceMock(fixture.WithInvoiceAmount(1000.0)),
+					Invoice:   fixture.InvoiceMock(fixture.WithInvoiceAmount(100000)),
 					Movements: domain.MovementList{},
 				},
 			},
@@ -937,7 +938,7 @@ func TestInvoice_FindDetailedInvoicesByPeriod(t *testing.T) {
 			period: period,
 			mockSetup: func(mockInvoiceRepo *MockInvoiceRepository, mockMovementRepo *MockMovementRepository) {
 				invoices := []domain.Invoice{
-					fixture.InvoiceMock(fixture.WithInvoiceAmount(1500.0)),
+					fixture.InvoiceMock(fixture.WithInvoiceAmount(150000)),
 				}
 				mockInvoiceRepo.On("FindByPeriod", period).Return(invoices, nil)
 				mockMovementRepo.On("FindByInvoiceIDs", []uuid.UUID{*invoices[0].ID}).Return(domain.MovementList{}, assert.AnError)
@@ -996,20 +997,20 @@ func TestInvoice_RevertPayment(t *testing.T) {
 				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil)
 
 				paymentMovement := fixture.MovementMock(
-					fixture.WithMovementAmount(-1500.0),
+					fixture.WithMovementAmount(-150000),
 					fixture.WithMovementType(domain.TypePaymentInvoicePayment),
 				)
 				mockMovementRepo.On("FindInvoicePaymentByInvoiceID", *invoice.ID).Return(paymentMovement, nil)
 
-				wallet := fixture.WalletMock(fixture.WithWalletBalance(2000.0))
+				wallet := fixture.WalletMock(fixture.WithWalletBalance(200000))
 				mockWalletRepo.On("FindByID", &fixture.WalletID).Return(wallet, nil)
 
-				mockWalletRepo.On("AddBalance", mock.Anything, &fixture.WalletID, 1500.0).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, &fixture.WalletID, money.Cents(150000)).Return(nil)
 				mockInvoiceRepo.On("UpdateStatus", mock.Anything, mock.Anything, fixture.InvoiceID, false, (*time.Time)(nil), (*uuid.UUID)(nil)).Return(invoice, nil)
 				mockMovementRepo.On("DeleteByInvoiceID", mock.Anything, fixture.InvoiceID).Return(nil)
 
 				creditCard := fixture.CreditCardMock()
-				mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, -1500.0).Return(creditCard, nil)
+				mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, money.Cents(-150000)).Return(creditCard, nil)
 
 				mockMovementRepo.On("RevertPayByInvoiceID", mock.Anything, fixture.InvoiceID).Return(nil)
 
@@ -1042,7 +1043,7 @@ func TestInvoice_RevertPayment(t *testing.T) {
 				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil)
 
 				paymentMovement := fixture.MovementMock(
-					fixture.WithMovementAmount(-1500.0),
+					fixture.WithMovementAmount(-150000),
 					fixture.WithMovementType(domain.TypePaymentInvoicePayment),
 				)
 				mockMovementRepo.On("FindInvoicePaymentByInvoiceID", *invoice.ID).Return(paymentMovement, nil)
@@ -1062,22 +1063,22 @@ func TestInvoice_RevertPayment(t *testing.T) {
 				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil)
 
 				paymentMovement := fixture.MovementMock(
-					fixture.WithMovementAmount(-1500.0),
+					fixture.WithMovementAmount(-150000),
 					fixture.WithMovementType(domain.TypePaymentInvoicePayment),
 				)
 				mockMovementRepo.On("FindInvoicePaymentByInvoiceID", *invoice.ID).Return(paymentMovement, nil)
 
-				wallet := fixture.WalletMock(fixture.WithWalletBalance(2000.0))
+				wallet := fixture.WalletMock(fixture.WithWalletBalance(200000))
 				mockWalletRepo.On("FindByID", &fixture.WalletID).Return(wallet, nil)
 
 				mockInvoiceRepo.On("FindByMonthAndCreditCard", mock.Anything, fixture.CreditCardID).Return(domain.Invoice{}, repository.ErrInvoiceNotFound)
 				mockTxManager.On("WithTransaction", mock.Anything).Run(func(args mock.Arguments) {
 					fn := args.Get(0).(func(tx *gorm.DB) error)
-					mockWalletRepo.On("AddBalance", mock.Anything, &fixture.WalletID, 1500.0).Return(errors.New("wallet update failed"))
+					mockWalletRepo.On("AddBalance", mock.Anything, &fixture.WalletID, money.Cents(150000)).Return(errors.New("wallet update failed"))
 					mockInvoiceRepo.On("UpdateStatus", mock.Anything, mock.Anything, fixture.InvoiceID, false, (*time.Time)(nil), (*uuid.UUID)(nil)).Return(invoice, nil)
 					mockMovementRepo.On("DeleteByInvoiceID", mock.Anything, fixture.InvoiceID).Return(nil)
 					mockMovementRepo.On("RevertPayByInvoiceID", mock.Anything, fixture.InvoiceID).Return(nil)
-					mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, -1500.0).Return(domain.CreditCard{}, nil)
+					mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, money.Cents(-150000)).Return(domain.CreditCard{}, nil)
 					_ = fn(nil)
 				}).Return(errors.New("error updating wallet balance: wallet update failed"))
 			},
@@ -1092,12 +1093,12 @@ func TestInvoice_RevertPayment(t *testing.T) {
 				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil)
 
 				paymentMovement := fixture.MovementMock(
-					fixture.WithMovementAmount(-1500.0),
+					fixture.WithMovementAmount(-150000),
 					fixture.WithMovementType(domain.TypePaymentInvoicePayment),
 				)
 				mockMovementRepo.On("FindInvoicePaymentByInvoiceID", *invoice.ID).Return(paymentMovement, nil)
 
-				wallet := fixture.WalletMock(fixture.WithWalletBalance(2000.0))
+				wallet := fixture.WalletMock(fixture.WithWalletBalance(200000))
 				mockWalletRepo.On("FindByID", &fixture.WalletID).Return(wallet, nil)
 
 				mockInvoiceRepo.On("FindByMonthAndCreditCard", mock.Anything, fixture.CreditCardID).Return(domain.Invoice{}, repository.ErrInvoiceNotFound)
@@ -1118,12 +1119,12 @@ func TestInvoice_RevertPayment(t *testing.T) {
 				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil)
 
 				paymentMovement := fixture.MovementMock(
-					fixture.WithMovementAmount(-1500.0),
+					fixture.WithMovementAmount(-150000),
 					fixture.WithMovementType(domain.TypePaymentInvoicePayment),
 				)
 				mockMovementRepo.On("FindInvoicePaymentByInvoiceID", *invoice.ID).Return(paymentMovement, nil)
 
-				wallet := fixture.WalletMock(fixture.WithWalletBalance(2000.0))
+				wallet := fixture.WalletMock(fixture.WithWalletBalance(200000))
 				mockWalletRepo.On("FindByID", &fixture.WalletID).Return(wallet, nil)
 
 				mockInvoiceRepo.On("FindByMonthAndCreditCard", mock.Anything, fixture.CreditCardID).Return(domain.Invoice{}, repository.ErrInvoiceNotFound)
@@ -1180,31 +1181,31 @@ func TestInvoice_RevertPartialPayment(t *testing.T) {
 				invoice := fixture.InvoiceMock(
 					fixture.WithInvoiceIsPaid(true),
 					fixture.WithInvoicePayment(paymentDate, fixture.WalletID),
-					fixture.WithInvoiceAmount(-1500.0),
+					fixture.WithInvoiceAmount(-150000),
 				)
 				mockInvoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
 				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil)
 
 				paymentMovement := fixture.MovementMock(
-					fixture.WithMovementAmount(-1000.0),
+					fixture.WithMovementAmount(-100000),
 					fixture.WithMovementType(domain.TypePaymentInvoicePayment),
 				)
 				mockMovementRepo.On("FindInvoicePaymentByInvoiceID", *invoice.ID).Return(paymentMovement, nil)
 
-				wallet := fixture.WalletMock(fixture.WithWalletBalance(3000.0))
+				wallet := fixture.WalletMock(fixture.WithWalletBalance(300000))
 				mockWalletRepo.On("FindByID", &fixture.WalletID).Return(wallet, nil)
 
 				nextInvoiceID := uuid.New()
 				nextInvoice := fixture.InvoiceMock(
 					fixture.WithID(nextInvoiceID),
-					fixture.WithInvoiceAmount(-500.0),
+					fixture.WithInvoiceAmount(-50000),
 					fixture.WithInvoiceIsPaid(false),
 				)
 
 				remainderMovementID := uuid.New()
 				remainderMovement := fixture.MovementMock(
 					fixture.WithMovementID(remainderMovementID),
-					fixture.WithMovementAmount(-500.0),
+					fixture.WithMovementAmount(-50000),
 					fixture.WithMovementType(domain.TypePaymentInvoiceRemainder),
 					fixture.WithMovementDate(invoice.DueDate.AddDate(0, 0, 1)),
 				)
@@ -1213,17 +1214,17 @@ func TestInvoice_RevertPartialPayment(t *testing.T) {
 				mockTxManager.On("WithTransaction", mock.Anything).Run(func(args mock.Arguments) {
 					fn := args.Get(0).(func(*gorm.DB) error)
 
-					mockWalletRepo.On("AddBalance", mock.Anything, &fixture.WalletID, mock.AnythingOfType("float64")).Return(nil)
+					mockWalletRepo.On("AddBalance", mock.Anything, &fixture.WalletID, mock.AnythingOfType("money.Cents")).Return(nil)
 					mockInvoiceRepo.On("UpdateStatus", mock.Anything, mock.Anything, fixture.InvoiceID, false, (*time.Time)(nil), (*uuid.UUID)(nil)).Return(invoice, nil)
 					mockMovementRepo.On("DeleteByInvoiceID", mock.Anything, fixture.InvoiceID).Return(nil)
 
-					mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, -1000.0).Return(domain.CreditCard{}, nil)
+					mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, money.Cents(-100000)).Return(domain.CreditCard{}, nil)
 
 					mockMovementRepo.On("RevertPayByInvoiceID", mock.Anything, fixture.InvoiceID).Return(nil)
 
 					mockInvoiceRepo.On("FindByMonthAndCreditCard", mock.Anything, fixture.CreditCardID).Return(nextInvoice, nil)
 					mockMovementRepo.On("FindByInvoiceID", nextInvoiceID).Return(domain.MovementList{remainderMovement}, nil)
-					mockInvoiceRepo.On("AddAmount", mock.Anything, nextInvoiceID, 500.0).Return(nextInvoice, nil)
+					mockInvoiceRepo.On("AddAmount", mock.Anything, nextInvoiceID, money.Cents(50000)).Return(nextInvoice, nil)
 					mockMovementRepo.On("Delete", mock.Anything, remainderMovementID).Return(nil)
 
 					fn(nil)
@@ -1238,29 +1239,29 @@ func TestInvoice_RevertPartialPayment(t *testing.T) {
 				invoice := fixture.InvoiceMock(
 					fixture.WithInvoiceIsPaid(true),
 					fixture.WithInvoicePayment(paymentDate, fixture.WalletID),
-					fixture.WithInvoiceAmount(-1500.0),
+					fixture.WithInvoiceAmount(-150000),
 				)
 				mockInvoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
 				mockInvoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil)
 
 				paymentMovement := fixture.MovementMock(
-					fixture.WithMovementAmount(-1500.0),
+					fixture.WithMovementAmount(-150000),
 					fixture.WithMovementType(domain.TypePaymentInvoicePayment),
 				)
 				mockMovementRepo.On("FindInvoicePaymentByInvoiceID", *invoice.ID).Return(paymentMovement, nil)
 
-				wallet := fixture.WalletMock(fixture.WithWalletBalance(3500.0))
+				wallet := fixture.WalletMock(fixture.WithWalletBalance(350000))
 				mockWalletRepo.On("FindByID", &fixture.WalletID).Return(wallet, nil)
 
 				mockInvoiceRepo.On("FindByMonthAndCreditCard", mock.Anything, fixture.CreditCardID).Return(domain.Invoice{}, repository.ErrInvoiceNotFound)
 				mockTxManager.On("WithTransaction", mock.Anything).Run(func(args mock.Arguments) {
 					fn := args.Get(0).(func(*gorm.DB) error)
 
-					mockWalletRepo.On("AddBalance", mock.Anything, &fixture.WalletID, mock.AnythingOfType("float64")).Return(nil)
+					mockWalletRepo.On("AddBalance", mock.Anything, &fixture.WalletID, mock.AnythingOfType("money.Cents")).Return(nil)
 					mockInvoiceRepo.On("UpdateStatus", mock.Anything, mock.Anything, fixture.InvoiceID, false, (*time.Time)(nil), (*uuid.UUID)(nil)).Return(invoice, nil)
 					mockMovementRepo.On("DeleteByInvoiceID", mock.Anything, fixture.InvoiceID).Return(nil)
 
-					mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, -1500.0).Return(domain.CreditCard{}, nil)
+					mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, money.Cents(-150000)).Return(domain.CreditCard{}, nil)
 
 					mockMovementRepo.On("RevertPayByInvoiceID", mock.Anything, fixture.InvoiceID).Return(nil)
 

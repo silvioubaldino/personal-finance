@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"personal-finance/internal/domain/money"
 	"testing"
 	"time"
 
@@ -72,13 +73,13 @@ func TestInvoiceRepository_Add(t *testing.T) {
 				return NewInvoiceRepository(db)
 			},
 			input: fixture.InvoiceMock(
-				fixture.WithInvoiceAmount(2500.0),
+				fixture.WithInvoiceAmount(250000),
 			),
 			inputTx: func(repository *InvoiceRepository) *gorm.DB {
 				return nil
 			},
 			expectedInvoice: fixture.InvoiceMock(
-				fixture.WithInvoiceAmount(2500.0),
+				fixture.WithInvoiceAmount(250000),
 			),
 			expectedErr: nil,
 		},
@@ -552,7 +553,7 @@ func TestInvoiceRepository_FindByMonthAndCreditCard(t *testing.T) {
 func TestInvoiceRepository_AddAmount(t *testing.T) {
 	tests := map[string]struct {
 		prepareDB       func() (*InvoiceRepository, uuid.UUID)
-		delta           float64
+		delta           money.Cents
 		expectedErr     error
 		expectedInvoice domain.Invoice
 	}{
@@ -567,9 +568,9 @@ func TestInvoiceRepository_AddAmount(t *testing.T) {
 
 				return repo, *invoice.ID
 			},
-			delta: 2000.0,
+			delta: 200000,
 			expectedInvoice: fixture.InvoiceMock(
-				fixture.WithInvoiceAmount(500.0),
+				fixture.WithInvoiceAmount(50000),
 			),
 			expectedErr: nil,
 		},
@@ -579,7 +580,7 @@ func TestInvoiceRepository_AddAmount(t *testing.T) {
 				repo := NewInvoiceRepository(db)
 				return repo, uuid.New()
 			},
-			delta:           2000.0,
+			delta:           200000,
 			expectedInvoice: domain.Invoice{},
 			expectedErr:     fmt.Errorf("error finding invoice: %w: %s", ErrInvoiceNotFound, "record not found"),
 		},
@@ -595,7 +596,7 @@ func TestInvoiceRepository_AddAmount(t *testing.T) {
 				repo := NewInvoiceRepository(db)
 				return repo, *invoice.ID
 			},
-			delta:           2000.0,
+			delta:           200000,
 			expectedInvoice: domain.Invoice{},
 			expectedErr:     fmt.Errorf("error finding invoice: %w: %s", ErrDatabaseError, assert.AnError.Error()),
 		},
@@ -614,7 +615,7 @@ func TestInvoiceRepository_AddAmount(t *testing.T) {
 
 				return repo, *invoice.ID
 			},
-			delta:           2000.0,
+			delta:           200000,
 			expectedInvoice: domain.Invoice{},
 			expectedErr:     fmt.Errorf("error updating invoice amount: %w: %s", ErrDatabaseError, assert.AnError.Error()),
 		},
@@ -781,7 +782,7 @@ func TestInvoiceRepository_FindOpenByCreditCard(t *testing.T) {
 				openInvoice1 := fixture.InvoiceMock(
 					fixture.WithInvoiceCreditCardID(creditCardID),
 					fixture.WithInvoiceIsPaid(false),
-					fixture.WithInvoiceAmount(1500.0),
+					fixture.WithInvoiceAmount(150000),
 				)
 				openInvoice1.ID = &[]uuid.UUID{uuid.New()}[0]
 				dbOpenInvoice1 := FromInvoiceDomain(openInvoice1)
@@ -790,7 +791,7 @@ func TestInvoiceRepository_FindOpenByCreditCard(t *testing.T) {
 				openInvoice2 := fixture.InvoiceMock(
 					fixture.WithInvoiceCreditCardID(creditCardID),
 					fixture.WithInvoiceIsPaid(false),
-					fixture.WithInvoiceAmount(800.0),
+					fixture.WithInvoiceAmount(80000),
 				)
 				openInvoice2.ID = &[]uuid.UUID{uuid.New()}[0]
 				dbOpenInvoice2 := FromInvoiceDomain(openInvoice2)

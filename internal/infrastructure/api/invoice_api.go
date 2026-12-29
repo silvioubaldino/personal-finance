@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -20,7 +21,7 @@ type (
 		FindDetailedInvoicesByPeriod(ctx context.Context, period domain.Period) ([]domain.DetailedInvoice, error)
 		FindByMonth(ctx context.Context, date time.Time) ([]domain.Invoice, error)
 		FindByID(ctx context.Context, id uuid.UUID) (domain.Invoice, error)
-		Pay(ctx context.Context, id uuid.UUID, walletID uuid.UUID, paymentDate *time.Time, amount *float64) (domain.Invoice, error)
+		Pay(ctx context.Context, id uuid.UUID, walletID uuid.UUID, paymentDate *time.Time, amount *money.Cents) (domain.Invoice, error)
 		RevertPayment(ctx context.Context, id uuid.UUID) (domain.Invoice, error)
 		AdvancePayment(ctx context.Context, id uuid.UUID, input usecase.AdvancePaymentInput) (domain.Invoice, error)
 		RevertAdvancePayment(ctx context.Context, id, movementID uuid.UUID) (domain.Invoice, error)
@@ -31,15 +32,15 @@ type (
 	}
 
 	PayInvoiceRequest struct {
-		WalletID    uuid.UUID  `json:"wallet_id" binding:"required"`
-		PaymentDate *time.Time `json:"payment_date,omitempty"`
-		Amount      *float64   `json:"amount,omitempty"`
+		WalletID    uuid.UUID    `json:"wallet_id" binding:"required"`
+		PaymentDate *time.Time   `json:"payment_date,omitempty"`
+		Amount      *money.Cents `json:"amount,omitempty"`
 	}
 
 	AdvancePaymentRequest struct {
-		Amount      float64    `json:"amount" binding:"required"`
-		WalletID    *uuid.UUID `json:"wallet_id,omitempty"`
-		PaymentDate *string    `json:"payment_date,omitempty"` // yyyy-mm-dd (ou RFC3339)
+		Amount      money.Cents `json:"amount" binding:"required"`
+		WalletID    *uuid.UUID  `json:"wallet_id,omitempty"`
+		PaymentDate *string     `json:"payment_date,omitempty"` // yyyy-mm-dd (ou RFC3339)
 	}
 )
 

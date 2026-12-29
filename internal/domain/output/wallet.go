@@ -1,6 +1,7 @@
 package output
 
 import (
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -9,11 +10,13 @@ import (
 )
 
 type WalletOutput struct {
-	ID             *uuid.UUID `json:"id,omitempty"`
-	Description    string     `json:"description,omitempty"`
-	Balance        float64    `json:"balance"`
-	InitialBalance float64    `json:"initial_balance,omitempty"`
-	InitialDate    *time.Time `json:"initial_date,omitempty"`
+	ID                  *uuid.UUID  `json:"id,omitempty"`
+	Description         string      `json:"description,omitempty"`
+	Balance             money.Reais `json:"balance"`
+	BalanceCents        money.Cents `json:"balance_cents"`
+	InitialBalance      money.Reais `json:"initial_balance,omitempty"`
+	InitialBalanceCents money.Cents `json:"initial_balance_cents,omitempty"`
+	InitialDate         *time.Time  `json:"initial_date,omitempty"`
 }
 
 func ToWalletOutput(input domain.Wallet) WalletOutput {
@@ -23,11 +26,13 @@ func ToWalletOutput(input domain.Wallet) WalletOutput {
 		truncated = &t
 	}
 	return WalletOutput{
-		ID:             input.ID,
-		Description:    input.Description,
-		Balance:        input.Balance,
-		InitialBalance: input.InitialBalance,
-		InitialDate:    truncated,
+		ID:                  input.ID,
+		Description:         input.Description,
+		Balance:             input.Balance.Reais(),
+		BalanceCents:        input.Balance,
+		InitialBalance:      input.InitialBalance.Reais(),
+		InitialBalanceCents: input.InitialBalance,
+		InitialDate:         truncated,
 	}
 }
 

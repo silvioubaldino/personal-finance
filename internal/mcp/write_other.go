@@ -3,7 +3,7 @@ package mcp
 import (
 	"context"
 	"fmt"
-	"math"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -99,7 +99,7 @@ func (e *writeEnv) runTransfer(ctx context.Context, a transferArgs) (*outcome, e
 	}
 
 	res, err := e.svc.Transfer.Execute(ctx, usecase.TransferInput{
-		OriginWalletID: a.FromWalletID, DestinationWalletID: a.ToWalletID, Amount: a.Amount,
+		OriginWalletID: a.FromWalletID, DestinationWalletID: a.ToWalletID, Amount: money.FromFloat(a.Amount),
 		Date: date, Description: a.Description, IsPaid: a.IsPaid,
 	})
 	if err != nil {
@@ -210,13 +210,13 @@ func (e *writeEnv) findEstimate(ctx context.Context, a estimateArgs) (parent *do
 		parent = &list[i]
 		if a.SubcategoryID == nil {
 			if parent.ID != nil {
-				current = estimateSnap{Exists: true, ID: *parent.ID, Amount: money(math.Abs(parent.Amount))}
+				current = estimateSnap{Exists: true, ID: *parent.ID, Amount: parent.Amount.Abs().Float()}
 			}
 			return parent, current, nil
 		}
 		for _, s := range parent.SubCategories {
 			if s.SubCategoryID != nil && *s.SubCategoryID == *a.SubcategoryID && s.ID != nil {
-				current = estimateSnap{Exists: true, ID: *s.ID, Amount: money(math.Abs(s.Amount))}
+				current = estimateSnap{Exists: true, ID: *s.ID, Amount: s.Amount.Abs().Float()}
 			}
 		}
 		return parent, current, nil
@@ -249,14 +249,14 @@ func (e *writeEnv) runEstimate(ctx context.Context, a estimateArgs, before *esti
 	var id uuid.UUID
 	switch {
 	case a.SubcategoryID == nil && current.Exists:
-		res, err := e.svc.Estimate.UpdateEstimateCategoryAmount(ctx, &current.ID, a.Amount)
+		res, err := e.svc.Estimate.UpdateEstimateCategoryAmount(ctx, &current.ID, money.FromFloat(a.Amount))
 		if err != nil {
 			return nil, e.fail(err)
 		}
 		id = derefID(res.ID, current.ID)
 	case a.SubcategoryID == nil:
 		res, err := e.svc.Estimate.AddEstimateCategory(ctx, domain.EstimateCategories{
-			CategoryID: &a.CategoryID, Month: time.Month(a.Month), Year: a.Year, Amount: a.Amount,
+			CategoryID: &a.CategoryID, Month: time.Month(a.Month), Year: a.Year, Amount: money.FromFloat(a.Amount),
 		})
 		if err != nil {
 			return nil, e.fail(err)
@@ -265,14 +265,14 @@ func (e *writeEnv) runEstimate(ctx context.Context, a estimateArgs, before *esti
 	case parent == nil || parent.ID == nil:
 		return nil, invalidInput("defina primeiro o orçado da categoria neste mês, em uma prévia separada")
 	case current.Exists:
-		res, err := e.svc.Estimate.UpdateEstimateSubCategoryAmount(ctx, &current.ID, a.Amount)
+		res, err := e.svc.Estimate.UpdateEstimateSubCategoryAmount(ctx, &current.ID, money.FromFloat(a.Amount))
 		if err != nil {
 			return nil, e.fail(err)
 		}
 		id = derefID(res.ID, current.ID)
 	default:
 		res, err := e.svc.Estimate.AddEstimateSubCategory(ctx, domain.EstimateSubCategories{
-			SubCategoryID: a.SubcategoryID, EstimateCategoryID: parent.ID, Month: time.Month(a.Month), Year: a.Year, Amount: a.Amount,
+			SubCategoryID: a.SubcategoryID, EstimateCategoryID: parent.ID, Month: time.Month(a.Month), Year: a.Year, Amount: money.FromFloat(a.Amount),
 		})
 		if err != nil {
 			return nil, e.fail(err)

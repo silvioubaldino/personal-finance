@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"personal-finance/internal/domain/money"
 	"testing"
 
 	"personal-finance/internal/domain"
@@ -103,8 +104,8 @@ func TestWalletRepository_AddBalance(t *testing.T) {
 	tests := map[string]struct {
 		prepareDB       func() (*WalletRepository, *uuid.UUID)
 		inputTx         func(repository *WalletRepository) *gorm.DB
-		inputDelta      float64
-		expectedBalance float64
+		inputDelta      money.Cents
+		expectedBalance money.Cents
 		expectedErr     error
 	}{
 		"should update wallet amount successfully": {
@@ -123,8 +124,8 @@ func TestWalletRepository_AddBalance(t *testing.T) {
 				tx := repository.db.Begin()
 				return tx
 			},
-			inputDelta:      2500.0,
-			expectedBalance: 3500.0,
+			inputDelta:      250000,
+			expectedBalance: 350000,
 			expectedErr:     nil,
 		},
 		"should update wallet amount with nil transaction": {
@@ -142,8 +143,8 @@ func TestWalletRepository_AddBalance(t *testing.T) {
 			inputTx: func(repository *WalletRepository) *gorm.DB {
 				return nil
 			},
-			inputDelta:      1750.0,
-			expectedBalance: 2750.0,
+			inputDelta:      175000,
+			expectedBalance: 275000,
 			expectedErr:     nil,
 		},
 		"should return error when wallet not found": {
@@ -204,8 +205,8 @@ func TestWalletRepository_AddBalance(t *testing.T) {
 			inputTx: func(repository *WalletRepository) *gorm.DB {
 				return nil
 			},
-			inputDelta:      1000.0,
-			expectedBalance: 1000.0,
+			inputDelta:      100000,
+			expectedBalance: 100000,
 			expectedErr: fmt.Errorf("error updating wallet amount: %w: %s",
 				errors.New("internal system error"),
 				assert.AnError.Error(),
