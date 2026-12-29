@@ -27,21 +27,17 @@ func TestInvoice_PaymentWithoutBalance(t *testing.T) {
 		}
 	)
 
-	settle := func(allow bool) func(uc Invoice) error {
-		return func(uc Invoice) error {
-			_, err := uc.PayInvoice(context.Background(), fixture.InvoiceID, PayInvoiceInput{
-				WalletID: fixture.DefaultWalletID, PaymentDate: &date, AllowNegativeBalance: allow,
-			})
-			return err
-		}
+	settle := func(uc Invoice) error {
+		_, err := uc.PayInvoice(context.Background(), fixture.InvoiceID, PayInvoiceInput{
+			WalletID: fixture.DefaultWalletID, PaymentDate: &date,
+		})
+		return err
 	}
-	advance := func(allow bool) func(uc Invoice) error {
-		return func(uc Invoice) error {
-			_, err := uc.AdvancePayment(context.Background(), fixture.InvoiceID, AdvancePaymentInput{
-				Amount: 15000, WalletID: &fixture.DefaultWalletID, PaymentDate: &date, AllowNegativeBalance: allow,
-			})
-			return err
-		}
+	advance := func(uc Invoice) error {
+		_, err := uc.AdvancePayment(context.Background(), fixture.InvoiceID, AdvancePaymentInput{
+			Amount: 15000, WalletID: &fixture.DefaultWalletID, PaymentDate: &date,
+		})
+		return err
 	}
 
 	tests := map[string]struct {
@@ -52,20 +48,8 @@ func TestInvoice_PaymentWithoutBalance(t *testing.T) {
 		// expected
 		expected expected
 	}{
-		"should refuse a settlement without balance": {
-			input: input{pay: settle(false)},
-			mockSetup: func(*MockInvoiceRepository, *MockWalletRepository, *MockMovementRepository, *MockCreditCardRepository) {
-			},
-			expected: expected{err: domain.ErrWalletInsufficient},
-		},
-		"should refuse an advance payment without balance": {
-			input: input{pay: advance(false)},
-			mockSetup: func(*MockInvoiceRepository, *MockWalletRepository, *MockMovementRepository, *MockCreditCardRepository) {
-			},
-			expected: expected{err: domain.ErrWalletInsufficient},
-		},
-		"should settle without balance when a negative balance is allowed": {
-			input: input{pay: settle(true)},
+		"should settle and leave the wallet negative when it has no balance": {
+			input: input{pay: settle},
 			mockSetup: func(invoiceRepo *MockInvoiceRepository, walletRepo *MockWalletRepository, movementRepo *MockMovementRepository, cardRepo *MockCreditCardRepository) {
 				invoiceRepo.On("UpdateStatus", mock.Anything, mock.Anything, fixture.InvoiceID, true, &date, &fixture.DefaultWalletID).Return(invoice, nil)
 				movementRepo.On("Add", mock.Anything, mock.Anything).Return(domain.Movement{}, nil)
@@ -75,8 +59,8 @@ func TestInvoice_PaymentWithoutBalance(t *testing.T) {
 			},
 			expected: expected{},
 		},
-		"should pay in advance without balance when a negative balance is allowed": {
-			input: input{pay: advance(true)},
+		"should pay in advance and leave the wallet negative when it has no balance": {
+			input: input{pay: advance},
 			mockSetup: func(_ *MockInvoiceRepository, walletRepo *MockWalletRepository, movementRepo *MockMovementRepository, cardRepo *MockCreditCardRepository) {
 				movementRepo.On("Add", mock.Anything, mock.Anything).Return(domain.Movement{}, nil)
 				cardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, money.Cents(15000)).Return(domain.CreditCard{}, nil)

@@ -1,7 +1,8 @@
 @import @invoice @credit-limit
 Feature: Credit limit and wallet balance do not stop an import
   An issued invoice and a bank statement record what already happened: they are imported and the
-  app warns when the available limit ends negative. New actions of the user keep being refused.
+  app warns when the available limit ends negative. A new purchase above the limit keeps being
+  refused; the wallet balance never refuses anything.
 
   Background:
     Given today is "2026-08-05"
@@ -85,9 +86,9 @@ Feature: Credit limit and wallet balance do not stop an import
     And the available limit of card "Inter" is 850.00
     And the balance of wallet "Checking" is -50.00
 
-  Scenario: Paying through the button without wallet balance is still refused
+  Scenario: Paying through the button without wallet balance leaves the wallet negative
     Given a credit card "Inter" with limit 1000.00, closing day 3 and due day 10, paid from wallet "Checking"
     And a credit card purchase "Sofa" of 300.00 on "2026-07-10" on card "Inter" under category "Electronics"
     When I pay the invoice of card "Inter" due in "2026-08" from wallet "Checking"
-    Then the operation is rejected as "insufficient balance"
-    And the balance of wallet "Checking" is 100.00
+    Then the operation succeeds
+    And the balance of wallet "Checking" is -200.00

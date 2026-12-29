@@ -419,7 +419,7 @@ func TestStatementUseCase_Confirm_InvoicePaymentLines(t *testing.T) {
 				invoiceUC.On("FindByID", invoiceID).Return(openInvoice, nil)
 				invoiceUC.On("AdvancePayment", invoiceID, mock.MatchedBy(func(in AdvancePaymentInput) bool {
 					return in.Amount == -15000 && *in.WalletID == walletID && in.PaymentDate.Equal(date) &&
-						in.AllowNegativeBalance && in.IdempotencyHash != nil && *in.IdempotencyHash != ""
+						in.IdempotencyHash != nil && *in.IdempotencyHash != ""
 				})).Return(openInvoice, nil)
 			},
 			expectedPayment: 1,
@@ -430,7 +430,7 @@ func TestStatementUseCase_Confirm_InvoicePaymentLines(t *testing.T) {
 				invoiceUC.On("FindByID", invoiceID).Return(openInvoice, nil)
 				invoiceUC.On("PayInvoice", invoiceID, mock.MatchedBy(func(in PayInvoiceInput) bool {
 					return in.WalletID == walletID && *in.Amount == -150390 && in.PaymentDate.Equal(date) &&
-						in.AllowNegativeBalance && in.IdempotencyHash != nil
+						in.IdempotencyHash != nil
 				})).Return(openInvoice, nil)
 			},
 			expectedPayment: 1,

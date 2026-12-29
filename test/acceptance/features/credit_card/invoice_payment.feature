@@ -52,13 +52,13 @@ Feature: Pay an invoice
       | 2026-03 | -600.00 | no   |
       | 2026-04 | 0.00    | no   |
 
-  Scenario: An invoice larger than the wallet balance cannot be paid
+  Scenario: Paying an invoice larger than the wallet balance leaves the wallet negative
     Given a wallet "Savings" with balance 100.00
     When I pay the invoice of card "Nubank" due in "2026-03" from wallet "Savings"
-    Then the operation is rejected as "insufficient balance"
-    And the invoice of card "Nubank" due in "2026-03" is open
-    And the balance of wallet "Savings" is 100.00
-    And the available limit of card "Nubank" is 4400.00
+    Then the operation succeeds
+    And the invoice of card "Nubank" due in "2026-03" is paid
+    And the balance of wallet "Savings" is -500.00
+    And the available limit of card "Nubank" is 5000.00
 
   Scenario: Recalculating a consistent invoice changes nothing
     When I recalculate the invoice of card "Nubank" due in "2026-03"

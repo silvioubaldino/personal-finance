@@ -44,11 +44,6 @@ func TestMovement_Add(t *testing.T) {
 
 				mockMovRepo.On("Add", mock.Anything, movement).Return(movement, nil)
 
-				mockWalletRepo.On("FindByID", movement.WalletID).Return(domain.Wallet{
-					ID:      movement.WalletID,
-					Balance: 100000,
-				}, nil)
-
 				updatedWallet := domain.Wallet{
 					ID:      movement.WalletID,
 					Balance: 95000,
@@ -122,11 +117,6 @@ func TestMovement_Add(t *testing.T) {
 				mockRecRepo.On("Add", mock.Anything, recurrent).Return(createdRecurrent, nil)
 				mockMovRepo.On("Add", mock.Anything, movementWithRecurrentID).Return(movementWithRecurrentID, nil)
 
-				mockWalletRepo.On("FindByID", movementWithoutRecurrentID.WalletID).Return(domain.Wallet{
-					ID:      movementWithoutRecurrentID.WalletID,
-					Balance: 100000,
-				}, nil)
-
 				updatedWallet := domain.Wallet{
 					ID:      movementWithoutRecurrentID.WalletID,
 					Balance: 97000,
@@ -180,30 +170,6 @@ func TestMovement_Add(t *testing.T) {
 			expectedMovement: domain.Movement{},
 			expectedError:    errors.New("error when creating movement"),
 		},
-		"should return error when fails to find wallet": {
-			movementInput: fixture.MovementMock(
-				fixture.WithMovementDescription("Movimento com erro na carteira"),
-				fixture.AsMovementExpense(10000),
-			),
-			mockSetup: func(mockMovRepo *MockMovementRepository, mockRecRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository, mockSubCat *MockSubCategory, mockTxManager *MockTransactionManager, mockInvoiceUseCase *MockInvoice, mockCreditCardRepo *MockCreditCardRepository, mockInvoiceRepo *MockInvoiceRepository) {
-				movement := fixture.MovementMock(
-					fixture.WithMovementDescription("Movimento com erro na carteira"),
-					fixture.AsMovementExpense(10000),
-				)
-
-				mockTxManager.On("WithTransaction", mock.Anything).
-					Run(func(args mock.Arguments) {
-						fn := args.Get(0).(func(*gorm.DB) error)
-						_ = fn(nil)
-					}).Return(errors.New("error when searching wallet"))
-
-				mockMovRepo.On("Add", mock.Anything, movement).Return(movement, nil)
-
-				mockWalletRepo.On("FindByID", movement.WalletID).Return(domain.Wallet{}, errors.New("error when searching wallet"))
-			},
-			expectedMovement: domain.Movement{},
-			expectedError:    errors.New("error when searching wallet"),
-		},
 		"should return error when fails to update wallet balance": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Movimento com erro na atualização da carteira"),
@@ -222,11 +188,6 @@ func TestMovement_Add(t *testing.T) {
 					}).Return(errors.New("error when updating wallet"))
 
 				mockMovRepo.On("Add", mock.Anything, movement).Return(movement, nil)
-
-				mockWalletRepo.On("FindByID", movement.WalletID).Return(domain.Wallet{
-					ID:      movement.WalletID,
-					Balance: 100000,
-				}, nil)
 
 				updatedWallet := domain.Wallet{
 					ID:      movement.WalletID,
@@ -1055,7 +1016,6 @@ func TestMovement_Pay(t *testing.T) {
 				movementPaid := movement
 				movementPaid.IsPaid = true
 				mockMovRepo.On("UpdateIsPaid", mock.Anything, fixture.MovementID, movementPaid).Return(movementPaid, nil)
-				mockWalletRepo.On("FindByID", movement.WalletID).Return(domain.Wallet{ID: movement.WalletID, Balance: 100000}, nil)
 				mockWalletRepo.On("AddBalance", mock.Anything, movement.WalletID, movement.Amount).Return(nil)
 			},
 			expectedMovement: func() domain.Movement {
@@ -1084,7 +1044,6 @@ func TestMovement_Pay(t *testing.T) {
 				mov.IsPaid = true
 
 				mockMovRepo.On("Add", mock.Anything, mov).Return(mov, nil)
-				mockWalletRepo.On("FindByID", mov.WalletID).Return(domain.Wallet{ID: mov.WalletID, Balance: 100000}, nil)
 				mockWalletRepo.On("AddBalance", mock.Anything, mov.WalletID, mov.Amount).Return(nil)
 			},
 			expectedMovement: func() domain.Movement {
@@ -1095,28 +1054,6 @@ func TestMovement_Pay(t *testing.T) {
 				return mov
 			}(),
 			expectedError: nil,
-		},
-		"should return error when wallet has insufficient balance": {
-			id:   fixture.RecurrentMovementID,
-			date: time.Now(),
-			mockSetup: func(mockMovRepo *MockMovementRepository, mockRecRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
-				recurrent := fixture.RecurrentMovementMock()
-				recurrent.Wallet.ID = &id
-				mockTxManager.On("WithTransaction", mock.Anything).
-					Run(func(args mock.Arguments) {
-						fn := args.Get(0).(func(*gorm.DB) error)
-						_ = fn(nil)
-					}).Return(fmt.Errorf("error updating wallet: %w", ErrInsufficientBalance))
-				mockMovRepo.On("FindByIDForUpdate", mock.Anything, fixture.RecurrentMovementID).Return(domain.Movement{}, repository.ErrMovementNotFound)
-				mockMovRepo.On("FindByIDForUpdate", mock.Anything, fixture.RecurrentMovementID).Return(domain.Movement{}, repository.ErrMovementNotFound) /*lock*/
-				mockRecRepo.On("FindByID", fixture.RecurrentMovementID).Return(recurrent, nil)
-				mov := domain.FromRecurrentMovement(recurrent, time.Now())
-				mov.IsPaid = true
-				mockMovRepo.On("Add", mock.Anything, mov).Return(mov, nil)
-				mockWalletRepo.On("FindByID", mov.WalletID).Return(domain.Wallet{ID: mov.WalletID, Balance: 1000}, nil)
-			},
-			expectedMovement: domain.Movement{},
-			expectedError:    fmt.Errorf("error updating wallet: %w", ErrInsufficientBalance),
 		},
 		"should return error if date is zero for recurrent": {
 			id:   fixture.RecurrentMovementID,
@@ -1306,7 +1243,6 @@ func TestMovement_RevertPay(t *testing.T) {
 				movementUnpaid := movement
 				movementUnpaid.IsPaid = false
 				mockMovRepo.On("UpdateIsPaid", mock.Anything, fixture.MovementID, movementUnpaid).Return(movementUnpaid, nil)
-				mockWalletRepo.On("FindByID", movement.WalletID).Return(domain.Wallet{ID: movement.WalletID, Balance: 100000}, nil)
 				mockWalletRepo.On("AddBalance", mock.Anything, movement.WalletID, money.Cents(10000)).Return(nil)
 			},
 			expectedMovement: func() domain.Movement {
@@ -1401,34 +1337,10 @@ func TestMovement_RevertPay(t *testing.T) {
 				movementUnpaid := movement
 				movementUnpaid.IsPaid = false
 				mockMovRepo.On("UpdateIsPaid", mock.Anything, fixture.MovementID, movementUnpaid).Return(movementUnpaid, nil)
-				mockWalletRepo.On("FindByID", movement.WalletID).Return(domain.Wallet{ID: movement.WalletID, Balance: 100000}, nil)
 				mockWalletRepo.On("AddBalance", mock.Anything, movement.WalletID, money.Cents(10000)).Return(assert.AnError)
 			},
 			expectedMovement: domain.Movement{},
 			expectedError:    fmt.Errorf("error updating wallet: %w", assert.AnError),
-		},
-		"should return error when wallet has insufficient balance": {
-			id: fixture.MovementID,
-			mockSetup: func(mockMovRepo *MockMovementRepository, mockRecRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
-				movement := fixture.MovementMock(
-					fixture.WithMovementIsPaid(true),
-					fixture.AsMovementIncome(500000),
-				)
-
-				mockTxManager.On("WithTransaction", mock.Anything).
-					Run(func(args mock.Arguments) {
-						fn := args.Get(0).(func(*gorm.DB) error)
-						_ = fn(nil)
-					}).Return(fmt.Errorf("error updating wallet: %w", ErrInsufficientBalance))
-
-				mockMovRepo.On("FindByIDForUpdate", mock.Anything, fixture.MovementID).Return(movement, nil)
-				movementUnpaid := movement
-				movementUnpaid.IsPaid = false
-				mockMovRepo.On("UpdateIsPaid", mock.Anything, fixture.MovementID, movementUnpaid).Return(movementUnpaid, nil)
-				mockWalletRepo.On("FindByID", movement.WalletID).Return(domain.Wallet{ID: movement.WalletID, Balance: 100000}, nil)
-			},
-			expectedMovement: domain.Movement{},
-			expectedError:    fmt.Errorf("error updating wallet: %w", ErrInsufficientBalance),
 		},
 	}
 
@@ -1544,10 +1456,6 @@ func TestMovement_UpdateOne(t *testing.T) {
 				mockMovRepo.On("FindByIDForUpdate", mock.Anything, fixture.MovementID).Return(existingMovement, nil) /*lock*/
 				mockMovRepo.On("Update", mock.Anything, fixture.MovementID, mock.Anything).Return(updatedMovement, nil)
 
-				mockWalletRepo.On("FindByID", existingMovement.WalletID).Return(domain.Wallet{
-					ID:      existingMovement.WalletID,
-					Balance: 100000,
-				}, nil)
 				mockWalletRepo.On("AddBalance", mock.Anything, existingMovement.WalletID, money.Cents(-10000)).Return(nil)
 			},
 			expectedMovement: fixture.MovementMock(
@@ -1589,16 +1497,8 @@ func TestMovement_UpdateOne(t *testing.T) {
 				mockMovRepo.On("FindByIDForUpdate", mock.Anything, fixture.MovementID).Return(existingMovement, nil) /*lock*/
 				mockMovRepo.On("Update", mock.Anything, fixture.MovementID, mock.Anything).Return(updatedMovement, nil)
 
-				mockWalletRepo.On("FindByID", existingMovement.WalletID).Return(domain.Wallet{
-					ID:      existingMovement.WalletID,
-					Balance: 100000,
-				}, nil)
 				mockWalletRepo.On("AddBalance", mock.Anything, existingMovement.WalletID, money.Cents(10000)).Return(nil)
 
-				mockWalletRepo.On("FindByID", &fixture.FixtureWalletID).Return(domain.Wallet{
-					ID:      &fixture.FixtureWalletID,
-					Balance: 100000,
-				}, nil)
 				mockWalletRepo.On("AddBalance", mock.Anything, &fixture.FixtureWalletID, money.Cents(-10000)).Return(nil)
 			},
 			expectedMovement: fixture.MovementMock(
@@ -1683,15 +1583,12 @@ func TestMovement_UpdateOne(t *testing.T) {
 				mockMovRepo.On("FindByID", fixture.MovementID).Return(existingMovement, nil)
 				mockMovRepo.On("FindByIDForUpdate", mock.Anything, fixture.MovementID).Return(existingMovement, nil) /*lock*/
 
-				mockWalletRepo.On("FindByID", existingMovement.WalletID).Return(domain.Wallet{
-					ID:      existingMovement.WalletID,
-					Balance: 1000,
-				}, nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, existingMovement.WalletID, money.Cents(-10000)).Return(assert.AnError)
 
 				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)
 			},
 			expectedMovement: domain.Movement{},
-			expectedError:    ErrInsufficientBalance,
+			expectedError:    assert.AnError,
 		},
 		"should create movement from recurrent when movement not found": {
 			id: fixture.MovementID,
@@ -1726,6 +1623,7 @@ func TestMovement_UpdateOne(t *testing.T) {
 				mockRecRepo.On("FindByID", fixture.RecurrentMovementID).Return(recurrentMovement, nil)
 				mockRecRepo.On("Update", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(recurrentMovement, nil)
 				mockRecRepo.On("Add", mock.Anything, mock.Anything, mock.Anything).Return(recurrentMovement, nil)
+				mockMovRepo.On("ReassignRecurrentIDFrom", mock.Anything, fixture.RecurrentMovementID, *recurrentMovement.ID, mock.Anything).Return(nil)
 				mockMovRepo.On("Add", mock.Anything, mock.Anything, mock.Anything).Return(createdMovement, nil)
 			},
 			expectedMovement: fixture.MovementMock(
@@ -1771,6 +1669,7 @@ func TestMovement_UpdateOne(t *testing.T) {
 				mockRecRepo.On("FindByID", fixture.RecurrentMovementID).Return(recurrentMovement, nil)
 				mockRecRepo.On("Update", mock.Anything, &fixture.RecurrentMovementID, mock.Anything).Return(recurrentMovement, nil)
 				mockRecRepo.On("Add", mock.Anything, mock.Anything, mock.Anything).Return(recurrentMovement, nil)
+				mockMovRepo.On("ReassignRecurrentIDFrom", mock.Anything, fixture.RecurrentMovementID, *recurrentMovement.ID, mock.Anything).Return(nil)
 
 				mockMovRepo.On("Update", mock.Anything, fixture.MovementID, mock.Anything).Return(updatedMovement, nil)
 			},

@@ -220,15 +220,6 @@ func TestInvoice_AdvancePayment_Errors(t *testing.T) {
 			},
 			expectedError: repository.ErrWalletNotFound,
 		},
-		"should fail when the wallet has insufficient balance": {
-			mockSetup: func(invoiceRepo *MockInvoiceRepository, walletRepo *MockWalletRepository, movementRepo *MockMovementRepository) {
-				invoiceRepo.On("FindByID", fixture.InvoiceID).Return(fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate)), nil)
-				invoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate)), nil)
-				movementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(domain.MovementList{}, nil)
-				walletRepo.On("FindByID", &fixture.DefaultWalletID).Return(fixture.WalletMock(fixture.WithWalletBalance(1000)), nil)
-			},
-			expectedError: domain.ErrWalletInsufficient,
-		},
 		"should propagate advance lookup failure": {
 			mockSetup: func(invoiceRepo *MockInvoiceRepository, walletRepo *MockWalletRepository, movementRepo *MockMovementRepository) {
 				invoiceRepo.On("FindByID", fixture.InvoiceID).Return(fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate)), nil)
@@ -318,7 +309,6 @@ func TestInvoice_RevertAdvancePayment(t *testing.T) {
 			movementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(domain.MovementList{}, nil).Maybe()
 
 			if tc.expectRevert {
-				walletRepo.On("FindByID", &fixture.DefaultWalletID).Return(fixture.WalletMock(fixture.WithWalletBalance(100000)), nil)
 				walletRepo.On("AddBalance", mock.Anything, &fixture.DefaultWalletID, money.Cents(15000)).Return(nil)
 				movementRepo.On("Delete", mock.Anything, advanceMovementID).Return(nil)
 				creditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, money.Cents(-15000)).Return(domain.CreditCard{}, nil)

@@ -13,7 +13,7 @@ import (
 
 func (u *Movement) UpdateOne(ctx context.Context, id uuid.UUID, newMovement domain.Movement) (domain.Movement, error) {
 	if newMovement.Date == nil {
-		return domain.Movement{}, fmt.Errorf("movement date is required")
+		return domain.Movement{}, fmt.Errorf("error updating movement: %w", ErrDateRequired)
 	}
 
 	err := u.validateSubCategory(ctx, newMovement.SubCategoryID, newMovement.CategoryID)
@@ -115,9 +115,14 @@ func (u *Movement) handleRecurrent(ctx context.Context, tx *gorm.DB, id uuid.UUI
 	newInitialDate := domain.SetMonthYear(*newRecurrent.InitialDate, newMovement.Date.Month()+1, newMovement.Date.Year())
 	newRecurrent.InitialDate = &newInitialDate
 
-	_, err = u.recurrentRepo.Add(ctx, tx, newRecurrent)
+	created, err := u.recurrentRepo.Add(ctx, tx, newRecurrent)
 	if err != nil {
 		return err
+	}
+
+	err = u.movementRepo.ReassignRecurrentIDFrom(ctx, tx, id, *created.ID, startOfNextMonth(*newMovement.Date))
+	if err != nil {
+		return fmt.Errorf("error moving following movements to new recurrent: %w", err)
 	}
 
 	return nil
@@ -130,7 +135,7 @@ func (u *Movement) handlePaid(ctx context.Context, tx *gorm.DB, existingMovement
 	if idDiffWallet {
 		changes := deltaSet{*existingMovement.WalletID: existingMovement.ReverseAmount(), *newMovement.WalletID: newMovement.Amount}
 		for _, walletID := range changes.sortedIDs() {
-			if err := u.updateWalletBalance(ctx, tx, &walletID, changes[walletID]); err != nil {
+			if err := u.walletRepo.AddBalance(ctx, tx, &walletID, changes[walletID]); err != nil {
 				return err
 			}
 		}
@@ -140,7 +145,7 @@ func (u *Movement) handlePaid(ctx context.Context, tx *gorm.DB, existingMovement
 	if isDiffAmount {
 		diff := newMovement.Amount - existingMovement.Amount
 
-		err := u.updateWalletBalance(ctx, tx, existingMovement.WalletID, diff)
+		err := u.walletRepo.AddBalance(ctx, tx, existingMovement.WalletID, diff)
 		if err != nil {
 			return err
 		}

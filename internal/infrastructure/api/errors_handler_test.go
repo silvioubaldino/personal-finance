@@ -37,10 +37,6 @@ func TestToAPIError(t *testing.T) {
 				fmt.Errorf("error finding credit card: %w", repository.ErrCreditCardNotFound)),
 			expectedCode: http.StatusNotFound,
 		},
-		"should map ErrWalletInsufficient to 422 (existing behavior, regression guard)": {
-			err:          domain.ErrWalletInsufficient,
-			expectedCode: http.StatusUnprocessableEntity,
-		},
 		"should map ErrCreditLimitInsufficient to 422": {
 			err:          domain.WrapCreditLimitInsufficient(domain.New("amount exceeds limit"), "validate credit limit"),
 			expectedCode: http.StatusUnprocessableEntity,

@@ -145,8 +145,9 @@ func (p PgRepository) Update(ctx context.Context, id *uuid.UUID, wallet model.Wa
 	return w, nil
 }
 
-func (p PgRepository) Delete(_ context.Context, id *uuid.UUID) error {
-	if err := p.Gorm.Delete(&model.Wallet{}, id).Error; err != nil {
+func (p PgRepository) Delete(ctx context.Context, id *uuid.UUID) error {
+	userID := ctx.Value(authentication.UserID).(string)
+	if err := p.Gorm.Where("user_id = ?", userID).Delete(&model.Wallet{}, id).Error; err != nil {
 		return err
 	}
 	return nil

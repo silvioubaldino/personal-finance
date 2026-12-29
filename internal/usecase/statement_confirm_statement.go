@@ -316,7 +316,6 @@ func (imp *statementImport) newMovement(line statementLine) domain.Movement {
 	}
 }
 
-// Sem checagem de saldo insuficiente: o extrato registra o que o banco já fez.
 func (imp *statementImport) insert(movement domain.Movement) *occurrence {
 	created := &occurrence{movement: movement, pending: true}
 	imp.inserts = append(imp.inserts, created)
@@ -468,19 +467,17 @@ func (u *StatementUseCase) confirmInvoicePaymentLine(
 			return invoicePaymentDuplicate, "", nil
 		}
 		_, err = invoices.AdvancePayment(ctx, link.InvoiceID, AdvancePaymentInput{
-			Amount:               amount,
-			WalletID:             &walletID,
-			PaymentDate:          &date,
-			IdempotencyHash:      &hash,
-			AllowNegativeBalance: true,
+			Amount:          amount,
+			WalletID:        &walletID,
+			PaymentDate:     &date,
+			IdempotencyHash: &hash,
 		})
 	case domain.InvoicePaymentKindSettlement:
 		_, err = invoices.PayInvoice(ctx, link.InvoiceID, PayInvoiceInput{
-			WalletID:             walletID,
-			PaymentDate:          &date,
-			Amount:               &amount,
-			IdempotencyHash:      &hash,
-			AllowNegativeBalance: true,
+			WalletID:        walletID,
+			PaymentDate:     &date,
+			Amount:          &amount,
+			IdempotencyHash: &hash,
 		})
 	}
 	if err != nil {

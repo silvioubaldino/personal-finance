@@ -1932,8 +1932,7 @@ paths:
       summary: Reverter liquidação da transferência (par inteiro)
       description: >
         Marca as duas pernas como não pagas atomicamente e desfaz o movimento de saldo das
-        duas carteiras. Retorna `422` se a carteira de destino já não tiver o valor
-        transferido.
+        duas carteiras.
       parameters:
         - name: pair_id
           in: path
@@ -2088,6 +2087,7 @@ paths:
     post:
       tags: [Estimates V2]
       summary: Criar sub-estimativa (por subcategoria)
+      description: Se a soma das subcategorias passar do valor da categoria no mês, o valor da categoria sobe até a soma.
       requestBody:
         required: true
         content:
@@ -2110,6 +2110,7 @@ paths:
     put:
       tags: [Estimates V2]
       summary: Atualizar valor de sub-estimativa
+      description: Se a soma das subcategorias passar do valor da categoria no mês, o valor da categoria sobe até a soma.
       parameters:
         - $ref: "#/components/parameters/ResourceID"
       requestBody:
@@ -3207,17 +3208,17 @@ components:
               code: 500
               message: "internal server error"
     UnprocessableEntity:
-      description: Entidade não processável (ex. saldo insuficiente, limite de plano atingido)
+      description: Entidade não processável (ex. limite do cartão insuficiente)
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
           examples:
-            insufficient_balance:
+            insufficient_credit_limit:
               value:
                 error:
                   code: 422
-                  message: "wallet insufficient balance"
+                  message: "Insufficient credit limit"
             plan_limit:
               value:
                 error:

@@ -266,7 +266,7 @@ func TestTransfer_Execute(t *testing.T) {
 				assert.Equal(t, TransferOutput{}, result)
 			},
 		},
-		"should return error when origin wallet has insufficient balance": {
+		"should create a paid transfer when origin balance does not cover it": {
 			input: TransferInput{
 				OriginWalletID:      originWalletID,
 				DestinationWalletID: destinationWalletID,
@@ -287,11 +287,13 @@ func TestTransfer_Execute(t *testing.T) {
 
 				mockWalletRepo.On("FindByID", &originWalletID).Return(originWallet, nil)
 				mockWalletRepo.On("FindByID", &destinationWalletID).Return(destinationWallet, nil)
+				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)
+				mockMovRepo.On("Add", mock.Anything, mock.Anything).Return(domain.Movement{}, nil).Twice()
+				mockWalletRepo.On("AddBalance", mock.Anything, &originWalletID, money.Cents(-150000)).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, &destinationWalletID, money.Cents(150000)).Return(nil)
 			},
-			expectedError: ErrInsufficientBalance,
-			validateResult: func(t *testing.T, result TransferOutput) {
-				assert.Equal(t, TransferOutput{}, result)
-			},
+			expectedError:  nil,
+			validateResult: func(*testing.T, TransferOutput) {},
 		},
 		"should return error when fails to add origin movement": {
 			input: TransferInput{
