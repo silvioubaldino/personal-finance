@@ -1239,3 +1239,88 @@ func TestInvoice_RevertPartialPayment(t *testing.T) {
 		})
 	}
 }
+
+func TestInvoice_RecalculateInvoice(t *testing.T) {
+	type (
+		input struct {
+			id uuid.UUID
+		}
+		expected struct {
+			output domain.Invoice
+			err    error
+		}
+	)
+
+	var (
+		noTx     *gorm.DB
+		txFunc   = mock.AnythingOfType("func(*gorm.DB) error")
+		open     = fixture.InvoiceMock(fixture.WithInvoiceIsPaid(false), fixture.WithInvoiceAmount(-10000))
+		paid     = fixture.InvoiceMock(fixture.WithInvoiceIsPaid(true))
+		adjusted = fixture.InvoiceMock(fixture.WithInvoiceIsPaid(false), fixture.WithInvoiceAmount(-15000))
+	)
+	recalculated := adjusted
+	recalculated.RemainingAmount = -15000
+	recalculated.AdvancePayments = []domain.InvoiceAdvancePayment{}
+
+	tests := map[string]struct {
+		// input
+		input input
+		// mocks
+		mockSetup func(invoices *MockInvoiceRepository, cards *MockCreditCardRepository, movements *MockMovementRepository, txManager *MockTransactionManager)
+		// expected
+		expected expected
+	}{
+		"should recalculate amount and limit when invoice is open": {
+			input: input{id: fixture.InvoiceID},
+			mockSetup: func(invoices *MockInvoiceRepository, cards *MockCreditCardRepository, movements *MockMovementRepository, txManager *MockTransactionManager) {
+				invoices.On("FindByID", fixture.InvoiceID).Return(open, nil)
+				txManager.On("WithTransaction", txFunc).Return(nil)
+				invoices.On("FindByIDForUpdate", noTx, fixture.InvoiceID).Return(open, nil)
+				movements.On("FindByInvoiceID", fixture.InvoiceID).Return(domain.MovementList{{Amount: -9000}, {Amount: -6000}}, nil)
+				invoices.On("AddAmount", noTx, fixture.InvoiceID, money.Cents(-5000)).Return(adjusted, nil)
+				cards.On("UpdateLimitDelta", noTx, *open.CreditCardID, money.Cents(-5000)).Return(domain.CreditCard{}, nil)
+				movements.On("FindAdvancePaymentsByInvoiceIDs", []uuid.UUID{fixture.InvoiceID}).Return(domain.MovementList{}, nil)
+			},
+			expected: expected{output: recalculated},
+		},
+		"should return conflict when invoice is paid": {
+			input: input{id: fixture.InvoiceID},
+			mockSetup: func(invoices *MockInvoiceRepository, _ *MockCreditCardRepository, _ *MockMovementRepository, _ *MockTransactionManager) {
+				invoices.On("FindByID", fixture.InvoiceID).Return(paid, nil)
+			},
+			expected: expected{err: domain.ErrConflict},
+		},
+		"should return conflict when invoice is paid before the lock": {
+			input: input{id: fixture.InvoiceID},
+			mockSetup: func(invoices *MockInvoiceRepository, _ *MockCreditCardRepository, _ *MockMovementRepository, txManager *MockTransactionManager) {
+				invoices.On("FindByID", fixture.InvoiceID).Return(open, nil)
+				txManager.On("WithTransaction", txFunc).Return(nil)
+				invoices.On("FindByIDForUpdate", noTx, fixture.InvoiceID).Return(paid, nil)
+			},
+			expected: expected{err: domain.ErrConflict},
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			var (
+				invoices  = &MockInvoiceRepository{}
+				cards     = &MockCreditCardRepository{}
+				wallets   = &MockWalletRepository{}
+				movements = &MockMovementRepository{}
+				txManager = &MockTransactionManager{}
+				useCase   = NewInvoice(invoices, cards, wallets, movements, txManager)
+			)
+			defer mock.AssertExpectationsForObjects(t, invoices, cards, wallets, movements, txManager)
+			tc.mockSetup(invoices, cards, movements, txManager)
+
+			// Act
+			output, err := useCase.RecalculateInvoice(context.Background(), tc.input.id)
+
+			// Assert
+			assert.ErrorIs(t, err, tc.expected.err)
+			assert.Equal(t, tc.expected.output, output)
+		})
+	}
+}

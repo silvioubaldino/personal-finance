@@ -14,6 +14,7 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 ## Unreleased
 
 - Fixed known vulnerabilities by upgrading the API to Go 1.26 and updating outdated dependencies [PR#288](https://github.com/silvioubaldino/personal-finance/pull/288)
+- Fixed the assistant failing to read the budget, and recalculating a paid invoice answering 500 instead of 409 [PR#287](https://github.com/silvioubaldino/personal-finance/pull/287)
 
 ## Release - v1.33.0 - 29-12-2026
 

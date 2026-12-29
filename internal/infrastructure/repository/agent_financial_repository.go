@@ -413,10 +413,11 @@ func (r *AgentFinancialRepository) GetBudgetStatus(ctx context.Context, month, y
 	var rows []budgetRow
 	err := r.db.WithContext(ctx).Raw(`
 		SELECT
-			ec.category_name,
+			c.description AS category_name,
 			ec.amount_cents AS estimated,
 			CAST(COALESCE(SUM(m.amount_cents), 0) AS BIGINT) AS actual
 		FROM estimate_categories ec
+		JOIN categories c ON c.id = ec.category_id
 		LEFT JOIN movements m ON m.category_id = ec.category_id
 			AND m.user_id = ?
 			AND m.is_paid = true
@@ -426,7 +427,7 @@ func (r *AgentFinancialRepository) GetBudgetStatus(ctx context.Context, month, y
 		WHERE ec.user_id = ?
 		  AND ec.month = ?
 		  AND ec.year = ?
-		GROUP BY ec.category_name, ec.amount_cents
+		GROUP BY ec.id, c.description, ec.amount_cents
 		ORDER BY ABS(ec.amount_cents) DESC
 	`, userID, p.start, p.end, domain.NonRealizedTypePayments(), userID, int(monthNum), yearNum).Scan(&rows).Error
 	if err != nil {
