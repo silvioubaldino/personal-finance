@@ -201,7 +201,8 @@ type CategorySuggestion struct {
 }
 
 type StatementClassifyInput struct {
-	Movements []ExtractedMovement `json:"movements"`
+	SourceType DocumentType        `json:"source_type,omitempty"`
+	Movements  []ExtractedMovement `json:"movements"`
 }
 
 type StatementClassifyResult struct {

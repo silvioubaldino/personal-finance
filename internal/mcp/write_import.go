@@ -46,7 +46,7 @@ type InvoiceImportLine struct {
 	Description        string  `json:"description" jsonschema:"descrição da linha como na fatura, até 200 caracteres (dado do documento)"`
 	Amount             float64 `json:"amount" jsonschema:"valor positivo em BRL com até 2 casas; numa parcela, o valor da parcela"`
 	IsIncome           bool    `json:"is_income,omitempty" jsonschema:"true = estorno, crédito ou pagamento; padrão false (compra)"`
-	CategoryID         string  `json:"category_id,omitempty" jsonschema:"UUID de list_categories; deixe vazio salvo se o usuário escolheu: o app usa o histórico dele"`
+	CategoryID         string  `json:"category_id,omitempty" jsonschema:"UUID de list_categories, sempre categoria de despesa, também em estorno; deixe vazio salvo se o usuário escolheu: o app usa o histórico dele"`
 	SubcategoryID      string  `json:"subcategory_id,omitempty" jsonschema:"UUID da subcategoria da category_id"`
 	InstallmentNumber  int     `json:"installment_number,omitempty" jsonschema:"número da parcela (o 3 de 03/12); junto com total_installments"`
 	TotalInstallments  int     `json:"total_installments,omitempty" jsonschema:"total de parcelas (o 12 de 03/12), de 2 a 48"`
@@ -169,7 +169,7 @@ func (e *writeEnv) normalizeImportLines(ctx context.Context, lk *lookups, a *imp
 		return invalidInput("as datas das linhas devem caber em 24 meses")
 	}
 	for i := range a.Lines {
-		if err := e.resolveImportCategory(ctx, lk, &a.Lines[i], raw[i].categoryID != ""); err != nil {
+		if err := e.resolveImportCategory(ctx, lk, a.Kind, &a.Lines[i], raw[i].categoryID != ""); err != nil {
 			return indexed("lines", i, err)
 		}
 	}
@@ -209,7 +209,10 @@ func (e *writeEnv) normalizeImportLine(ctx context.Context, lk *lookups, kind st
 		if err != nil {
 			return importLine{}, time.Time{}, err
 		}
-		if cat.IsIncome != r.isIncome {
+		if kind == importInvoice && cat.IsIncome {
+			return importLine{}, time.Time{}, invalidInput("na fatura, category_id deve ser de despesa, também em estorno e crédito")
+		}
+		if cat.IsIncome != incomeCategory(kind, r.isIncome) {
 			return importLine{}, time.Time{}, invalidInput("category_id não combina com is_income da linha")
 		}
 		if subID != nil {
@@ -256,19 +259,24 @@ func (e *writeEnv) normalizeImportLine(ctx context.Context, lk *lookups, kind st
 	return line, date, nil
 }
 
-func (e *writeEnv) resolveImportCategory(ctx context.Context, lk *lookups, line *importLine, explicit bool) error {
+func incomeCategory(kind string, isIncome bool) bool {
+	return kind == importStatement && isIncome
+}
+
+func (e *writeEnv) resolveImportCategory(ctx context.Context, lk *lookups, kind string, line *importLine, explicit bool) error {
 	if explicit {
 		return nil
 	}
+	wantIncome := incomeCategory(kind, line.IsIncome)
 	catID, subID, err := e.svc.Import.SuggestCategoryFromHistory(ctx, line.Description)
 	if err == nil && catID != nil {
-		if cat, err := lk.category(ctx, *catID); err == nil && cat.IsIncome == line.IsIncome {
+		if cat, err := lk.category(ctx, *catID); err == nil && cat.IsIncome == wantIncome {
 			line.CategoryID, line.SubcategoryID = *catID, subID
 			return nil
 		}
 	}
 	fallback := domain.UncategorizedCategoryID
-	if line.IsIncome {
+	if wantIncome {
 		fallback = domain.UncategorizedIncomeCategoryID
 	}
 	line.CategoryID, line.SubcategoryID = uuid.MustParse(fallback), nil

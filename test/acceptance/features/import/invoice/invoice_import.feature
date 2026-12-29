@@ -53,8 +53,29 @@ Feature: Invoice import
     And the invoice of card "Inter" due in "2026-08" has amount -154.96
     And the available limit of card "Inter" is 9845.04
 
-  @wip
   Scenario: A refund is not classified as income
+    When I import an invoice into card "Inter" read as:
+      | date       | description      | amount |
+      | 2026-07-24 | ESTORNO DROGASIL | 32.40  |
+    Then "ESTORNO DROGASIL" is uncategorized
+
+  Scenario: A refund keeps the expense category of its description
+    Given a credit card purchase "Drogasil" of 50.00 on "2026-07-01" on card "Inter" under category "Transport"
+    When I import an invoice into card "Inter" read as:
+      | date       | description | amount |
+      | 2026-07-24 | DROGASIL    | 32.40  |
+    Then the import created 1 and skipped 0
+    And "DROGASIL" is in category "Transport"
+
+  Scenario: An installment refund without a category goes to the expense fallback
+    When I import an invoice into card "Inter" read as:
+      | date       | description      | amount | installment |
+      | 2026-07-24 | ESTORNO DROGASIL | 10.00  | 1/2         |
+    Then "ESTORNO DROGASIL" is uncategorized
+
+  Scenario: An income category suggested by the AI is discarded on an invoice
+    Given an income category "Cashback"
+    And the AI suggests category "Cashback" for "ESTORNO DROGASIL"
     When I import an invoice into card "Inter" read as:
       | date       | description      | amount |
       | 2026-07-24 | ESTORNO DROGASIL | 32.40  |

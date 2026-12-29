@@ -2215,6 +2215,9 @@ paths:
       description: |
         Recebe movimentações extraídas e retorna sugestões de categoria/subcategoria
         usando histórico de classificações anteriores e/ou IA.
+
+        Com `source_type`, histórico incompatível é ignorado e a linha vai para a IA; sugestão
+        incompatível da IA volta sem categoria. Valor desconhecido: `400`.
       requestBody:
         required: true
         content:
@@ -2257,6 +2260,45 @@ paths:
         "409":
           description: |
             `error.type: import_in_progress`. Outro import da mesma conta não terminou em 10 s;
+            nada foi gravado.
+
+  /v2/statements/confirm-invoice:
+    post:
+      tags: [Statements V2]
+      summary: Confirmar e importar os itens da fatura do cartão
+      description: |
+        Linha sem `category_id` vai para "Sem categoria" (despesa), também com `amount` positivo
+        (estorno ou crédito). `category_id` enviado é mantido como veio.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [movements, credit_card_id]
+              properties:
+                movements:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/ExtractedMovement"
+                credit_card_id:
+                  type: string
+                  format: uuid
+                invoice_id:
+                  type: string
+                  format: uuid
+      responses:
+        "200":
+          description: Resultado da importação
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatementConfirmResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          description: |
+            `error.type: import_in_progress`. Outro import do mesmo cartão não terminou em 10 s;
             nada foi gravado.
 
   # ─────────────────────────────────────────
@@ -4150,6 +4192,12 @@ components:
       type: object
       required: [movements]
       properties:
+        source_type:
+          type: string
+          enum: [statement, invoice]
+          description: |
+            Tipo do import em revisão. `invoice`: só categorias de despesa. `statement`: só categorias
+            do sentido do `amount` (positivo = receita). Ausente: sem filtro.
         movements:
           type: array
           items:
@@ -4163,6 +4211,7 @@ components:
         category_id:
           type: string
           format: uuid
+          nullable: true
         subcategory_id:
           type: string
           format: uuid
