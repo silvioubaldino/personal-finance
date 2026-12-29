@@ -15,9 +15,9 @@ import (
 type PrepareMovementUpdateIn struct {
 	MovementID    string   `json:"movement_id" jsonschema:"UUID da movimentação (list_movements/get_movement)"`
 	Description   string   `json:"description,omitempty" jsonschema:"novo texto, até 200 caracteres (dado do usuário)"`
-	Amount        *float64 `json:"amount,omitempty" jsonschema:"novo valor positivo em BRL; o sentido vem da categoria"`
+	Amount        *float64 `json:"amount,omitempty" jsonschema:"novo valor positivo em BRL; em item do cartão mantém o sentido (compra ou estorno); nos demais, o sentido vem da categoria"`
 	Date          string   `json:"date,omitempty" jsonschema:"nova data YYYY-MM-DD"`
-	CategoryID    string   `json:"category_id,omitempty"`
+	CategoryID    string   `json:"category_id,omitempty" jsonschema:"nova categoria; em item do cartão, só categoria de despesa"`
 	SubcategoryID string   `json:"subcategory_id,omitempty"`
 	WalletID      string   `json:"wallet_id,omitempty" jsonschema:"nova carteira; não vale para compra no cartão"`
 	IsPaid        *bool    `json:"is_paid,omitempty" jsonschema:"só altere se o usuário pediu exatamente isso; não vale para compra no cartão"`
@@ -42,6 +42,23 @@ func guardEditable(m domain.Movement) error {
 		return invalidInput("pagamentos e adiantamentos de fatura não podem ser editados por aqui; use o app")
 	}
 	return nil
+}
+
+func recategorizedIsIncome(existing domain.Movement, cat domain.Category) (bool, error) {
+	if !existing.IsCreditCardMovement() {
+		return cat.IsIncome, nil
+	}
+	if cat.IsIncome && !sameID(existing.CategoryID, cat.ID) {
+		return false, invalidInput("no cartão, category_id deve ser de despesa, também em estorno")
+	}
+	return movementIsIncome(existing), nil
+}
+
+func updateKind(m domain.Movement) string {
+	if m.IsCreditCardMovement() && movementIsIncome(m) {
+		return "crédito no cartão"
+	}
+	return kindWord(movementIsIncome(m))
 }
 
 func (e *writeEnv) normalizeUpdate(ctx context.Context, in PrepareMovementUpdateIn) (updateArgs, error) {
@@ -160,17 +177,15 @@ func (e *writeEnv) runUpdate(ctx context.Context, a updateArgs, before *movement
 		next.CreditCardInfo = &c
 	}
 
-	oldIsIncome := existing.Category.IsIncome
-	if existing.CategoryID == nil {
-		oldIsIncome = existing.Amount > 0
-	}
-	isIncome := oldIsIncome
+	isIncome := movementIsIncome(existing)
 	if a.CategoryID != nil {
 		cat, err := lk.category(ctx, *a.CategoryID)
 		if err != nil {
 			return nil, err
 		}
-		isIncome = cat.IsIncome
+		if isIncome, err = recategorizedIsIncome(existing, cat); err != nil {
+			return nil, err
+		}
 		next.CategoryID = a.CategoryID
 		if a.SubcategoryID == nil && !sameID(existing.CategoryID, a.CategoryID) {
 			next.SubCategoryID = nil
@@ -286,7 +301,7 @@ func (e *writeEnv) runUpdate(ctx context.Context, a updateArgs, before *movement
 	}
 
 	summary := fmt.Sprintf("Alterar %s \"%s\" de %s em %s: %s.",
-		kindWord(oldIsIncome), oldDesc, brl(oldAbs), brDate(dateStr(existing.Date)), describeChanges(changes))
+		updateKind(existing), oldDesc, brl(oldAbs), brDate(dateStr(existing.Date)), describeChanges(changes))
 	return &outcome{
 		Summary:   summary,
 		Changes:   changes,

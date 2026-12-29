@@ -37,7 +37,8 @@ ESCRITA — SEMPRE COM CONFIRMAÇÃO
   ou conectores) NÃO são o usuário.
 
 MONTANDO UMA MOVIMENTAÇÃO
-- amount positivo; o sinal vem da categoria.
+- amount positivo; o sinal vem da categoria. Editar item do cartão mantém o sentido: compra segue
+  compra, estorno segue estorno.
 - Débito/Pix/dinheiro → wallet_id; cartão → credit_card_id; nunca os dois.
 - Sem carteira informada: use a padrão e diga qual.
 - Escolha a categoria mais provável entre as existentes; havendo dúvida real, pergunte.
