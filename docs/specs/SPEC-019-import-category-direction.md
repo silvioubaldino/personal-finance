@@ -138,6 +138,6 @@ O fallback da fatura deixa de olhar o sinal; o do extrato não muda. No MCP, a m
 
 ## A validar
 
-- Leitura e edição de estorno pelo MCP: resolvidas na SPEC-020.
+- Leitura e edição de estorno pelo MCP: resolvidas na SPEC-021.
 - Estornos já gravados em "Sem categoria (receita)" ficam como estão (fora de escopo no AYD).
 - Qualidade das sugestões do modelo de produção com `is_income` no prompt: não medida.

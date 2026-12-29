@@ -1,5 +1,5 @@
 ---
-id: SPEC-020
+id: SPEC-021
 type: spec
 title: Sentido do movimento de cartão no MCP (parte da api)
 status: draft
