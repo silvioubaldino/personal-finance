@@ -4,7 +4,7 @@ type: spec
 title: MCP server — F1: OAuth portado e tools de leitura (parte da api)
 status: draft
 created: 2026-12-14
-updated: 2026-12-26
+updated: 2026-12-29
 owner: Silvio Ubaldino
 parents: [AYD-008@context]
 children: []
@@ -50,6 +50,11 @@ Cenário: authorize redireciona para o web
   Dado um pedido válido (PKCE S256, resource, redirect_uri da allowlist)
   Quando o cliente chama /oauth/authorize
   Então a api responde 302 para ${WEB_APP_URL}/conectar-ia?request_id=<id>
+
+Cenário: resposta de autorização identifica o issuer (RFC 9207)
+  Quando a api devolve ao redirect_uri do cliente um code, um access_denied ou um erro do /oauth/authorize
+  Então a resposta leva iss igual ao issuer da descoberta
+  E o redirect para ${WEB_APP_URL}/conectar-ia não leva iss
 
 Cenário: sem scope pedido, só leitura
   Quando o pedido não informa scope
@@ -189,7 +194,8 @@ Cenário: limpeza diária
 Expostos (definidos em `AYD-008@context`, não redefinidos aqui):
 
 - **Discovery:** `GET /.well-known/oauth-protected-resource` (RFC 9728) e
-  `GET /.well-known/oauth-authorization-server` (RFC 8414).
+  `GET /.well-known/oauth-authorization-server` (RFC 8414), com
+  `authorization_response_iss_parameter_supported: true` (RFC 9207).
 - **OAuth:** `POST /oauth/register` (DCR público, allowlist de `redirect_uri`),
   `GET /oauth/authorize` (PKCE S256 + `resource`), `POST /oauth/token`
   (`authorization_code` | `refresh_token`), `POST /oauth/revoke`.
@@ -321,6 +327,8 @@ O golden file de `tools/list` trava descrições, annotations e schemas (contrat
 - [x] `MODE=mcp` sobe só MCP + OAuth + health; `MODE` vazio expõe também `/v2/mcp/...`
 - [x] Migration `028_mcp_oauth` (up/down) e `users.mcp_enabled`
 - [x] `internal/mcp/oauth` portado (DCR + allowlist, authorize PKCE/resource, token, revoke, discovery)
+- [x] `iss` em toda resposta de autorização e anunciado na descoberta (RFC 9207); na decisão, atendida pela
+      api normal, o issuer sai do `resource` gravado no pedido
 - [x] `GET/POST /v2/mcp/authorize/requests/:id[/decision]` com flag de beta (403) e escopos só reduzindo
 - [x] `GET/DELETE /v2/mcp/connections[/:id]` (outro usuário → 404) e `PUT /admin/users/:id/mcp`
 - [x] Exclusão de conta apaga conexões e tokens (FK `ON DELETE CASCADE` a partir de `users`)

@@ -151,7 +151,7 @@ func (s *Server) decide(c *gin.Context) {
 			if err := tx.Exec(`UPDATE oauth_authorization_requests SET status = 'DENIED' WHERE id = ?`, id).Error; err != nil {
 				return err
 			}
-			redirectTo = withQuery(row.RedirectURI, map[string]string{"error": "access_denied", "state": row.State})
+			redirectTo = authorizationResponse(issuerOf(row.Resource), row.RedirectURI, row.State, map[string]string{"error": "access_denied"})
 			return nil
 		}
 		if !s.recentLogin(ctx) {
@@ -176,7 +176,7 @@ func (s *Server) decide(c *gin.Context) {
 			WHERE id = ?`, hashToken(code), now.Add(codeTTL), connID, id).Error; err != nil {
 			return err
 		}
-		redirectTo = withQuery(row.RedirectURI, map[string]string{"code": code, "state": row.State})
+		redirectTo = authorizationResponse(issuerOf(row.Resource), row.RedirectURI, row.State, map[string]string{"code": code})
 		approvedConn, clientName = connID, clientDisplayName(row.ClientName)
 		return nil
 	})
