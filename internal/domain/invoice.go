@@ -1,7 +1,8 @@
 package domain
 
 import (
-	"math"
+	"encoding/json"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,36 +14,32 @@ type DetailedInvoice struct {
 }
 
 type Invoice struct {
-	ID           *uuid.UUID `json:"id,omitempty" gorm:"primaryKey"`
-	CreditCardID *uuid.UUID `json:"credit_card_id"`
-	CreditCard   CreditCard `json:"credit_card"`
-	PeriodStart  time.Time  `json:"period_start"`
-	PeriodEnd    time.Time  `json:"period_end"`
-	DueDate      time.Time  `json:"due_date"`
-	PaymentDate  *time.Time `json:"payment_date,omitempty"`
-	Amount       float64    `json:"amount"`
-	IsPaid       bool       `json:"is_paid"`
-	WalletID     *uuid.UUID `json:"wallet_id,omitempty"`
-	Wallet       Wallet     `json:"wallets,omitempty"`
-	UserID       string     `json:"user_id"`
-	DateCreate   time.Time  `json:"date_create"`
-	DateUpdate   time.Time  `json:"date_update"`
+	ID           *uuid.UUID  `json:"id,omitempty" gorm:"primaryKey"`
+	CreditCardID *uuid.UUID  `json:"credit_card_id"`
+	CreditCard   CreditCard  `json:"credit_card"`
+	PeriodStart  time.Time   `json:"period_start"`
+	PeriodEnd    time.Time   `json:"period_end"`
+	DueDate      time.Time   `json:"due_date"`
+	PaymentDate  *time.Time  `json:"payment_date,omitempty"`
+	Amount       money.Cents `json:"amount"`
+	IsPaid       bool        `json:"is_paid"`
+	WalletID     *uuid.UUID  `json:"wallet_id,omitempty"`
+	Wallet       Wallet      `json:"wallets,omitempty"`
+	UserID       string      `json:"user_id"`
+	DateCreate   time.Time   `json:"date_create"`
+	DateUpdate   time.Time   `json:"date_update"`
 
-	AdvancePaidAmount float64                 `json:"advance_paid_amount" gorm:"-"`
-	RemainingAmount   float64                 `json:"remaining_amount" gorm:"-"`
+	AdvancePaidAmount money.Cents             `json:"advance_paid_amount" gorm:"-"`
+	RemainingAmount   money.Cents             `json:"remaining_amount" gorm:"-"`
 	AdvancePayments   []InvoiceAdvancePayment `json:"advance_payments,omitempty" gorm:"-"`
 }
 
 type InvoiceAdvancePayment struct {
-	ID          uuid.UUID  `json:"id"`
-	PaymentDate time.Time  `json:"payment_date"`
-	Amount      float64    `json:"amount"`
-	WalletID    *uuid.UUID `json:"wallet_id,omitempty"`
-	Description string     `json:"description"`
-}
-
-func RoundCents(value float64) float64 {
-	return math.Round(value*100) / 100
+	ID          uuid.UUID   `json:"id"`
+	PaymentDate time.Time   `json:"payment_date"`
+	Amount      money.Cents `json:"amount"`
+	WalletID    *uuid.UUID  `json:"wallet_id,omitempty"`
+	Description string      `json:"description"`
 }
 
 func NewInvoiceAdvancePayments(movements MovementList) []InvoiceAdvancePayment {
@@ -66,13 +63,13 @@ func NewInvoiceAdvancePayments(movements MovementList) []InvoiceAdvancePayment {
 }
 
 func (i Invoice) WithAdvancePayments(payments []InvoiceAdvancePayment) Invoice {
-	var advance float64
+	var advance money.Cents
 	for _, payment := range payments {
 		advance += payment.Amount
 	}
 	i.AdvancePayments = payments
-	i.AdvancePaidAmount = RoundCents(advance)
-	i.RemainingAmount = RoundCents(i.Amount - advance)
+	i.AdvancePaidAmount = advance
+	i.RemainingAmount = i.Amount - advance
 	return i
 }
 
@@ -120,4 +117,108 @@ func BuildInvoice(creditCard CreditCard, movementDate time.Time) Invoice {
 		IsPaid:       false,
 		WalletID:     creditCard.DefaultWalletID,
 	}
+}
+
+func (v Invoice) MarshalJSON() ([]byte, error) {
+	type alias Invoice
+	return json.Marshal(struct {
+		alias
+		Amount                 money.Reais `json:"amount"`
+		AmountCents            money.Cents `json:"amount_cents"`
+		AdvancePaidAmount      money.Reais `json:"advance_paid_amount"`
+		AdvancePaidAmountCents money.Cents `json:"advance_paid_amount_cents"`
+		RemainingAmount        money.Reais `json:"remaining_amount"`
+		RemainingAmountCents   money.Cents `json:"remaining_amount_cents"`
+	}{
+		alias:                  alias(v),
+		Amount:                 v.Amount.Reais(),
+		AmountCents:            v.Amount,
+		AdvancePaidAmount:      v.AdvancePaidAmount.Reais(),
+		AdvancePaidAmountCents: v.AdvancePaidAmount,
+		RemainingAmount:        v.RemainingAmount.Reais(),
+		RemainingAmountCents:   v.RemainingAmount,
+	})
+}
+
+func (v *Invoice) UnmarshalJSON(data []byte) error {
+	type alias Invoice
+	aux := struct {
+		*alias
+		Amount                 *money.Reais `json:"amount"`
+		AmountCents            *money.Cents `json:"amount_cents"`
+		AdvancePaidAmount      *money.Reais `json:"advance_paid_amount"`
+		AdvancePaidAmountCents *money.Cents `json:"advance_paid_amount_cents"`
+		RemainingAmount        *money.Reais `json:"remaining_amount"`
+		RemainingAmountCents   *money.Cents `json:"remaining_amount_cents"`
+	}{alias: (*alias)(v)}
+	if err := money.Decode(data, &aux, v); err != nil {
+		return err
+	}
+	if err := money.Assign(&v.Amount, "amount", aux.Amount, aux.AmountCents); err != nil {
+		return err
+	}
+	if err := money.Assign(&v.AdvancePaidAmount, "advance_paid_amount", aux.AdvancePaidAmount, aux.AdvancePaidAmountCents); err != nil {
+		return err
+	}
+	return money.Assign(&v.RemainingAmount, "remaining_amount", aux.RemainingAmount, aux.RemainingAmountCents)
+}
+
+func (v InvoiceAdvancePayment) MarshalJSON() ([]byte, error) {
+	type alias InvoiceAdvancePayment
+	return json.Marshal(struct {
+		alias
+		Amount      money.Reais `json:"amount"`
+		AmountCents money.Cents `json:"amount_cents"`
+	}{
+		alias:       alias(v),
+		Amount:      v.Amount.Reais(),
+		AmountCents: v.Amount,
+	})
+}
+
+func (v *InvoiceAdvancePayment) UnmarshalJSON(data []byte) error {
+	type alias InvoiceAdvancePayment
+	aux := struct {
+		*alias
+		Amount      *money.Reais `json:"amount"`
+		AmountCents *money.Cents `json:"amount_cents"`
+	}{alias: (*alias)(v)}
+	if err := money.Decode(data, &aux, v); err != nil {
+		return err
+	}
+	return money.Assign(&v.Amount, "amount", aux.Amount, aux.AmountCents)
+}
+
+func (v DetailedInvoice) MarshalJSON() ([]byte, error) {
+	type alias Invoice
+	return json.Marshal(struct {
+		alias
+		Amount                 money.Reais  `json:"amount"`
+		AmountCents            money.Cents  `json:"amount_cents"`
+		AdvancePaidAmount      money.Reais  `json:"advance_paid_amount"`
+		AdvancePaidAmountCents money.Cents  `json:"advance_paid_amount_cents"`
+		RemainingAmount        money.Reais  `json:"remaining_amount"`
+		RemainingAmountCents   money.Cents  `json:"remaining_amount_cents"`
+		Movements              MovementList `json:"movements"`
+	}{
+		alias:                  alias(v.Invoice),
+		Amount:                 v.Amount.Reais(),
+		AmountCents:            v.Amount,
+		AdvancePaidAmount:      v.AdvancePaidAmount.Reais(),
+		AdvancePaidAmountCents: v.AdvancePaidAmount,
+		RemainingAmount:        v.RemainingAmount.Reais(),
+		RemainingAmountCents:   v.RemainingAmount,
+		Movements:              v.Movements,
+	})
+}
+
+func (v *DetailedInvoice) UnmarshalJSON(data []byte) error {
+	var aux struct {
+		Movements MovementList `json:"movements"`
+	}
+	if err := money.Decode(data, &aux, v); err != nil {
+		return err
+	}
+	v.Movements = aux.Movements
+	return v.Invoice.UnmarshalJSON(data)
 }

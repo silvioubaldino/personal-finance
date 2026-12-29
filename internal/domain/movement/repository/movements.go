@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"personal-finance/internal/domain/money"
 	"slices"
 	"time"
 
@@ -93,7 +94,7 @@ func (p PgRepository) Add(ctx context.Context, movement model.Movement) (model.M
 			Select([]string{
 				"id",
 				"description",
-				"amount",
+				"amount_cents",
 				"date",
 				"user_id",
 				"type_payment",
@@ -145,7 +146,7 @@ func (p PgRepository) FindByPeriod(ctx context.Context, period model.Period) (mo
 			"movements.id",
 			"movements.description",
 			"movements.date",
-			"movements.amount",
+			"movements.amount_cents",
 			"movements.is_paid",
 			"movements.recurrent_id",
 			"movements.type_payment",
@@ -325,7 +326,7 @@ func (p PgRepository) update(ctx context.Context, tx *gorm.DB, movementFound mod
 		Select([]string{
 			"id",
 			"description",
-			"amount",
+			"amount_cents",
 			"date",
 			"user_id",
 			"type_payment",
@@ -351,7 +352,7 @@ func (p PgRepository) update(ctx context.Context, tx *gorm.DB, movementFound mod
 }
 
 func (p PgRepository) moveWalletBalance(ctx context.Context, tx *gorm.DB, before, after model.Movement) error {
-	deltas := map[uuid.UUID]float64{}
+	deltas := map[uuid.UUID]money.Cents{}
 	if before.IsPaid && before.WalletID != nil {
 		deltas[*before.WalletID] -= before.Amount
 	}
@@ -488,7 +489,7 @@ func (p PgRepository) AddConsistent(ctx context.Context, tx *gorm.DB, movement m
 		Select([]string{
 			"id",
 			"description",
-			"amount",
+			"amount_cents",
 			"date",
 			"user_id",
 			"type_payment",

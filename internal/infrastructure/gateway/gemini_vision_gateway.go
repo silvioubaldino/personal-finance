@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"personal-finance/internal/domain"
+	"personal-finance/internal/domain/money"
 	"personal-finance/pkg/metrics"
 
 	"google.golang.org/genai"
@@ -314,9 +315,9 @@ func parseExtractionResponse(responseText string) (domain.StatementExtractResult
 	// Mapeia invoice_meta quando presente.
 	var invoiceMeta *domain.InvoiceMeta
 	if parsed.InvoiceMeta != nil {
-		var totalAmount *float64
+		var totalAmount *money.Cents
 		if parsed.InvoiceMeta.TotalAmount != nil {
-			v := float64(*parsed.InvoiceMeta.TotalAmount)
+			v := money.FromFloat(float64(*parsed.InvoiceMeta.TotalAmount))
 			totalAmount = &v
 		}
 		invoiceMeta = &domain.InvoiceMeta{
@@ -342,7 +343,7 @@ func parseExtractionResponse(responseText string) (domain.StatementExtractResult
 		em := domain.ExtractedMovement{
 			Date:              m.Date,
 			Description:       description,
-			Amount:            domain.ApplyPrintedSign(float64(m.Amount), string(m.AmountText), docType),
+			Amount:            domain.ApplyPrintedSign(money.FromFloat(float64(m.Amount)), string(m.AmountText), docType),
 			TypePayment:       domain.TypePayment(m.TypePayment),
 			IsCardPayment:     m.IsCardPayment,
 			InstallmentNumber: m.InstallmentNumber,

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"personal-finance/internal/domain/money"
 
 	"personal-finance/internal/domain/estimate/repository"
 	"personal-finance/internal/model"
@@ -13,8 +14,8 @@ type Service interface {
 	FindByMonth(ctx context.Context, month int, year int) ([]model.OutputEstimateCategories, error)
 	AddEstimate(ctx context.Context, category model.EstimateCategories) (model.OutputEstimateCategories, error)
 	AddSubEstimate(ctx context.Context, subEstimate model.EstimateSubCategories) (model.OutputEstimateSubCategories, error)
-	UpdateEstimateAmount(ctx context.Context, id *uuid.UUID, amount float64) (model.OutputEstimateCategories, error)
-	UpdateSubEstimateAmount(ctx context.Context, id *uuid.UUID, amount float64) (model.OutputEstimateSubCategories, error)
+	UpdateEstimateAmount(ctx context.Context, id *uuid.UUID, amount money.Cents) (model.OutputEstimateCategories, error)
+	UpdateSubEstimateAmount(ctx context.Context, id *uuid.UUID, amount money.Cents) (model.OutputEstimateSubCategories, error)
 }
 
 type service struct {
@@ -88,7 +89,7 @@ func (s service) AddSubEstimate(
 func (s service) UpdateEstimateAmount(
 	ctx context.Context,
 	id *uuid.UUID,
-	amount float64,
+	amount money.Cents,
 ) (model.OutputEstimateCategories, error) {
 	estimate, err := s.repo.UpdateEstimateAmount(ctx, id, amount)
 	if err != nil {
@@ -100,7 +101,7 @@ func (s service) UpdateEstimateAmount(
 func (s service) UpdateSubEstimateAmount(
 	ctx context.Context,
 	id *uuid.UUID,
-	amount float64,
+	amount money.Cents,
 ) (model.OutputEstimateSubCategories, error) {
 	subEstimate, err := s.repo.UpdateSubEstimateAmount(ctx, id, amount)
 	if err != nil {

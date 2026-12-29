@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"personal-finance/internal/domain/money"
 	"testing"
 	"time"
 
@@ -33,7 +34,7 @@ func TestTransfer_Execute(t *testing.T) {
 			input: TransferInput{
 				OriginWalletID:      originWalletID,
 				DestinationWalletID: destinationWalletID,
-				Amount:              500.0,
+				Amount:              50000,
 				Date:                transferDate,
 				IsPaid:              true,
 			},
@@ -41,13 +42,13 @@ func TestTransfer_Execute(t *testing.T) {
 				originWallet := fixture.WalletMock(
 					fixture.WithWalletID(originWalletID),
 					fixture.WithWalletDescription("Conta Corrente"),
-					fixture.WithWalletBalance(1000.0),
+					fixture.WithWalletBalance(100000),
 				)
 
 				destinationWallet := fixture.WalletMock(
 					fixture.WithWalletID(destinationWalletID),
 					fixture.WithWalletDescription("Poupança"),
-					fixture.WithWalletBalance(500.0),
+					fixture.WithWalletBalance(50000),
 				)
 
 				mockWalletRepo.On("FindByID", &originWalletID).Return(originWallet, nil)
@@ -60,28 +61,28 @@ func TestTransfer_Execute(t *testing.T) {
 					}).Return(nil)
 
 				mockMovRepo.On("Add", mock.Anything, mock.MatchedBy(func(m domain.Movement) bool {
-					return m.Amount == -500.0 && *m.WalletID == originWalletID
-				})).Return(domain.Movement{Amount: -500.0, WalletID: &originWalletID}, nil)
+					return m.Amount == -50000 && *m.WalletID == originWalletID
+				})).Return(domain.Movement{Amount: -50000, WalletID: &originWalletID}, nil)
 
 				mockMovRepo.On("Add", mock.Anything, mock.MatchedBy(func(m domain.Movement) bool {
-					return m.Amount == 500.0 && *m.WalletID == destinationWalletID
-				})).Return(domain.Movement{Amount: 500.0, WalletID: &destinationWalletID}, nil)
+					return m.Amount == 50000 && *m.WalletID == destinationWalletID
+				})).Return(domain.Movement{Amount: 50000, WalletID: &destinationWalletID}, nil)
 
-				mockWalletRepo.On("AddBalance", mock.Anything, &originWalletID, -500.0).Return(nil)
-				mockWalletRepo.On("AddBalance", mock.Anything, &destinationWalletID, 500.0).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, &originWalletID, money.Cents(-50000)).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, &destinationWalletID, money.Cents(50000)).Return(nil)
 			},
 			expectedError: nil,
 			validateResult: func(t *testing.T, result TransferOutput) {
 				assert.NotEqual(t, uuid.Nil, result.PairID)
-				assert.Equal(t, -500.0, result.OriginMovement.Amount)
-				assert.Equal(t, 500.0, result.DestinationMovement.Amount)
+				assert.Equal(t, money.Cents(-50000), result.OriginMovement.Amount)
+				assert.Equal(t, money.Cents(50000), result.DestinationMovement.Amount)
 			},
 		},
 		"should create transfer with success when is_paid is false": {
 			input: TransferInput{
 				OriginWalletID:      originWalletID,
 				DestinationWalletID: destinationWalletID,
-				Amount:              300.0,
+				Amount:              30000,
 				Date:                transferDate,
 				IsPaid:              false,
 			},
@@ -89,13 +90,13 @@ func TestTransfer_Execute(t *testing.T) {
 				originWallet := fixture.WalletMock(
 					fixture.WithWalletID(originWalletID),
 					fixture.WithWalletDescription("Conta Corrente"),
-					fixture.WithWalletBalance(1000.0),
+					fixture.WithWalletBalance(100000),
 				)
 
 				destinationWallet := fixture.WalletMock(
 					fixture.WithWalletID(destinationWalletID),
 					fixture.WithWalletDescription("Poupança"),
-					fixture.WithWalletBalance(500.0),
+					fixture.WithWalletBalance(50000),
 				)
 
 				mockWalletRepo.On("FindByID", &originWalletID).Return(originWallet, nil)
@@ -108,12 +109,12 @@ func TestTransfer_Execute(t *testing.T) {
 					}).Return(nil)
 
 				mockMovRepo.On("Add", mock.Anything, mock.MatchedBy(func(m domain.Movement) bool {
-					return m.Amount == -300.0 && *m.WalletID == originWalletID
-				})).Return(domain.Movement{Amount: -300.0, WalletID: &originWalletID}, nil)
+					return m.Amount == -30000 && *m.WalletID == originWalletID
+				})).Return(domain.Movement{Amount: -30000, WalletID: &originWalletID}, nil)
 
 				mockMovRepo.On("Add", mock.Anything, mock.MatchedBy(func(m domain.Movement) bool {
-					return m.Amount == 300.0 && *m.WalletID == destinationWalletID
-				})).Return(domain.Movement{Amount: 300.0, WalletID: &destinationWalletID}, nil)
+					return m.Amount == 30000 && *m.WalletID == destinationWalletID
+				})).Return(domain.Movement{Amount: 30000, WalletID: &destinationWalletID}, nil)
 			},
 			expectedError: nil,
 			validateResult: func(t *testing.T, result TransferOutput) {
@@ -124,7 +125,7 @@ func TestTransfer_Execute(t *testing.T) {
 			input: TransferInput{
 				OriginWalletID:      originWalletID,
 				DestinationWalletID: destinationWalletID,
-				Amount:              200.0,
+				Amount:              20000,
 				Date:                transferDate,
 				Description:         "Reserva de emergência",
 				IsPaid:              true,
@@ -133,13 +134,13 @@ func TestTransfer_Execute(t *testing.T) {
 				originWallet := fixture.WalletMock(
 					fixture.WithWalletID(originWalletID),
 					fixture.WithWalletDescription("Conta Corrente"),
-					fixture.WithWalletBalance(1000.0),
+					fixture.WithWalletBalance(100000),
 				)
 
 				destinationWallet := fixture.WalletMock(
 					fixture.WithWalletID(destinationWalletID),
 					fixture.WithWalletDescription("Poupança"),
-					fixture.WithWalletBalance(500.0),
+					fixture.WithWalletBalance(50000),
 				)
 
 				mockWalletRepo.On("FindByID", &originWalletID).Return(originWallet, nil)
@@ -152,15 +153,15 @@ func TestTransfer_Execute(t *testing.T) {
 					}).Return(nil)
 
 				mockMovRepo.On("Add", mock.Anything, mock.MatchedBy(func(m domain.Movement) bool {
-					return m.Amount == -200.0 && m.Description == "Transferência de Conta Corrente para Poupança - Reserva de emergência"
-				})).Return(domain.Movement{Amount: -200.0, Description: "Transferência de Conta Corrente para Poupança - Reserva de emergência"}, nil)
+					return m.Amount == -20000 && m.Description == "Transferência de Conta Corrente para Poupança - Reserva de emergência"
+				})).Return(domain.Movement{Amount: -20000, Description: "Transferência de Conta Corrente para Poupança - Reserva de emergência"}, nil)
 
 				mockMovRepo.On("Add", mock.Anything, mock.MatchedBy(func(m domain.Movement) bool {
-					return m.Amount == 200.0 && m.Description == "Transferência de Conta Corrente para Poupança - Reserva de emergência"
-				})).Return(domain.Movement{Amount: 200.0, Description: "Transferência de Conta Corrente para Poupança - Reserva de emergência"}, nil)
+					return m.Amount == 20000 && m.Description == "Transferência de Conta Corrente para Poupança - Reserva de emergência"
+				})).Return(domain.Movement{Amount: 20000, Description: "Transferência de Conta Corrente para Poupança - Reserva de emergência"}, nil)
 
-				mockWalletRepo.On("AddBalance", mock.Anything, &originWalletID, -200.0).Return(nil)
-				mockWalletRepo.On("AddBalance", mock.Anything, &destinationWalletID, 200.0).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, &originWalletID, money.Cents(-20000)).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, &destinationWalletID, money.Cents(20000)).Return(nil)
 			},
 			expectedError: nil,
 			validateResult: func(t *testing.T, result TransferOutput) {
@@ -171,7 +172,7 @@ func TestTransfer_Execute(t *testing.T) {
 			input: TransferInput{
 				OriginWalletID:      originWalletID,
 				DestinationWalletID: originWalletID,
-				Amount:              500.0,
+				Amount:              50000,
 				Date:                transferDate,
 				IsPaid:              true,
 			},
@@ -201,7 +202,7 @@ func TestTransfer_Execute(t *testing.T) {
 			input: TransferInput{
 				OriginWalletID:      originWalletID,
 				DestinationWalletID: destinationWalletID,
-				Amount:              -100.0,
+				Amount:              -10000,
 				Date:                transferDate,
 				IsPaid:              true,
 			},
@@ -216,7 +217,7 @@ func TestTransfer_Execute(t *testing.T) {
 			input: TransferInput{
 				OriginWalletID:      originWalletID,
 				DestinationWalletID: destinationWalletID,
-				Amount:              500.0,
+				Amount:              50000,
 				Date:                time.Time{},
 				IsPaid:              true,
 			},
@@ -231,7 +232,7 @@ func TestTransfer_Execute(t *testing.T) {
 			input: TransferInput{
 				OriginWalletID:      originWalletID,
 				DestinationWalletID: destinationWalletID,
-				Amount:              500.0,
+				Amount:              50000,
 				Date:                transferDate,
 				IsPaid:              true,
 			},
@@ -247,14 +248,14 @@ func TestTransfer_Execute(t *testing.T) {
 			input: TransferInput{
 				OriginWalletID:      originWalletID,
 				DestinationWalletID: destinationWalletID,
-				Amount:              500.0,
+				Amount:              50000,
 				Date:                transferDate,
 				IsPaid:              true,
 			},
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
 				originWallet := fixture.WalletMock(
 					fixture.WithWalletID(originWalletID),
-					fixture.WithWalletBalance(1000.0),
+					fixture.WithWalletBalance(100000),
 				)
 
 				mockWalletRepo.On("FindByID", &originWalletID).Return(originWallet, nil)
@@ -269,19 +270,19 @@ func TestTransfer_Execute(t *testing.T) {
 			input: TransferInput{
 				OriginWalletID:      originWalletID,
 				DestinationWalletID: destinationWalletID,
-				Amount:              1500.0,
+				Amount:              150000,
 				Date:                transferDate,
 				IsPaid:              true,
 			},
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
 				originWallet := fixture.WalletMock(
 					fixture.WithWalletID(originWalletID),
-					fixture.WithWalletBalance(1000.0),
+					fixture.WithWalletBalance(100000),
 				)
 
 				destinationWallet := fixture.WalletMock(
 					fixture.WithWalletID(destinationWalletID),
-					fixture.WithWalletBalance(500.0),
+					fixture.WithWalletBalance(50000),
 				)
 
 				mockWalletRepo.On("FindByID", &originWalletID).Return(originWallet, nil)
@@ -296,19 +297,19 @@ func TestTransfer_Execute(t *testing.T) {
 			input: TransferInput{
 				OriginWalletID:      originWalletID,
 				DestinationWalletID: destinationWalletID,
-				Amount:              500.0,
+				Amount:              50000,
 				Date:                transferDate,
 				IsPaid:              true,
 			},
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
 				originWallet := fixture.WalletMock(
 					fixture.WithWalletID(originWalletID),
-					fixture.WithWalletBalance(1000.0),
+					fixture.WithWalletBalance(100000),
 				)
 
 				destinationWallet := fixture.WalletMock(
 					fixture.WithWalletID(destinationWalletID),
-					fixture.WithWalletBalance(500.0),
+					fixture.WithWalletBalance(50000),
 				)
 
 				mockWalletRepo.On("FindByID", &originWalletID).Return(originWallet, nil)
@@ -331,19 +332,19 @@ func TestTransfer_Execute(t *testing.T) {
 			input: TransferInput{
 				OriginWalletID:      originWalletID,
 				DestinationWalletID: destinationWalletID,
-				Amount:              500.0,
+				Amount:              50000,
 				Date:                transferDate,
 				IsPaid:              true,
 			},
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
 				originWallet := fixture.WalletMock(
 					fixture.WithWalletID(originWalletID),
-					fixture.WithWalletBalance(1000.0),
+					fixture.WithWalletBalance(100000),
 				)
 
 				destinationWallet := fixture.WalletMock(
 					fixture.WithWalletID(destinationWalletID),
-					fixture.WithWalletBalance(500.0),
+					fixture.WithWalletBalance(50000),
 				)
 
 				mockWalletRepo.On("FindByID", &originWalletID).Return(originWallet, nil)
@@ -356,11 +357,11 @@ func TestTransfer_Execute(t *testing.T) {
 					}).Return(errors.New("error creating destination movement: database error"))
 
 				mockMovRepo.On("Add", mock.Anything, mock.MatchedBy(func(m domain.Movement) bool {
-					return m.Amount == -500.0
-				})).Return(domain.Movement{Amount: -500.0}, nil)
+					return m.Amount == -50000
+				})).Return(domain.Movement{Amount: -50000}, nil)
 
 				mockMovRepo.On("Add", mock.Anything, mock.MatchedBy(func(m domain.Movement) bool {
-					return m.Amount == 500.0
+					return m.Amount == 50000
 				})).Return(domain.Movement{}, errors.New("database error"))
 			},
 			expectedError: errors.New("error creating destination movement: database error"),
@@ -372,19 +373,19 @@ func TestTransfer_Execute(t *testing.T) {
 			input: TransferInput{
 				OriginWalletID:      originWalletID,
 				DestinationWalletID: destinationWalletID,
-				Amount:              500.0,
+				Amount:              50000,
 				Date:                transferDate,
 				IsPaid:              true,
 			},
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
 				originWallet := fixture.WalletMock(
 					fixture.WithWalletID(originWalletID),
-					fixture.WithWalletBalance(1000.0),
+					fixture.WithWalletBalance(100000),
 				)
 
 				destinationWallet := fixture.WalletMock(
 					fixture.WithWalletID(destinationWalletID),
-					fixture.WithWalletBalance(500.0),
+					fixture.WithWalletBalance(50000),
 				)
 
 				mockWalletRepo.On("FindByID", &originWalletID).Return(originWallet, nil)
@@ -397,14 +398,14 @@ func TestTransfer_Execute(t *testing.T) {
 					}).Return(errors.New("error updating origin wallet balance: database error"))
 
 				mockMovRepo.On("Add", mock.Anything, mock.MatchedBy(func(m domain.Movement) bool {
-					return m.Amount == -500.0
-				})).Return(domain.Movement{Amount: -500.0, WalletID: &originWalletID}, nil)
+					return m.Amount == -50000
+				})).Return(domain.Movement{Amount: -50000, WalletID: &originWalletID}, nil)
 
 				mockMovRepo.On("Add", mock.Anything, mock.MatchedBy(func(m domain.Movement) bool {
-					return m.Amount == 500.0
-				})).Return(domain.Movement{Amount: 500.0, WalletID: &destinationWalletID}, nil)
+					return m.Amount == 50000
+				})).Return(domain.Movement{Amount: 50000, WalletID: &destinationWalletID}, nil)
 
-				mockWalletRepo.On("AddBalance", mock.Anything, &originWalletID, -500.0).Return(errors.New("database error"))
+				mockWalletRepo.On("AddBalance", mock.Anything, &originWalletID, money.Cents(-50000)).Return(errors.New("database error"))
 			},
 			expectedError: errors.New("error updating origin wallet balance: database error"),
 			validateResult: func(t *testing.T, result TransferOutput) {
@@ -415,19 +416,19 @@ func TestTransfer_Execute(t *testing.T) {
 			input: TransferInput{
 				OriginWalletID:      originWalletID,
 				DestinationWalletID: destinationWalletID,
-				Amount:              500.0,
+				Amount:              50000,
 				Date:                transferDate,
 				IsPaid:              true,
 			},
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
 				originWallet := fixture.WalletMock(
 					fixture.WithWalletID(originWalletID),
-					fixture.WithWalletBalance(1000.0),
+					fixture.WithWalletBalance(100000),
 				)
 
 				destinationWallet := fixture.WalletMock(
 					fixture.WithWalletID(destinationWalletID),
-					fixture.WithWalletBalance(500.0),
+					fixture.WithWalletBalance(50000),
 				)
 
 				mockWalletRepo.On("FindByID", &originWalletID).Return(originWallet, nil)
@@ -440,15 +441,15 @@ func TestTransfer_Execute(t *testing.T) {
 					}).Return(errors.New("error updating destination wallet balance: database error"))
 
 				mockMovRepo.On("Add", mock.Anything, mock.MatchedBy(func(m domain.Movement) bool {
-					return m.Amount == -500.0
-				})).Return(domain.Movement{Amount: -500.0, WalletID: &originWalletID}, nil)
+					return m.Amount == -50000
+				})).Return(domain.Movement{Amount: -50000, WalletID: &originWalletID}, nil)
 
 				mockMovRepo.On("Add", mock.Anything, mock.MatchedBy(func(m domain.Movement) bool {
-					return m.Amount == 500.0
-				})).Return(domain.Movement{Amount: 500.0, WalletID: &destinationWalletID}, nil)
+					return m.Amount == 50000
+				})).Return(domain.Movement{Amount: 50000, WalletID: &destinationWalletID}, nil)
 
-				mockWalletRepo.On("AddBalance", mock.Anything, &originWalletID, -500.0).Return(nil)
-				mockWalletRepo.On("AddBalance", mock.Anything, &destinationWalletID, 500.0).Return(errors.New("database error"))
+				mockWalletRepo.On("AddBalance", mock.Anything, &originWalletID, money.Cents(-50000)).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, &destinationWalletID, money.Cents(50000)).Return(errors.New("database error"))
 			},
 			expectedError: errors.New("error updating destination wallet balance: database error"),
 			validateResult: func(t *testing.T, result TransferOutput) {
@@ -459,7 +460,7 @@ func TestTransfer_Execute(t *testing.T) {
 			input: TransferInput{
 				OriginWalletID:      originWalletID,
 				DestinationWalletID: destinationWalletID,
-				Amount:              500.0,
+				Amount:              50000,
 				Date:                transferDate,
 				IsPaid:              true,
 			},
@@ -479,19 +480,19 @@ func TestTransfer_Execute(t *testing.T) {
 			input: TransferInput{
 				OriginWalletID:      originWalletID,
 				DestinationWalletID: destinationWalletID,
-				Amount:              300.0,
+				Amount:              30000,
 				Date:                transferDate,
 				IsPaid:              false,
 			},
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
 				originWallet := fixture.WalletMock(
 					fixture.WithWalletID(originWalletID),
-					fixture.WithWalletBalance(1000.0),
+					fixture.WithWalletBalance(100000),
 				)
 
 				destinationWallet := fixture.WalletMock(
 					fixture.WithWalletID(destinationWalletID),
-					fixture.WithWalletBalance(500.0),
+					fixture.WithWalletBalance(50000),
 				)
 
 				mockWalletRepo.On("FindByID", &originWalletID).Return(originWallet, nil)
@@ -504,12 +505,12 @@ func TestTransfer_Execute(t *testing.T) {
 					}).Return(nil)
 
 				mockMovRepo.On("Add", mock.Anything, mock.MatchedBy(func(m domain.Movement) bool {
-					return m.Amount == -300.0
-				})).Return(domain.Movement{Amount: -300.0}, nil)
+					return m.Amount == -30000
+				})).Return(domain.Movement{Amount: -30000}, nil)
 
 				mockMovRepo.On("Add", mock.Anything, mock.MatchedBy(func(m domain.Movement) bool {
-					return m.Amount == 300.0
-				})).Return(domain.Movement{Amount: 300.0}, nil)
+					return m.Amount == 30000
+				})).Return(domain.Movement{Amount: 30000}, nil)
 			},
 			limitsValidator: func() PlanLimitsValidatorInterface {
 				m := new(MockPlanLimitsValidator)

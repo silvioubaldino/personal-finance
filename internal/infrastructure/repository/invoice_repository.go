@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -246,9 +247,9 @@ func (r *InvoiceRepository) findInTx(ctx context.Context, tx *gorm.DB, id uuid.U
 	return dbModel.ToDomain(), nil
 }
 
-func (r *InvoiceRepository) AddAmount(ctx context.Context, tx *gorm.DB, id uuid.UUID, delta float64) (domain.Invoice, error) {
+func (r *InvoiceRepository) AddAmount(ctx context.Context, tx *gorm.DB, id uuid.UUID, delta money.Cents) (domain.Invoice, error) {
 	return r.updateColumns(ctx, tx, id, "error updating invoice amount", map[string]interface{}{
-		"amount": gorm.Expr("amount + ?", delta),
+		"amount_cents": gorm.Expr("amount_cents + ?", delta),
 	})
 }
 

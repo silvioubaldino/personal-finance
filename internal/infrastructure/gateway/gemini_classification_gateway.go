@@ -68,7 +68,7 @@ func (g *GeminiClassificationGateway) ClassifyMovements(
 		requests[i] = classificationRequest{
 			Index:       i,
 			Description: m.Description,
-			Amount:      m.Amount,
+			Amount:      m.Amount.Float(),
 		}
 	}
 

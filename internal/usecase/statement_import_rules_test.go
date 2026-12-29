@@ -30,12 +30,12 @@ func TestStatementUseCase_SuggestCategoryFromHistory(t *testing.T) {
 func TestStatementUseCase_ImportHashes(t *testing.T) {
 	walletID := uuid.New()
 	lines := []domain.ExtractedMovement{
-		{Description: "CAFE", Amount: -5, Date: "2026-12-10"},
-		{Description: "CAFE", Amount: -5, Date: "2026-12-10"},
-		{Description: "UBER", Amount: -20, Date: "2026-12-11"},
+		{Description: "CAFE", Amount: -500, Date: "2026-12-10"},
+		{Description: "CAFE", Amount: -500, Date: "2026-12-10"},
+		{Description: "UBER", Amount: -2000, Date: "2026-12-11"},
 	}
-	first := domain.ComputeIdempotencyHashWithOrdinal("user-123", walletID.String(), mustParseDate("2026-12-10"), -5, "CAFE", 1)
-	second := domain.ComputeIdempotencyHashWithOrdinal("user-123", walletID.String(), mustParseDate("2026-12-10"), -5, "CAFE", 2)
+	first := domain.ComputeIdempotencyHashWithOrdinal("user-123", walletID.String(), mustParseDate("2026-12-10"), -500, "CAFE", 1)
+	second := domain.ComputeIdempotencyHashWithOrdinal("user-123", walletID.String(), mustParseDate("2026-12-10"), -500, "CAFE", 2)
 
 	tests := map[string]struct {
 		ctx     context.Context
@@ -83,9 +83,9 @@ func TestStatementUseCase_Confirm_FlagsPlanLimit(t *testing.T) {
 	today := time.Now().Format(time.DateOnly)
 
 	res, err := uc.Confirm(authedCtx(), domain.StatementConfirmInput{WalletID: uuid.New(), Movements: []domain.ExtractedMovement{
-		{Description: "A", Amount: -1, Date: today},
-		{Description: "B", Amount: -2, Date: today},
-		{Description: "C", Amount: -3, Date: today},
+		{Description: "A", Amount: -100, Date: today},
+		{Description: "B", Amount: -200, Date: today},
+		{Description: "C", Amount: -300, Date: today},
 	}})
 
 	require.NoError(t, err)

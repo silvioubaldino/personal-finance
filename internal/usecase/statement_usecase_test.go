@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"personal-finance/internal/domain/money"
 	"testing"
 	"time"
 
@@ -59,8 +60,8 @@ func TestStatementUseCase_Classify(t *testing.T) {
 	}
 
 	movements := []domain.ExtractedMovement{
-		{Description: "SUPERMERCADO BOM PRECO", Amount: -150.0, Date: "2024-01-15"},
-		{Description: "SPOTIFY", Amount: -29.90, Date: "2024-01-15"},
+		{Description: "SUPERMERCADO BOM PRECO", Amount: -15000, Date: "2024-01-15"},
+		{Description: "SPOTIFY", Amount: -2990, Date: "2024-01-15"},
 	}
 
 	tests := map[string]struct {
@@ -177,7 +178,7 @@ func TestStatementUseCase_Extract(t *testing.T) {
 	rawBytes := []byte("raw-file-bytes")
 	decryptedBytes := []byte("decrypted-bytes")
 	extracted := domain.StatementExtractResult{
-		Movements: []domain.ExtractedMovement{{Description: "PIX", Amount: -10, Date: "2024-01-15"}},
+		Movements: []domain.ExtractedMovement{{Description: "PIX", Amount: -1000, Date: "2024-01-15"}},
 	}
 
 	t.Run("pdf is decrypted before extraction", func(t *testing.T) {
@@ -246,12 +247,12 @@ func TestStatementUseCase_Confirm(t *testing.T) {
 	uncategorizedIncomeID := uuid.MustParse(domain.UncategorizedIncomeCategoryID)
 	recurrenceID := uuid.New()
 
-	line := func(description string, amount float64, category *uuid.UUID) domain.ExtractedMovement {
+	line := func(description string, amount money.Cents, category *uuid.UUID) domain.ExtractedMovement {
 		return domain.ExtractedMovement{Description: description, Amount: amount, Date: "2024-01-15", CategoryID: category}
 	}
-	recurrent := line("ALUGUEL RECEBIDO", 1200.0, nil)
+	recurrent := line("ALUGUEL RECEBIDO", 120000, nil)
 	recurrent.RecurrenceID = &recurrenceID
-	duplicateHash := domain.ComputeIdempotencyHash("user-123", walletID.String(), mustParseDate("2024-01-15"), -50.0, "DUPLICATE")
+	duplicateHash := domain.ComputeIdempotencyHash("user-123", walletID.String(), mustParseDate("2024-01-15"), -5000, "DUPLICATE")
 
 	tests := map[string]struct {
 		movements        []domain.ExtractedMovement
@@ -262,15 +263,15 @@ func TestStatementUseCase_Confirm(t *testing.T) {
 		expectError      bool
 	}{
 		"saves movement with provided category_id": {
-			movements:        []domain.ExtractedMovement{line("SUPERMERCADO", -100.0, &catID)},
+			movements:        []domain.ExtractedMovement{line("SUPERMERCADO", -10000, &catID)},
 			expectedCategory: catID, expectedCreated: 1,
 		},
 		"saves movement as uncategorized when category_id is nil": {
-			movements:        []domain.ExtractedMovement{line("SPOTIFY", -30.0, nil)},
+			movements:        []domain.ExtractedMovement{line("SPOTIFY", -3000, nil)},
 			expectedCategory: uncategorizedID, expectedCreated: 1,
 		},
 		"saves income as uncategorized income when category_id is nil": {
-			movements:        []domain.ExtractedMovement{line("DINHEIRO RETIRADO EMERGENCIA", 395.0, nil)},
+			movements:        []domain.ExtractedMovement{line("DINHEIRO RETIRADO EMERGENCIA", 39500, nil)},
 			expectedCategory: uncategorizedIncomeID, expectedCreated: 1,
 		},
 		"saves zero amount in the expense fallback": {
@@ -278,7 +279,7 @@ func TestStatementUseCase_Confirm(t *testing.T) {
 			expectedCategory: uncategorizedID, expectedCreated: 1,
 		},
 		"provided category_id prevails over the income fallback": {
-			movements:        []domain.ExtractedMovement{line("RENDIMENTO", 500.0, &catID)},
+			movements:        []domain.ExtractedMovement{line("RENDIMENTO", 50000, &catID)},
 			expectedCategory: catID, expectedCreated: 1,
 		},
 		"recurrent income without existing movement uses the income fallback": {
@@ -286,7 +287,7 @@ func TestStatementUseCase_Confirm(t *testing.T) {
 			expectedCategory: uncategorizedIncomeID, expectedCreated: 1,
 		},
 		"skips duplicate movement": {
-			movements:       []domain.ExtractedMovement{line("DUPLICATE", -50.0, nil)},
+			movements:       []domain.ExtractedMovement{line("DUPLICATE", -5000, nil)},
 			existing:        map[string]bool{duplicateHash: true},
 			expectedSkipped: 1,
 		},
@@ -326,13 +327,13 @@ func TestResolveCategoryID(t *testing.T) {
 
 	tests := map[string]struct {
 		provided *uuid.UUID
-		amount   float64
+		amount   money.Cents
 		expected uuid.UUID
 	}{
-		"provided category wins over positive amount": {provided: &chosenID, amount: 100, expected: chosenID},
-		"provided category wins over negative amount": {provided: &chosenID, amount: -100, expected: chosenID},
-		"positive amount falls back to income":        {amount: 100, expected: incomeFallbackID},
-		"negative amount falls back to expense":       {amount: -100, expected: expenseFallbackID},
+		"provided category wins over positive amount": {provided: &chosenID, amount: 10000, expected: chosenID},
+		"provided category wins over negative amount": {provided: &chosenID, amount: -10000, expected: chosenID},
+		"positive amount falls back to income":        {amount: 10000, expected: incomeFallbackID},
+		"negative amount falls back to expense":       {amount: -10000, expected: expenseFallbackID},
 		"zero amount falls back to expense":           {amount: 0, expected: expenseFallbackID},
 	}
 
@@ -363,7 +364,7 @@ func TestStatementUseCase_Extract_SourceType(t *testing.T) {
 		DocumentType: domain.DocInvoice,
 		Confidence:   0.95,
 		Movements: []domain.ExtractedMovement{
-			{Date: "2026-05-12", Description: "MERCADO LIVRE", Amount: -120.0, TypePayment: "credit_card"},
+			{Date: "2026-05-12", Description: "MERCADO LIVRE", Amount: -12000, TypePayment: "credit_card"},
 		},
 	}
 
@@ -371,7 +372,7 @@ func TestStatementUseCase_Extract_SourceType(t *testing.T) {
 		DocumentType: domain.DocStatement,
 		Confidence:   0.92,
 		Movements: []domain.ExtractedMovement{
-			{Date: "2026-05-12", Description: "PIX FULANO", Amount: -150.0, TypePayment: "pix"},
+			{Date: "2026-05-12", Description: "PIX FULANO", Amount: -15000, TypePayment: "pix"},
 		},
 	}
 
@@ -479,9 +480,9 @@ func TestStatementUseCase_Extract_ItemsNotBelongingToInvoice(t *testing.T) {
 		}
 	)
 
-	total := -6035.06
-	positiveTotal := 6035.06
-	wrongTotal := -9999.99
+	total := money.Cents(-603506)
+	positiveTotal := money.Cents(603506)
+	wrongTotal := money.Cents(-999999)
 
 	tests := map[string]struct {
 		// input
@@ -494,8 +495,8 @@ func TestStatementUseCase_Extract_ItemsNotBelongingToInvoice(t *testing.T) {
 				DocumentType: domain.DocInvoice,
 				Confidence:   0.95,
 				Movements: []domain.ExtractedMovement{
-					{Date: "2026-07-03", Description: "MERCADINHO PIRATININGA", Amount: -92.65},
-					{Date: "2026-07-07", Description: "PAGAMENTO ON LINE", Amount: -5212.59},
+					{Date: "2026-07-03", Description: "MERCADINHO PIRATININGA", Amount: -9265},
+					{Date: "2026-07-07", Description: "PAGAMENTO ON LINE", Amount: -521259},
 				},
 			}},
 			expected: expected{
@@ -509,8 +510,8 @@ func TestStatementUseCase_Extract_ItemsNotBelongingToInvoice(t *testing.T) {
 				Confidence:   0.95,
 				InvoiceMeta:  &domain.InvoiceMeta{TotalAmount: &total},
 				Movements: []domain.ExtractedMovement{
-					{Date: "2026-07-03", Description: "COMPRA A", Amount: -6035.06},
-					{Date: "2026-07-07", Description: "PAGAMENTO ON LINE", Amount: -5212.59},
+					{Date: "2026-07-03", Description: "COMPRA A", Amount: -603506},
+					{Date: "2026-07-07", Description: "PAGAMENTO ON LINE", Amount: -521259},
 				},
 			}},
 			expected: expected{
@@ -524,7 +525,7 @@ func TestStatementUseCase_Extract_ItemsNotBelongingToInvoice(t *testing.T) {
 				Confidence:   0.95,
 				InvoiceMeta:  &domain.InvoiceMeta{TotalAmount: &positiveTotal},
 				Movements: []domain.ExtractedMovement{
-					{Date: "2026-07-03", Description: "COMPRA A", Amount: -6035.06},
+					{Date: "2026-07-03", Description: "COMPRA A", Amount: -603506},
 				},
 			}},
 			expected: expected{},
@@ -535,7 +536,7 @@ func TestStatementUseCase_Extract_ItemsNotBelongingToInvoice(t *testing.T) {
 				Confidence:   0.95,
 				InvoiceMeta:  &domain.InvoiceMeta{TotalAmount: &wrongTotal},
 				Movements: []domain.ExtractedMovement{
-					{Date: "2026-07-03", Description: "COMPRA A", Amount: -100.00},
+					{Date: "2026-07-03", Description: "COMPRA A", Amount: -10000},
 				},
 			}},
 			expected: expected{
@@ -549,7 +550,7 @@ func TestStatementUseCase_Extract_ItemsNotBelongingToInvoice(t *testing.T) {
 				DocumentType: domain.DocStatement,
 				Confidence:   0.95,
 				Movements: []domain.ExtractedMovement{
-					{Date: "2026-07-07", Description: "PAGAMENTO ON LINE", Amount: -5212.59},
+					{Date: "2026-07-07", Description: "PAGAMENTO ON LINE", Amount: -521259},
 				},
 			}},
 			expected: expected{},
@@ -625,25 +626,25 @@ func TestStatementUseCase_ConfirmInvoice(t *testing.T) {
 	uncategorizedID := uuid.MustParse(domain.UncategorizedCategoryID)
 
 	// Cartão com carteira default (exigida no caminho de fatura), fechamento no
-	card := domain.CreditCard{ID: &creditCardID, ClosingDay: 3, DueDay: 10, CreditLimit: 100000, DefaultWalletID: &walletID}
+	card := domain.CreditCard{ID: &creditCardID, ClosingDay: 3, DueDay: 10, CreditLimit: 10000000, DefaultWalletID: &walletID}
 	open := cardInvoice(t, invoiceID, creditCardID, "2026-05-01", "2030-01-01", false)
 	paid := cardInvoice(t, paidInvoiceID, creditCardID, "2026-04-01", "2026-04-30", true)
 
-	item := func(date, description string, amount float64) domain.ExtractedMovement {
+	item := func(date, description string, amount money.Cents) domain.ExtractedMovement {
 		return domain.ExtractedMovement{Date: date, Description: description, Amount: amount}
 	}
-	netflix := item("2026-05-12", "NETFLIX", -55.90)
+	netflix := item("2026-05-12", "NETFLIX", -5590)
 	netflix.CategoryID = &catID
-	installment := installmentItem("2026-05-12", "MERCADO LIVRE PARCELA 03/12", -120.0, 3, 12)
+	installment := installmentItem("2026-05-12", "MERCADO LIVRE PARCELA 03/12", -12000, 3, 12)
 	installmentHashes := func(indexes ...int) map[string]bool {
 		existing := map[string]bool{}
 		for _, i := range indexes {
 			existing[domain.ComputeIdempotencyHash("user-123", creditCardID.String(),
-				mustParseDate("2026-05-12").AddDate(0, i, 0), -120.0, installment.Description)] = true
+				mustParseDate("2026-05-12").AddDate(0, i, 0), -12000, installment.Description)] = true
 		}
 		return existing
 	}
-	excluded := func(date, description string, amount float64, reason string) domain.ExtractedMovement {
+	excluded := func(date, description string, amount money.Cents, reason string) domain.ExtractedMovement {
 		m := item(date, description, amount)
 		m.Excluded, m.ExclusionReason = true, reason
 		return m
@@ -653,7 +654,7 @@ func TestStatementUseCase_ConfirmInvoice(t *testing.T) {
 		created  int
 		skipped  int
 		already  int
-		delta    float64
+		delta    money.Cents
 		category *uuid.UUID
 		err      error
 	}
@@ -666,49 +667,49 @@ func TestStatementUseCase_ConfirmInvoice(t *testing.T) {
 	}{
 		"should create movement with TypePayment=credit_card and IsPaid=false": {
 			movements: []domain.ExtractedMovement{netflix},
-			expected:  expected{created: 1, delta: -55.90, category: &catID},
+			expected:  expected{created: 1, delta: -5590, category: &catID},
 		},
 		"should use uncategorized category when category_id is nil": {
-			movements: []domain.ExtractedMovement{item("2026-05-12", "SPOTIFY", -29.90)},
-			expected:  expected{created: 1, delta: -29.90, category: &uncategorizedID},
+			movements: []domain.ExtractedMovement{item("2026-05-12", "SPOTIFY", -2990)},
+			expected:  expected{created: 1, delta: -2990, category: &uncategorizedID},
 		},
 		"should skip only the item with an unreadable date": {
-			movements: []domain.ExtractedMovement{item("2026-13-45", "UBER", -18.90), item("2026-05-12", "SPOTIFY", -29.90)},
-			expected:  expected{created: 1, skipped: 1, delta: -29.90},
+			movements: []domain.ExtractedMovement{item("2026-13-45", "UBER", -1890), item("2026-05-12", "SPOTIFY", -2990)},
+			expected:  expected{created: 1, skipped: 1, delta: -2990},
 		},
 		"should reject the whole import before saving anything when an invoice is paid": {
-			movements: []domain.ExtractedMovement{item("2026-05-12", "SPOTIFY", -29.90), item("2026-04-12", "NETFLIX", -55.90)},
+			movements: []domain.ExtractedMovement{item("2026-05-12", "SPOTIFY", -2990), item("2026-04-12", "NETFLIX", -5590)},
 			expected:  expected{err: ErrInvoiceAlreadyPaid},
 		},
 		"should skip duplicate movement scoped by credit_card_id": {
-			movements: []domain.ExtractedMovement{item("2026-05-12", "DUPLICATE", -50.0)},
+			movements: []domain.ExtractedMovement{item("2026-05-12", "DUPLICATE", -5000)},
 			store: fakeImportStore{existing: map[string]bool{domain.ComputeIdempotencyHash(
-				"user-123", creditCardID.String(), mustParseDate("2026-05-12"), -50.0, "DUPLICATE"): true}},
+				"user-123", creditCardID.String(), mustParseDate("2026-05-12"), -5000, "DUPLICATE"): true}},
 			expected: expected{skipped: 1, already: 1},
 		},
 		"should return ErrInvoiceAlreadyPaid when target invoice is paid": {
-			movements: []domain.ExtractedMovement{item("2026-04-12", "PAID INVOICE ITEM", -100.0)},
+			movements: []domain.ExtractedMovement{item("2026-04-12", "PAID INVOICE ITEM", -10000)},
 			expected:  expected{err: ErrInvoiceAlreadyPaid},
 		},
 		"should return error when credit_card not found": {
-			movements: []domain.ExtractedMovement{item("2026-05-12", "ITEM", -10.0)},
+			movements: []domain.ExtractedMovement{item("2026-05-12", "ITEM", -1000)},
 			store:     fakeImportStore{cardErr: assert.AnError},
 			expected:  expected{err: assert.AnError},
 		},
 		"should skip the previous invoice payment line even when the client sends it unmarked": {
-			movements: []domain.ExtractedMovement{item("2026-07-07", "PAGAMENTO ON LINE", -5212.59)},
+			movements: []domain.ExtractedMovement{item("2026-07-07", "PAGAMENTO ON LINE", -521259)},
 			expected:  expected{skipped: 1},
 		},
 		"should skip a movement flagged as excluded by the extract": {
-			movements: []domain.ExtractedMovement{excluded("2026-07-07", "QUALQUER COISA", -100.0, domain.ExclusionReasonInvoicePayment)},
+			movements: []domain.ExtractedMovement{excluded("2026-07-07", "QUALQUER COISA", -10000, domain.ExclusionReasonInvoicePayment)},
 			expected:  expected{skipped: 1},
 		},
 		"should skip an advance_payment line flagged by the extract": {
-			movements: []domain.ExtractedMovement{excluded("2026-07-07", "Pagamento da fatura de julho/2026", 150.0, domain.ExclusionReasonAdvancePayment)},
+			movements: []domain.ExtractedMovement{excluded("2026-07-07", "Pagamento da fatura de julho/2026", 15000, domain.ExclusionReasonAdvancePayment)},
 			expected:  expected{skipped: 1},
 		},
 		"should skip an advance payment line the client sends unmarked (payment is never an expense)": {
-			movements: []domain.ExtractedMovement{item("2026-07-07", "Pagamento da fatura de julho/2026", 150.0)},
+			movements: []domain.ExtractedMovement{item("2026-07-07", "Pagamento da fatura de julho/2026", 15000)},
 			expected:  expected{skipped: 1},
 		},
 		"should return error when movements is empty": {
@@ -716,13 +717,13 @@ func TestStatementUseCase_ConfirmInvoice(t *testing.T) {
 			expected:  expected{err: domain.ErrInvalidInput},
 		},
 		"should return error for unauthenticated context": {
-			movements: []domain.ExtractedMovement{item("2026-05-12", "ITEM", -10.0)},
+			movements: []domain.ExtractedMovement{item("2026-05-12", "ITEM", -1000)},
 			ctx:       context.Background(),
 			expected:  expected{err: domain.ErrUnauthorized},
 		},
 		"should generate installment series for movement with installment data": {
 			movements: []domain.ExtractedMovement{installment},
-			expected:  expected{created: 10, delta: -1200.0},
+			expected:  expected{created: 10, delta: -120000},
 		},
 		"should skip all installments on re-import (dedup must cover full series, not just installment #1)": {
 			movements: []domain.ExtractedMovement{installment},
@@ -732,7 +733,7 @@ func TestStatementUseCase_ConfirmInvoice(t *testing.T) {
 		"should skip only the already-imported installments, creating the remaining ones": {
 			movements: []domain.ExtractedMovement{installment},
 			store:     fakeImportStore{existing: installmentHashes(1, 2)},
-			expected:  expected{created: 8, skipped: 2, already: 2, delta: -960.0},
+			expected:  expected{created: 8, skipped: 2, already: 2, delta: -96000},
 		},
 		"should fail the whole import without touching totals when a movement fails to persist": {
 			movements: []domain.ExtractedMovement{netflix},
@@ -745,7 +746,7 @@ func TestStatementUseCase_ConfirmInvoice(t *testing.T) {
 			expected:  expected{err: assert.AnError},
 		},
 		"should report a paid future invoice and import the other installments": {
-			movements: []domain.ExtractedMovement{installmentItem("2026-03-12", "LOJA PARCELA 1/3", -10.0, 1, 3)},
+			movements: []domain.ExtractedMovement{installmentItem("2026-03-12", "LOJA PARCELA 1/3", -1000, 1, 3)},
 			store: fakeImportStore{invoices: []domain.Invoice{
 				cardInvoice(t, invoiceID, creditCardID, "2026-03-01", "2026-03-31", false),
 				paid,
@@ -796,8 +797,8 @@ func TestStatementUseCase_ConfirmInvoice(t *testing.T) {
 				assert.Equal(t, tc.expected.category, store.movements[0].CategoryID)
 			}
 			if tc.expected.delta != 0 {
-				assert.InDelta(t, tc.expected.delta, store.invoiceDeltas[invoiceID], 0.001)
-				assert.InDelta(t, tc.expected.delta, store.limitDelta, 0.001)
+				assert.Equal(t, tc.expected.delta, store.invoiceDeltas[invoiceID])
+				assert.Equal(t, tc.expected.delta, store.limitDelta)
 			}
 		})
 	}
@@ -817,14 +818,14 @@ func TestStatementUseCase_Extract_InvoiceEnrichment(t *testing.T) {
 		ID:              &creditCardID,
 		ClosingDay:      3,
 		DueDay:          10,
-		CreditLimit:     100000,
+		CreditLimit:     10000000,
 		DefaultWalletID: &walletID,
 	}
 
 	registeredInstallment := domain.Movement{
 		ID:          &registeredID,
 		Description: "TV da sala",
-		Amount:      -119.90,
+		Amount:      -11990,
 		CreditCardInfo: &domain.CreditCardMovement{
 			CreditCardID:       &creditCardID,
 			InstallmentGroupID: &groupID,
@@ -861,9 +862,9 @@ func TestStatementUseCase_Extract_InvoiceEnrichment(t *testing.T) {
 			input: input{
 				creditCardID: &creditCardID,
 				gatewayResult: invoiceExtraction(
-					domain.ExtractedMovement{Date: "2026-05-12", Description: "MERCADO LIVRE", Amount: -100.0},
-					domain.ExtractedMovement{Date: "2026-05-20", Description: "IFOOD", Amount: -60.0},
-					installmentItem("2026-09-03", "DROGARIA SP PARCELA 03 DE 03", -198.67, 3, 3),
+					domain.ExtractedMovement{Date: "2026-05-12", Description: "MERCADO LIVRE", Amount: -10000},
+					domain.ExtractedMovement{Date: "2026-05-20", Description: "IFOOD", Amount: -6000},
+					installmentItem("2026-09-03", "DROGARIA SP PARCELA 03 DE 03", -19867, 3, 3),
 				),
 			},
 			mockSetup: func(movRepo *MockStatementMovementRepository, ccRepo *MockStatementCreditCardRepository) {
@@ -880,8 +881,8 @@ func TestStatementUseCase_Extract_InvoiceEnrichment(t *testing.T) {
 			input: input{
 				creditCardID: &creditCardID,
 				gatewayResult: invoiceExtraction(
-					domain.ExtractedMovement{Date: "2026-05-12", Description: "MERCADO LIVRE", Amount: -100.0},
-					domain.ExtractedMovement{Date: "2026-09-03", Description: "POSTO SHELL", Amount: -220.0},
+					domain.ExtractedMovement{Date: "2026-05-12", Description: "MERCADO LIVRE", Amount: -10000},
+					domain.ExtractedMovement{Date: "2026-09-03", Description: "POSTO SHELL", Amount: -22000},
 				),
 			},
 			mockSetup: func(movRepo *MockStatementMovementRepository, ccRepo *MockStatementCreditCardRepository) {
@@ -901,8 +902,8 @@ func TestStatementUseCase_Extract_InvoiceEnrichment(t *testing.T) {
 			input: input{
 				creditCardID: &creditCardID,
 				gatewayResult: invoiceExtraction(
-					domain.ExtractedMovement{Date: "2026-05-12", Description: "MERCADO LIVRE", Amount: -100.0},
-					domain.ExtractedMovement{Date: "2026-06-03", Description: "IFOOD", Amount: -60.0},
+					domain.ExtractedMovement{Date: "2026-05-12", Description: "MERCADO LIVRE", Amount: -10000},
+					domain.ExtractedMovement{Date: "2026-06-03", Description: "IFOOD", Amount: -6000},
 				),
 			},
 			mockSetup: func(movRepo *MockStatementMovementRepository, ccRepo *MockStatementCreditCardRepository) {
@@ -919,7 +920,7 @@ func TestStatementUseCase_Extract_InvoiceEnrichment(t *testing.T) {
 			input: input{
 				creditCardID: &creditCardID,
 				gatewayResult: invoiceExtraction(
-					installmentItem("2026-05-12", "MERCADO LIVRE PARCELA 03/12", -119.90, 3, 12),
+					installmentItem("2026-05-12", "MERCADO LIVRE PARCELA 03/12", -11990, 3, 12),
 				),
 			},
 			mockSetup: func(movRepo *MockStatementMovementRepository, ccRepo *MockStatementCreditCardRepository) {
@@ -938,7 +939,7 @@ func TestStatementUseCase_Extract_InvoiceEnrichment(t *testing.T) {
 			input: input{
 				creditCardID: &creditCardID,
 				gatewayResult: invoiceExtraction(
-					installmentItem("2026-05-12", "MAGALU*MAGAZINELUIZA PARC 03/12", -119.90, 3, 12),
+					installmentItem("2026-05-12", "MAGALU*MAGAZINELUIZA PARC 03/12", -11990, 3, 12),
 				),
 			},
 			mockSetup: func(movRepo *MockStatementMovementRepository, ccRepo *MockStatementCreditCardRepository) {
@@ -957,8 +958,8 @@ func TestStatementUseCase_Extract_InvoiceEnrichment(t *testing.T) {
 			input: input{
 				creditCardID: nil,
 				gatewayResult: invoiceExtraction(
-					domain.ExtractedMovement{Date: "2026-05-12", Description: "MERCADO LIVRE", Amount: -100.0},
-					installmentItem("2026-09-03", "DROGARIA SP PARCELA 03 DE 03", -198.67, 3, 3),
+					domain.ExtractedMovement{Date: "2026-05-12", Description: "MERCADO LIVRE", Amount: -10000},
+					installmentItem("2026-09-03", "DROGARIA SP PARCELA 03 DE 03", -19867, 3, 3),
 				),
 			},
 			mockSetup: func(movRepo *MockStatementMovementRepository, ccRepo *MockStatementCreditCardRepository) {
@@ -1021,7 +1022,7 @@ func TestStatementUseCase_ConfirmInvoice_InstallmentLink(t *testing.T) {
 		registeredID  = uuid.New()
 		registeredAt  = mustParseDate("2026-05-12")
 		targetInvoice = domain.Invoice{
-			ID: &invoiceID, CreditCardID: &creditCardID, Amount: -500.0,
+			ID: &invoiceID, CreditCardID: &creditCardID, Amount: -50000,
 			PeriodStart: mustParseDate("2026-05-01"), PeriodEnd: mustParseDate("2030-01-01"),
 		}
 	)
@@ -1030,14 +1031,14 @@ func TestStatementUseCase_ConfirmInvoice_InstallmentLink(t *testing.T) {
 		ID:              &creditCardID,
 		ClosingDay:      3,
 		DueDay:          10,
-		CreditLimit:     100000,
+		CreditLimit:     10000000,
 		DefaultWalletID: &walletID,
 	}
 
 	registered := domain.Movement{
 		ID:          &registeredID,
 		Description: "TV da sala",
-		Amount:      -120.00,
+		Amount:      -12000,
 		Date:        &registeredAt,
 		IsPaid:      false,
 		CreditCardInfo: &domain.CreditCardMovement{
@@ -1058,11 +1059,11 @@ func TestStatementUseCase_ConfirmInvoice_InstallmentLink(t *testing.T) {
 		TotalInstallments:  intPtr(12),
 	}
 
-	linkedItem := installmentItem("2026-05-12", "MERCADO LIVRE PARCELA 03/12", -120.50, 3, 12)
+	linkedItem := installmentItem("2026-05-12", "MERCADO LIVRE PARCELA 03/12", -12050, 3, 12)
 	linkedItem.InstallmentGroupID = &groupID
 
 	tightCard := creditCard
-	tightCard.CreditLimit = 100.0
+	tightCard.CreditLimit = 10000
 	walletlessCard := creditCard
 	walletlessCard.DefaultWalletID = nil
 
@@ -1070,8 +1071,8 @@ func TestStatementUseCase_ConfirmInvoice_InstallmentLink(t *testing.T) {
 		created int
 		skipped int
 		err     error
-		amounts map[uuid.UUID]float64
-		delta   float64
+		amounts map[uuid.UUID]money.Cents
+		delta   money.Cents
 	}
 
 	tests := map[string]struct {
@@ -1083,32 +1084,32 @@ func TestStatementUseCase_ConfirmInvoice_InstallmentLink(t *testing.T) {
 		"should update only the installment amount and skip the whole series": {
 			movements: []domain.ExtractedMovement{linkedItem},
 			series:    domain.MovementList{registered},
-			expected:  expected{skipped: 10, amounts: map[uuid.UUID]float64{registeredID: -120.50}, delta: -0.50},
+			expected:  expected{skipped: 10, amounts: map[uuid.UUID]money.Cents{registeredID: -12050}, delta: -50},
 		},
 		"should create the series when the linked group belongs to another card": {
 			movements: []domain.ExtractedMovement{linkedSeriesItem(groupID)},
 			series:    domain.MovementList{registeredOnAnotherCard},
-			expected:  expected{created: 10, delta: -1200.0},
+			expected:  expected{created: 10, delta: -120000},
 		},
 		"should create the series when the linked group does not exist or belongs to another user": {
 			movements: []domain.ExtractedMovement{linkedSeriesItem(groupID)},
-			expected:  expected{created: 10, delta: -1200.0},
+			expected:  expected{created: 10, delta: -120000},
 		},
 		"should skip the item dated after the invoice period end": {
 			movements: []domain.ExtractedMovement{
-				{Date: "2026-05-12", Description: "MERCADO LIVRE", Amount: -100.0},
-				{Date: "2026-05-20", Description: "IFOOD", Amount: -60.0},
-				installmentItem("2026-09-03", "DROGARIA SP PARCELA 03 DE 03", -198.67, 3, 3),
+				{Date: "2026-05-12", Description: "MERCADO LIVRE", Amount: -10000},
+				{Date: "2026-05-20", Description: "IFOOD", Amount: -6000},
+				installmentItem("2026-09-03", "DROGARIA SP PARCELA 03 DE 03", -19867, 3, 3),
 			},
-			expected: expected{created: 2, skipped: 1, delta: -160.0},
+			expected: expected{created: 2, skipped: 1, delta: -16000},
 		},
 		"should import an item above the card limit": {
-			movements: []domain.ExtractedMovement{{Date: "2026-05-12", Description: "NOTEBOOK", Amount: -5000.0}},
+			movements: []domain.ExtractedMovement{{Date: "2026-05-12", Description: "NOTEBOOK", Amount: -500000}},
 			card:      tightCard,
-			expected:  expected{created: 1, delta: -5000.0},
+			expected:  expected{created: 1, delta: -500000},
 		},
 		"should return ErrCreditCardNoDefaultWallet when the card has no default wallet": {
-			movements: []domain.ExtractedMovement{{Date: "2026-05-12", Description: "NETFLIX", Amount: -55.90}},
+			movements: []domain.ExtractedMovement{{Date: "2026-05-12", Description: "NETFLIX", Amount: -5590}},
 			card:      walletlessCard,
 			expected:  expected{err: ErrCreditCardNoDefaultWallet},
 		},
@@ -1132,8 +1133,8 @@ func TestStatementUseCase_ConfirmInvoice_InstallmentLink(t *testing.T) {
 			assert.Equal(t, tc.expected.skipped, result.Skipped)
 			assert.Len(t, store.movements, tc.expected.created)
 			assert.Equal(t, tc.expected.amounts, store.amounts)
-			assert.InDelta(t, tc.expected.delta, store.limitDelta, 0.001)
-			assert.InDelta(t, tc.expected.delta, store.invoiceDeltas[invoiceID], 0.001)
+			assert.Equal(t, tc.expected.delta, store.limitDelta)
+			assert.Equal(t, tc.expected.delta, store.invoiceDeltas[invoiceID])
 			assert.Empty(t, store.links)
 		})
 	}
@@ -1153,7 +1154,7 @@ func invoiceExtraction(movements ...domain.ExtractedMovement) domain.StatementEx
 	}
 }
 
-func installmentItem(date, description string, amount float64, number, total int) domain.ExtractedMovement {
+func installmentItem(date, description string, amount money.Cents, number, total int) domain.ExtractedMovement {
 	return domain.ExtractedMovement{
 		Date:              date,
 		Description:       description,
@@ -1167,7 +1168,7 @@ func installmentItem(date, description string, amount float64, number, total int
 // grupo — usado nos cenários em que o vínculo é rejeitado e o item cai no
 // caminho normal de criação da série.
 func linkedSeriesItem(groupID uuid.UUID) domain.ExtractedMovement {
-	item := installmentItem("2026-05-12", "MERCADO LIVRE PARCELA 03/12", -120.00, 3, 12)
+	item := installmentItem("2026-05-12", "MERCADO LIVRE PARCELA 03/12", -12000, 3, 12)
 	item.InstallmentGroupID = &groupID
 	return item
 }
@@ -1223,28 +1224,28 @@ func TestStatementUseCase_Confirm_WalletBalance(t *testing.T) {
 	recurrenceID := uuid.New()
 	occurrenceID := uuid.New()
 	occurredAt := mustParseDate("2026-08-05")
-	bakery := domain.ExtractedMovement{Description: "PADARIA", Amount: -23.80, Date: "2026-08-12"}
+	bakery := domain.ExtractedMovement{Description: "PADARIA", Amount: -2380, Date: "2026-08-12"}
 
 	tests := map[string]struct {
 		movement    domain.ExtractedMovement
 		store       fakeImportStore
 		wantCreated int
-		wantDeltas  map[uuid.UUID]float64
+		wantDeltas  map[uuid.UUID]money.Cents
 		wantErr     error
 	}{
 		"a new line moves the wallet balance by its amount": {
 			movement:    bakery,
 			wantCreated: 1,
-			wantDeltas:  map[uuid.UUID]float64{walletID: -23.80},
+			wantDeltas:  map[uuid.UUID]money.Cents{walletID: -2380},
 		},
 		"a line linked to an occurrence already paid elsewhere undoes the old effect": {
-			movement: domain.ExtractedMovement{Description: "CONTA DE LUZ", Amount: -187.42, Date: "2026-08-08", RecurrenceID: &recurrenceID},
+			movement: domain.ExtractedMovement{Description: "CONTA DE LUZ", Amount: -18742, Date: "2026-08-08", RecurrenceID: &recurrenceID},
 			store: fakeImportStore{occurrences: domain.MovementList{{
 				ID: &occurrenceID, RecurrentID: &recurrenceID, Date: &occurredAt,
-				Amount: -180, IsPaid: true, WalletID: &otherWalletID,
+				Amount: -18000, IsPaid: true, WalletID: &otherWalletID,
 			}}},
 			wantCreated: 1,
-			wantDeltas:  map[uuid.UUID]float64{walletID: -187.42, otherWalletID: 180.0},
+			wantDeltas:  map[uuid.UUID]money.Cents{walletID: -18742, otherWalletID: 18000},
 		},
 		"a line that fails to be saved fails the import without touching the balance": {
 			movement: bakery,

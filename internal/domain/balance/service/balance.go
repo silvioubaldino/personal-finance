@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"personal-finance/internal/domain/money"
 
 	"github.com/google/uuid"
 
@@ -58,8 +59,8 @@ func (s balance) FindByPeriod(ctx context.Context, period model.Period) (model.B
 	}, nil
 }
 
-func getExpenseSum(estimatesByCategoryMap, sumByCategoryMap map[*uuid.UUID]float64) float64 {
-	expensesResultMap := make(map[uuid.UUID]float64)
+func getExpenseSum(estimatesByCategoryMap, sumByCategoryMap map[*uuid.UUID]money.Cents) money.Cents {
+	expensesResultMap := make(map[uuid.UUID]money.Cents)
 	for id, estimate := range estimatesByCategoryMap {
 		expensesResultMap[*id] = estimate
 	}
@@ -74,15 +75,15 @@ func getExpenseSum(estimatesByCategoryMap, sumByCategoryMap map[*uuid.UUID]float
 		expensesResultMap[*id] = sumByCategory
 	}
 
-	var totalExpense float64
+	var totalExpense money.Cents
 	for _, amount := range expensesResultMap {
 		totalExpense += amount
 	}
 	return totalExpense
 }
 
-func getIncomeSum(estimatesByCategoryMap, sumByCategoryMap map[*uuid.UUID]float64) float64 {
-	expensesResultMap := make(map[uuid.UUID]float64)
+func getIncomeSum(estimatesByCategoryMap, sumByCategoryMap map[*uuid.UUID]money.Cents) money.Cents {
+	expensesResultMap := make(map[uuid.UUID]money.Cents)
 	for id, estimate := range estimatesByCategoryMap {
 		expensesResultMap[*id] = estimate
 	}
@@ -97,7 +98,7 @@ func getIncomeSum(estimatesByCategoryMap, sumByCategoryMap map[*uuid.UUID]float6
 		expensesResultMap[*id] = sumByCategory
 	}
 
-	var totalExpense float64
+	var totalExpense money.Cents
 	for _, amount := range expensesResultMap {
 		totalExpense += amount
 	}

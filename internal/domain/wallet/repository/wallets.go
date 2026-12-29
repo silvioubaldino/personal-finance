@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/model"
@@ -20,7 +21,7 @@ type Repository interface {
 	FindByID(ctx context.Context, id *uuid.UUID) (model.Wallet, error)
 	Update(ctx context.Context, id *uuid.UUID, wallet model.Wallet) (model.Wallet, error)
 	Delete(ctx context.Context, id *uuid.UUID) error
-	AddBalance(ctx context.Context, tx *gorm.DB, walletID *uuid.UUID, delta float64) error
+	AddBalance(ctx context.Context, tx *gorm.DB, walletID *uuid.UUID, delta money.Cents) error
 }
 
 type PgRepository struct {
@@ -41,11 +42,11 @@ func (p PgRepository) RecalculateBalance(ctx context.Context, walletID *uuid.UUI
 			return err
 		}
 
-		var recalculatedBalance float64
+		var recalculatedBalance money.Cents
 		result := tx.
 			Table("movements").
 			Where(fmt.Sprintf("%s.user_id=?", "movements"), userID).
-			Select("COALESCE(sum(amount), 0) as balance").
+			Select("CAST(COALESCE(sum(amount_cents), 0) AS BIGINT) as balance").
 			Where("wallet_id=?", walletID).
 			Where("date BETWEEN ? AND ?", wallet.InitialDate, time.Now()).
 			Where("is_paid = ?", true).
@@ -57,8 +58,8 @@ func (p PgRepository) RecalculateBalance(ctx context.Context, walletID *uuid.UUI
 		return tx.Model(&model.Wallet{}).
 			Where("id = ? AND user_id = ?", walletID, userID).
 			Updates(map[string]interface{}{
-				"balance":     wallet.InitialBalance + recalculatedBalance,
-				"date_update": time.Now(),
+				"balance_cents": wallet.InitialBalance + recalculatedBalance,
+				"date_update":   time.Now(),
 			}).Error
 	})
 }
@@ -114,7 +115,7 @@ func (p PgRepository) Update(ctx context.Context, id *uuid.UUID, wallet model.Wa
 	columns := map[string]interface{}{}
 	if wallet.Balance != w.Balance && wallet.Balance != 0 {
 		w.Balance = wallet.Balance
-		columns["balance"] = w.Balance
+		columns["balance_cents"] = w.Balance
 	}
 	var shouldRecalculate bool
 	if wallet.InitialBalance != w.InitialBalance && wallet.InitialBalance != 0 {
@@ -127,7 +128,7 @@ func (p PgRepository) Update(ctx context.Context, id *uuid.UUID, wallet model.Wa
 	}
 	w.DateUpdate = time.Now()
 	columns["description"] = w.Description
-	columns["initial_balance"] = w.InitialBalance
+	columns["initial_balance_cents"] = w.InitialBalance
 	columns["initial_date"] = w.InitialDate
 	columns["date_update"] = w.DateUpdate
 	result := p.Gorm.Model(&model.Wallet{}).Where("id = ? AND user_id = ?", id, w.UserID).Updates(columns)
@@ -151,13 +152,13 @@ func (p PgRepository) Delete(_ context.Context, id *uuid.UUID) error {
 	return nil
 }
 
-func (p PgRepository) AddBalance(ctx context.Context, tx *gorm.DB, walletID *uuid.UUID, delta float64) error {
+func (p PgRepository) AddBalance(ctx context.Context, tx *gorm.DB, walletID *uuid.UUID, delta money.Cents) error {
 	userID := ctx.Value(authentication.UserID).(string)
 	result := tx.Model(&model.Wallet{}).
 		Where("id = ? AND user_id = ?", walletID, userID).
 		Updates(map[string]interface{}{
-			"balance":     gorm.Expr("COALESCE(balance, 0) + ?", delta),
-			"date_update": time.Now(),
+			"balance_cents": gorm.Expr("COALESCE(balance_cents, 0) + ?", delta),
+			"date_update":   time.Now(),
 		})
 	if result.Error != nil {
 		return result.Error

@@ -1,6 +1,7 @@
 package fixture
 
 import (
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -19,9 +20,9 @@ func WalletMock(options ...WalletMockOption) domain.Wallet {
 	w := domain.Wallet{
 		ID:             &FixtureWalletID,
 		Description:    "Carteira de teste",
-		Balance:        1000.0,
+		Balance:        100000,
 		UserID:         "user-test-id",
-		InitialBalance: 1000.0,
+		InitialBalance: 100000,
 		InitialDate:    fixtureNow,
 		DateCreate:     fixtureNow,
 		DateUpdate:     fixtureNow,
@@ -46,7 +47,7 @@ func WithWalletDescription(description string) WalletMockOption {
 	}
 }
 
-func WithWalletBalance(balance float64) WalletMockOption {
+func WithWalletBalance(balance money.Cents) WalletMockOption {
 	return func(w *domain.Wallet) {
 		w.Balance = balance
 	}
@@ -58,7 +59,7 @@ func WithWalletUserID(userID string) WalletMockOption {
 	}
 }
 
-func WithWalletInitialBalance(initialBalance float64) WalletMockOption {
+func WithWalletInitialBalance(initialBalance money.Cents) WalletMockOption {
 	return func(w *domain.Wallet) {
 		w.InitialBalance = initialBalance
 	}

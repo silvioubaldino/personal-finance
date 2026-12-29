@@ -1,38 +1,39 @@
 package domain
 
 import (
+	"personal-finance/internal/domain/money"
 	"testing"
 )
 
 func TestCreditCard_HasSufficientLimit(t *testing.T) {
 	tests := []struct {
 		name        string
-		creditLimit float64
-		amount      float64
+		creditLimit money.Cents
+		amount      money.Cents
 		want        bool
 	}{
 		{
 			name:        "limite suficiente para despesa",
-			creditLimit: 5000.0,
-			amount:      -1000.0,
+			creditLimit: 500000,
+			amount:      -100000,
 			want:        true,
 		},
 		{
 			name:        "limite insuficiente para despesa",
-			creditLimit: 500.0,
-			amount:      -1000.0,
+			creditLimit: 50000,
+			amount:      -100000,
 			want:        false,
 		},
 		{
 			name:        "limite exato para despesa",
-			creditLimit: 1000.0,
-			amount:      -1000.0,
+			creditLimit: 100000,
+			amount:      -100000,
 			want:        true,
 		},
 		{
 			name:        "limite zero com despesa",
 			creditLimit: 0.0,
-			amount:      -100.0,
+			amount:      -10000,
 			want:        false,
 		},
 		{
@@ -43,26 +44,26 @@ func TestCreditCard_HasSufficientLimit(t *testing.T) {
 		},
 		{
 			name:        "aumentando limite (reversão de despesa)",
-			creditLimit: 1000.0,
-			amount:      500.0,
+			creditLimit: 100000,
+			amount:      50000,
 			want:        true,
 		},
 		{
 			name:        "limite negativo com nova despesa",
-			creditLimit: -100.0,
-			amount:      -50.0,
+			creditLimit: -10000,
+			amount:      -5000,
 			want:        false,
 		},
 		{
 			name:        "limite negativo com reversão suficiente",
-			creditLimit: -100.0,
-			amount:      200.0,
+			creditLimit: -10000,
+			amount:      20000,
 			want:        true,
 		},
 		{
 			name:        "limite negativo com crédito que não zera o limite",
-			creditLimit: -100.0,
-			amount:      50.0,
+			creditLimit: -10000,
+			amount:      5000,
 			want:        true,
 		},
 	}

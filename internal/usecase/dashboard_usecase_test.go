@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"personal-finance/internal/domain/money"
 	"testing"
 	"time"
 
@@ -16,7 +17,7 @@ func dashboardDate(year int, month time.Month, day int) *time.Time {
 	return &t
 }
 
-func dashboardMovement(amount float64, date *time.Time, isPaid bool) domain.Movement {
+func dashboardMovement(amount money.Cents, date *time.Time, isPaid bool) domain.Movement {
 	categoryID := uuid.New()
 	return dashboardMovementWithCategory(amount, date, isPaid, &categoryID)
 }
@@ -24,7 +25,7 @@ func dashboardMovement(amount float64, date *time.Time, isPaid bool) domain.Move
 // dashboardMovementWithCategory monta um Movement de despesa (Category.IsIncome = false).
 // A classificação receita × despesa vem da flag da Category, não do sinal
 // (AYD-005@context) — para receita use dashboardIncomeMovement.
-func dashboardMovementWithCategory(amount float64, date *time.Time, isPaid bool, categoryID *uuid.UUID) domain.Movement {
+func dashboardMovementWithCategory(amount money.Cents, date *time.Time, isPaid bool, categoryID *uuid.UUID) domain.Movement {
 	return domain.Movement{
 		Amount:     amount,
 		Date:       date,
@@ -34,14 +35,14 @@ func dashboardMovementWithCategory(amount float64, date *time.Time, isPaid bool,
 	}
 }
 
-func dashboardIncomeMovement(amount float64, date *time.Time, isPaid bool, categoryID *uuid.UUID) domain.Movement {
+func dashboardIncomeMovement(amount money.Cents, date *time.Time, isPaid bool, categoryID *uuid.UUID) domain.Movement {
 	movement := dashboardMovementWithCategory(amount, date, isPaid, categoryID)
 	movement.Category.IsIncome = true
 	return movement
 }
 
 func dashboardMovementWithPayment(
-	amount float64,
+	amount money.Cents,
 	date *time.Time,
 	isPaid bool,
 	typePayment domain.TypePayment,
@@ -51,7 +52,7 @@ func dashboardMovementWithPayment(
 	return movement
 }
 
-func dashboardEstimate(amount float64, isIncome bool, categoryID *uuid.UUID) domain.EstimateCategories {
+func dashboardEstimate(amount money.Cents, isIncome bool, categoryID *uuid.UUID) domain.EstimateCategories {
 	return domain.EstimateCategories{
 		CategoryID:       categoryID,
 		IsCategoryIncome: isIncome,
@@ -64,7 +65,7 @@ func dashboardInvoice(
 	cardName string,
 	cardColor string,
 	dueDate *time.Time,
-	amount float64,
+	amount money.Cents,
 ) domain.Invoice {
 	return domain.Invoice{
 		CreditCardID: cardID,
@@ -164,10 +165,10 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 				janIncomeCat := uuid.New()
 				marIncomeCat := uuid.New()
 				movements := domain.MovementList{
-					dashboardIncomeMovement(5000, dashboardDate(2026, time.January, 10), true, &janIncomeCat),
-					dashboardMovementWithCategory(-3000, dashboardDate(2026, time.January, 15), true, &janExpenseCategoryID),
-					dashboardIncomeMovement(4000, dashboardDate(2026, time.March, 5), true, &marIncomeCat),
-					dashboardMovementWithCategory(-1000, dashboardDate(2026, time.March, 8), true, &marExpenseCategoryID),
+					dashboardIncomeMovement(500000, dashboardDate(2026, time.January, 10), true, &janIncomeCat),
+					dashboardMovementWithCategory(-300000, dashboardDate(2026, time.January, 15), true, &janExpenseCategoryID),
+					dashboardIncomeMovement(400000, dashboardDate(2026, time.March, 5), true, &marIncomeCat),
+					dashboardMovementWithCategory(-100000, dashboardDate(2026, time.March, 8), true, &marExpenseCategoryID),
 				}
 				mockMovRepo.On("FindByPeriod", period).Return(movements, nil)
 				mockEstRepo.On("FindCategoriesByMonth", 3, 2026).
@@ -178,15 +179,15 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 			expected: expected{
 				output: domain.DashboardSummary{
 					MonthlySeries: []domain.MonthlyPoint{
-						{Month: 1, Year: 2026, Income: 5000, Expense: -3000, Net: 2000},
+						{Month: 1, Year: 2026, Income: 500000, Expense: -300000, Net: 200000},
 						{Month: 2, Year: 2026, Income: 0, Expense: 0, Net: 0},
-						{Month: 3, Year: 2026, Income: 4000, Expense: -1000, Net: 3000},
+						{Month: 3, Year: 2026, Income: 400000, Expense: -100000, Net: 300000},
 					},
 					CurrentMonth: domain.BudgetComparison{
 						Month: 3, Year: 2026,
 						Budget: domain.DashboardBudget{
-							Income:  domain.BudgetLine{Budgeted: 0, Realized: 4000},
-							Expense: domain.BudgetLine{Budgeted: 0, Realized: -1000},
+							Income:  domain.BudgetLine{Budgeted: 0, Realized: 400000},
+							Expense: domain.BudgetLine{Budgeted: 0, Realized: -100000},
 						},
 					},
 					CreditCardInvoices: emptyInvoiceSummary(2026, time.January, time.February, time.March),
@@ -195,12 +196,12 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 						dashboardDate(2026, time.March, 8),
 					),
 					ExpenseByCategory: []domain.CategoryExpensePoint{
-						{CategoryID: &janExpenseCategoryID, Total: -3000},
-						{CategoryID: &marExpenseCategoryID, Total: -1000},
+						{CategoryID: &janExpenseCategoryID, Total: -300000},
+						{CategoryID: &marExpenseCategoryID, Total: -100000},
 					},
 					KPIs: domain.DashboardKPIs{
-						TotalIncome:  9000,
-						TotalExpense: -4000,
+						TotalIncome:  900000,
+						TotalExpense: -400000,
 					},
 				},
 				err: nil,
@@ -221,14 +222,14 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 					To:   time.Date(2026, time.June, 30, 0, 0, 0, 0, time.UTC),
 				}
 				movements := domain.MovementList{
-					dashboardIncomeMovement(4800, dashboardDate(2026, time.June, 10), true, &incomeCat),
-					dashboardMovementWithCategory(-3200, dashboardDate(2026, time.June, 12), true, &expenseCat),
-					dashboardMovementWithCategory(-1000, dashboardDate(2026, time.June, 20), false, &expenseCat),
+					dashboardIncomeMovement(480000, dashboardDate(2026, time.June, 10), true, &incomeCat),
+					dashboardMovementWithCategory(-320000, dashboardDate(2026, time.June, 12), true, &expenseCat),
+					dashboardMovementWithCategory(-100000, dashboardDate(2026, time.June, 20), false, &expenseCat),
 				}
 				mockMovRepo.On("FindByPeriod", period).Return(movements, nil)
 				mockEstRepo.On("FindCategoriesByMonth", 6, 2026).Return([]domain.EstimateCategories{
-					dashboardEstimate(5000, true, &incomeCat),
-					dashboardEstimate(-3000, false, &expenseCat),
+					dashboardEstimate(500000, true, &incomeCat),
+					dashboardEstimate(-300000, false, &expenseCat),
 				}, nil)
 				mockInvoiceUC.On("FindDetailedInvoicesByPeriod", context.Background(), period).
 					Return([]domain.DetailedInvoice{}, nil)
@@ -236,15 +237,15 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 			expected: expected{
 				output: domain.DashboardSummary{
 					MonthlySeries: []domain.MonthlyPoint{
-						{Month: 6, Year: 2026, Income: 4800, Expense: -3200, Net: 1600},
+						{Month: 6, Year: 2026, Income: 480000, Expense: -320000, Net: 160000},
 					},
 					CurrentMonth: domain.BudgetComparison{
 						Month: 6, Year: 2026,
 						Budget: domain.DashboardBudget{
 							// 4800 realizado contra 5000 orçado: o teto/piso do Balance
 							// mostrava 5000 aqui; realized_paid mostra o que entrou.
-							Income:  domain.BudgetLine{Budgeted: 5000, Realized: 4800},
-							Expense: domain.BudgetLine{Budgeted: -3000, Realized: -3200},
+							Income:  domain.BudgetLine{Budgeted: 500000, Realized: 480000},
+							Expense: domain.BudgetLine{Budgeted: -300000, Realized: -320000},
 						},
 					},
 					CreditCardInvoices: emptyInvoiceSummary(2026, time.June),
@@ -253,11 +254,11 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 						dashboardDate(2026, time.June, 20),
 					),
 					ExpenseByCategory: []domain.CategoryExpensePoint{
-						{CategoryID: &expenseCat, Total: -3200},
+						{CategoryID: &expenseCat, Total: -320000},
 					},
 					KPIs: domain.DashboardKPIs{
-						TotalIncome:  4800,
-						TotalExpense: -3200,
+						TotalIncome:  480000,
+						TotalExpense: -320000,
 					},
 				},
 				err: nil,
@@ -325,9 +326,9 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 					Return([]domain.EstimateCategories{}, nil)
 				mockInvoiceUC.On("FindDetailedInvoicesByPeriod", context.Background(), period).
 					Return([]domain.DetailedInvoice{
-						dashboardDetailedInvoice(dashboardInvoice(&nubankID, "Nubank", "#820ad1", dashboardDate(2026, time.January, 10), -1400)),
-						dashboardDetailedInvoice(dashboardInvoice(&itauID, "Itau", "", dashboardDate(2026, time.January, 15), -700)),
-						dashboardDetailedInvoice(dashboardInvoice(&nubankID, "Nubank", "#820ad1", dashboardDate(2026, time.February, 10), -900)),
+						dashboardDetailedInvoice(dashboardInvoice(&nubankID, "Nubank", "#820ad1", dashboardDate(2026, time.January, 10), -140000)),
+						dashboardDetailedInvoice(dashboardInvoice(&itauID, "Itau", "", dashboardDate(2026, time.January, 15), -70000)),
+						dashboardDetailedInvoice(dashboardInvoice(&nubankID, "Nubank", "#820ad1", dashboardDate(2026, time.February, 10), -90000)),
 					}, nil)
 			},
 			expected: expected{
@@ -350,17 +351,17 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 						},
 						Series: []domain.CreditCardInvoicePoint{
 							{
-								Month: 1, Year: 2026, Total: -2100,
+								Month: 1, Year: 2026, Total: -210000,
 								ByCard: []domain.CreditCardInvoiceSlice{
-									{CreditCardID: &itauID, Amount: -700},
-									{CreditCardID: &nubankID, Amount: -1400},
+									{CreditCardID: &itauID, Amount: -70000},
+									{CreditCardID: &nubankID, Amount: -140000},
 								},
 							},
 							{
-								Month: 2, Year: 2026, Total: -900,
+								Month: 2, Year: 2026, Total: -90000,
 								ByCard: []domain.CreditCardInvoiceSlice{
 									{CreditCardID: &itauID, Amount: 0},
-									{CreditCardID: &nubankID, Amount: -900},
+									{CreditCardID: &nubankID, Amount: -90000},
 								},
 							},
 						},
@@ -388,13 +389,13 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 				}
 				febIncomeCat := uuid.New()
 				movements := domain.MovementList{
-					dashboardMovementWithCategory(-100, dashboardDate(2026, time.February, 6), true, &weekdayCat1ID),
-					dashboardMovementWithCategory(-300, dashboardDate(2026, time.February, 20), true, &weekdayCat2ID),
-					dashboardMovementWithCategory(-400, dashboardDate(2026, time.February, 17), true, &weekdayCat3ID),
+					dashboardMovementWithCategory(-10000, dashboardDate(2026, time.February, 6), true, &weekdayCat1ID),
+					dashboardMovementWithCategory(-30000, dashboardDate(2026, time.February, 20), true, &weekdayCat2ID),
+					dashboardMovementWithCategory(-40000, dashboardDate(2026, time.February, 17), true, &weekdayCat3ID),
 					dashboardMovementWithPayment(
-						-500, dashboardDate(2026, time.February, 17), true, domain.TypePaymentInternalTransfer,
+						-50000, dashboardDate(2026, time.February, 17), true, domain.TypePaymentInternalTransfer,
 					),
-					dashboardIncomeMovement(1000, dashboardDate(2026, time.February, 6), true, &febIncomeCat),
+					dashboardIncomeMovement(100000, dashboardDate(2026, time.February, 6), true, &febIncomeCat),
 				}
 				mockMovRepo.On("FindByPeriod", period).Return(movements, nil)
 				mockEstRepo.On("FindCategoriesByMonth", 2, 2026).
@@ -404,21 +405,21 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 				mockInvoiceUC.On("FindDetailedInvoicesByPeriod", context.Background(), period).
 					Return([]domain.DetailedInvoice{
 						dashboardDetailedInvoice(
-							dashboardInvoice(&nubankID, "Nubank", "#820ad1", dashboardDate(2026, time.February, 10), -200),
-							dashboardMovementWithCategory(-200, dashboardDate(2026, time.February, 13), false, &foodCategoryID),
+							dashboardInvoice(&nubankID, "Nubank", "#820ad1", dashboardDate(2026, time.February, 10), -20000),
+							dashboardMovementWithCategory(-20000, dashboardDate(2026, time.February, 13), false, &foodCategoryID),
 						),
 					}, nil)
 			},
 			expected: expected{
 				output: domain.DashboardSummary{
 					MonthlySeries: []domain.MonthlyPoint{
-						{Month: 2, Year: 2026, Income: 1000, Expense: -800, Net: 200},
+						{Month: 2, Year: 2026, Income: 100000, Expense: -80000, Net: 20000},
 					},
 					CurrentMonth: domain.BudgetComparison{
 						Month: 2, Year: 2026,
 						Budget: domain.DashboardBudget{
-							Income:  domain.BudgetLine{Budgeted: 0, Realized: 1000},
-							Expense: domain.BudgetLine{Budgeted: 0, Realized: -800},
+							Income:  domain.BudgetLine{Budgeted: 0, Realized: 100000},
+							Expense: domain.BudgetLine{Budgeted: 0, Realized: -80000},
 						},
 					},
 					CreditCardInvoices: domain.CreditCardInvoiceSummary{
@@ -427,9 +428,9 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 						},
 						Series: []domain.CreditCardInvoicePoint{
 							{
-								Month: 2, Year: 2026, Total: -200,
+								Month: 2, Year: 2026, Total: -20000,
 								ByCard: []domain.CreditCardInvoiceSlice{
-									{CreditCardID: &nubankID, Amount: -200},
+									{CreditCardID: &nubankID, Amount: -20000},
 								},
 							},
 						},
@@ -444,13 +445,13 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 						{Weekday: 6, Count: 0, Percentage: 0},
 					},
 					ExpenseByCategory: []domain.CategoryExpensePoint{
-						{CategoryID: &weekdayCat3ID, Total: -400},
-						{CategoryID: &weekdayCat2ID, Total: -300},
-						{CategoryID: &weekdayCat1ID, Total: -100},
+						{CategoryID: &weekdayCat3ID, Total: -40000},
+						{CategoryID: &weekdayCat2ID, Total: -30000},
+						{CategoryID: &weekdayCat1ID, Total: -10000},
 					},
 					KPIs: domain.DashboardKPIs{
-						TotalIncome:  1000,
-						TotalExpense: -800,
+						TotalIncome:  100000,
+						TotalExpense: -80000,
 					},
 				},
 				err: nil,
@@ -473,10 +474,10 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 				foodCategory := domain.Category{ID: &foodCategoryID, Description: "Alimentação", Color: "#f97316"}
 				transportCategory := domain.Category{ID: &transportCategoryID, Description: "Transporte", Color: ""}
 				movements := domain.MovementList{
-					{Amount: -100, Date: dashboardDate(2026, time.January, 5), IsPaid: true, CategoryID: &foodCategoryID, Category: foodCategory},
-					{Amount: -150, Date: dashboardDate(2026, time.February, 5), IsPaid: true, CategoryID: &foodCategoryID, Category: foodCategory},
-					{Amount: -400, Date: dashboardDate(2026, time.January, 10), IsPaid: true, CategoryID: &transportCategoryID, Category: transportCategory},
-					{Amount: -900, Date: dashboardDate(2026, time.February, 10), IsPaid: false, CategoryID: &transportCategoryID, Category: transportCategory},
+					{Amount: -10000, Date: dashboardDate(2026, time.January, 5), IsPaid: true, CategoryID: &foodCategoryID, Category: foodCategory},
+					{Amount: -15000, Date: dashboardDate(2026, time.February, 5), IsPaid: true, CategoryID: &foodCategoryID, Category: foodCategory},
+					{Amount: -40000, Date: dashboardDate(2026, time.January, 10), IsPaid: true, CategoryID: &transportCategoryID, Category: transportCategory},
+					{Amount: -90000, Date: dashboardDate(2026, time.February, 10), IsPaid: false, CategoryID: &transportCategoryID, Category: transportCategory},
 				}
 				mockMovRepo.On("FindByPeriod", period).Return(movements, nil)
 				mockEstRepo.On("FindCategoriesByMonth", 2, 2026).
@@ -487,14 +488,14 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 			expected: expected{
 				output: domain.DashboardSummary{
 					MonthlySeries: []domain.MonthlyPoint{
-						{Month: 1, Year: 2026, Income: 0, Expense: -500, Net: -500},
-						{Month: 2, Year: 2026, Income: 0, Expense: -150, Net: -150},
+						{Month: 1, Year: 2026, Income: 0, Expense: -50000, Net: -50000},
+						{Month: 2, Year: 2026, Income: 0, Expense: -15000, Net: -15000},
 					},
 					CurrentMonth: domain.BudgetComparison{
 						Month: 2, Year: 2026,
 						Budget: domain.DashboardBudget{
 							Income:  domain.BudgetLine{Budgeted: 0, Realized: 0},
-							Expense: domain.BudgetLine{Budgeted: 0, Realized: -150},
+							Expense: domain.BudgetLine{Budgeted: 0, Realized: -15000},
 						},
 					},
 					CreditCardInvoices: emptyInvoiceSummary(2026, time.January, time.February),
@@ -505,12 +506,12 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 						dashboardDate(2026, time.February, 10),
 					),
 					ExpenseByCategory: []domain.CategoryExpensePoint{
-						{CategoryID: &transportCategoryID, Name: "Transporte", Color: "", Total: -400},
-						{CategoryID: &foodCategoryID, Name: "Alimentação", Color: "#f97316", Total: -250},
+						{CategoryID: &transportCategoryID, Name: "Transporte", Color: "", Total: -40000},
+						{CategoryID: &foodCategoryID, Name: "Alimentação", Color: "#f97316", Total: -25000},
 					},
 					KPIs: domain.DashboardKPIs{
 						TotalIncome:  0,
-						TotalExpense: -650,
+						TotalExpense: -65000,
 					},
 				},
 				err: nil,
@@ -533,7 +534,7 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 				// A fatura paga deixa no banco as duas pontas do mesmo dinheiro: as compras
 				// (marcadas como pagas) e o invoice_payment de -350. Só as compras contam.
 				invoicePayment := domain.Movement{
-					Amount: -350, Date: dashboardDate(2026, time.February, 10), IsPaid: true,
+					Amount: -35000, Date: dashboardDate(2026, time.February, 10), IsPaid: true,
 					CategoryID: &invoiceCategoryID, Category: domain.Category{ID: &invoiceCategoryID},
 					TypePayment: domain.TypePaymentInvoicePayment,
 				}
@@ -543,16 +544,16 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 				mockInvoiceUC.On("FindDetailedInvoicesByPeriod", context.Background(), period).
 					Return([]domain.DetailedInvoice{
 						dashboardDetailedInvoice(
-							dashboardInvoice(&nubankID, "Nubank", "#820ad1", dashboardDate(2026, time.February, 10), -350),
+							dashboardInvoice(&nubankID, "Nubank", "#820ad1", dashboardDate(2026, time.February, 10), -35000),
 							domain.Movement{
-								Amount: -300, Date: dashboardDate(2026, time.February, 5), IsPaid: true,
+								Amount: -30000, Date: dashboardDate(2026, time.February, 5), IsPaid: true,
 								CategoryID: &foodCategoryID, Category: domain.Category{ID: &foodCategoryID},
 								TypePayment: domain.TypePaymentCreditCard,
 							},
 							// Remanescente da fatura anterior: nunca fica pago, então conta
 							// no dia da semana? não — não é compra — e fica fora do realizado.
 							domain.Movement{
-								Amount: -50, Date: dashboardDate(2026, time.February, 6), IsPaid: false,
+								Amount: -5000, Date: dashboardDate(2026, time.February, 6), IsPaid: false,
 								CategoryID: &invoiceCategoryID, Category: domain.Category{ID: &invoiceCategoryID},
 								TypePayment: domain.TypePaymentInvoiceRemainder,
 							},
@@ -562,13 +563,13 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 			expected: expected{
 				output: domain.DashboardSummary{
 					MonthlySeries: []domain.MonthlyPoint{
-						{Month: 2, Year: 2026, Income: 0, Expense: -300, Net: -300},
+						{Month: 2, Year: 2026, Income: 0, Expense: -30000, Net: -30000},
 					},
 					CurrentMonth: domain.BudgetComparison{
 						Month: 2, Year: 2026,
 						Budget: domain.DashboardBudget{
 							Income:  domain.BudgetLine{Budgeted: 0, Realized: 0},
-							Expense: domain.BudgetLine{Budgeted: 0, Realized: -300},
+							Expense: domain.BudgetLine{Budgeted: 0, Realized: -30000},
 						},
 					},
 					CreditCardInvoices: domain.CreditCardInvoiceSummary{
@@ -577,9 +578,9 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 						},
 						Series: []domain.CreditCardInvoicePoint{
 							{
-								Month: 2, Year: 2026, Total: -350,
+								Month: 2, Year: 2026, Total: -35000,
 								ByCard: []domain.CreditCardInvoiceSlice{
-									{CreditCardID: &nubankID, Amount: -350},
+									{CreditCardID: &nubankID, Amount: -35000},
 								},
 							},
 						},
@@ -588,11 +589,11 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 						dashboardDate(2026, time.February, 5),
 					),
 					ExpenseByCategory: []domain.CategoryExpensePoint{
-						{CategoryID: &foodCategoryID, Total: -300},
+						{CategoryID: &foodCategoryID, Total: -30000},
 					},
 					KPIs: domain.DashboardKPIs{
 						TotalIncome:  0,
-						TotalExpense: -300,
+						TotalExpense: -30000,
 					},
 				},
 				err: nil,
@@ -618,9 +619,9 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 				mockInvoiceUC.On("FindDetailedInvoicesByPeriod", context.Background(), period).
 					Return([]domain.DetailedInvoice{
 						dashboardDetailedInvoice(
-							dashboardInvoice(&nubankID, "Nubank", "#820ad1", dashboardDate(2026, time.February, 10), -300),
+							dashboardInvoice(&nubankID, "Nubank", "#820ad1", dashboardDate(2026, time.February, 10), -30000),
 							domain.Movement{
-								Amount: -300, Date: dashboardDate(2026, time.January, 30), IsPaid: true,
+								Amount: -30000, Date: dashboardDate(2026, time.January, 30), IsPaid: true,
 								CategoryID: &foodCategoryID, Category: domain.Category{ID: &foodCategoryID},
 								TypePayment: domain.TypePaymentCreditCard,
 							},
@@ -631,13 +632,13 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 				output: domain.DashboardSummary{
 					MonthlySeries: []domain.MonthlyPoint{
 						{Month: 1, Year: 2026, Income: 0, Expense: 0, Net: 0},
-						{Month: 2, Year: 2026, Income: 0, Expense: -300, Net: -300},
+						{Month: 2, Year: 2026, Income: 0, Expense: -30000, Net: -30000},
 					},
 					CurrentMonth: domain.BudgetComparison{
 						Month: 2, Year: 2026,
 						Budget: domain.DashboardBudget{
 							Income:  domain.BudgetLine{Budgeted: 0, Realized: 0},
-							Expense: domain.BudgetLine{Budgeted: 0, Realized: -300},
+							Expense: domain.BudgetLine{Budgeted: 0, Realized: -30000},
 						},
 					},
 					CreditCardInvoices: domain.CreditCardInvoiceSummary{
@@ -648,8 +649,8 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 							{Month: 1, Year: 2026, Total: 0, ByCard: []domain.CreditCardInvoiceSlice{
 								{CreditCardID: &nubankID, Amount: 0},
 							}},
-							{Month: 2, Year: 2026, Total: -300, ByCard: []domain.CreditCardInvoiceSlice{
-								{CreditCardID: &nubankID, Amount: -300},
+							{Month: 2, Year: 2026, Total: -30000, ByCard: []domain.CreditCardInvoiceSlice{
+								{CreditCardID: &nubankID, Amount: -30000},
 							}},
 						},
 					},
@@ -658,11 +659,11 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 						dashboardDate(2026, time.January, 30),
 					),
 					ExpenseByCategory: []domain.CategoryExpensePoint{
-						{CategoryID: &foodCategoryID, Total: -300},
+						{CategoryID: &foodCategoryID, Total: -30000},
 					},
 					KPIs: domain.DashboardKPIs{
 						TotalIncome:  0,
-						TotalExpense: -300,
+						TotalExpense: -30000,
 					},
 				},
 				err: nil,
@@ -686,15 +687,15 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 				transferInID := uuid.MustParse(domain.InternalTransferInCategoryID)
 				movements := domain.MovementList{
 					{
-						Amount: -300, Date: dashboardDate(2026, time.February, 5), IsPaid: true,
+						Amount: -30000, Date: dashboardDate(2026, time.February, 5), IsPaid: true,
 						CategoryID: &foodCategoryID, Category: domain.Category{ID: &foodCategoryID},
 					},
 					{
-						Amount: -700, Date: dashboardDate(2026, time.February, 6), IsPaid: true,
+						Amount: -70000, Date: dashboardDate(2026, time.February, 6), IsPaid: true,
 						CategoryID: &transferOutID, Category: domain.Category{ID: &transferOutID},
 					},
 					{
-						Amount: -900, Date: dashboardDate(2026, time.February, 7), IsPaid: true,
+						Amount: -90000, Date: dashboardDate(2026, time.February, 7), IsPaid: true,
 						CategoryID: &transferInID, Category: domain.Category{ID: &transferInID},
 					},
 				}
@@ -707,13 +708,13 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 			expected: expected{
 				output: domain.DashboardSummary{
 					MonthlySeries: []domain.MonthlyPoint{
-						{Month: 2, Year: 2026, Income: 0, Expense: -300, Net: -300},
+						{Month: 2, Year: 2026, Income: 0, Expense: -30000, Net: -30000},
 					},
 					CurrentMonth: domain.BudgetComparison{
 						Month: 2, Year: 2026,
 						Budget: domain.DashboardBudget{
 							Income:  domain.BudgetLine{Budgeted: 0, Realized: 0},
-							Expense: domain.BudgetLine{Budgeted: 0, Realized: -300},
+							Expense: domain.BudgetLine{Budgeted: 0, Realized: -30000},
 						},
 					},
 					CreditCardInvoices: emptyInvoiceSummary(2026, time.February),
@@ -721,11 +722,11 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 						dashboardDate(2026, time.February, 5),
 					),
 					ExpenseByCategory: []domain.CategoryExpensePoint{
-						{CategoryID: &foodCategoryID, Total: -300},
+						{CategoryID: &foodCategoryID, Total: -30000},
 					},
 					KPIs: domain.DashboardKPIs{
 						TotalIncome:  0,
-						TotalExpense: -300,
+						TotalExpense: -30000,
 					},
 				},
 				err: nil,
@@ -750,13 +751,13 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 					// entrada sem categoria caiu no fallback de despesa (AYD-006) mas
 					// continua entrada: is_income decide, não o sinal positivo.
 					{
-						Amount: 300, Date: dashboardDate(2026, time.February, 5), IsPaid: true,
+						Amount: 30000, Date: dashboardDate(2026, time.February, 5), IsPaid: true,
 						CategoryID: &foodCategoryID,
 						Category:   domain.Category{ID: &foodCategoryID, IsIncome: false},
 					},
 					// estorno em categoria de receita: sinal negativo não vira despesa.
 					{
-						Amount: -900, Date: dashboardDate(2026, time.February, 6), IsPaid: true,
+						Amount: -90000, Date: dashboardDate(2026, time.February, 6), IsPaid: true,
 						CategoryID: &incomeCategoryID,
 						Category:   domain.Category{ID: &incomeCategoryID, IsIncome: true},
 					},
@@ -770,13 +771,13 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 			expected: expected{
 				output: domain.DashboardSummary{
 					MonthlySeries: []domain.MonthlyPoint{
-						{Month: 2, Year: 2026, Income: -900, Expense: 300, Net: -600},
+						{Month: 2, Year: 2026, Income: -90000, Expense: 30000, Net: -60000},
 					},
 					CurrentMonth: domain.BudgetComparison{
 						Month: 2, Year: 2026,
 						Budget: domain.DashboardBudget{
-							Income:  domain.BudgetLine{Budgeted: 0, Realized: -900},
-							Expense: domain.BudgetLine{Budgeted: 0, Realized: 300},
+							Income:  domain.BudgetLine{Budgeted: 0, Realized: -90000},
+							Expense: domain.BudgetLine{Budgeted: 0, Realized: 30000},
 						},
 					},
 					CreditCardInvoices: emptyInvoiceSummary(2026, time.February),
@@ -784,11 +785,11 @@ func TestDashboard_CalculateSummary(t *testing.T) {
 						dashboardDate(2026, time.February, 5),
 					),
 					ExpenseByCategory: []domain.CategoryExpensePoint{
-						{CategoryID: &foodCategoryID, Total: 300},
+						{CategoryID: &foodCategoryID, Total: 30000},
 					},
 					KPIs: domain.DashboardKPIs{
-						TotalIncome:  -900,
-						TotalExpense: 300,
+						TotalIncome:  -90000,
+						TotalExpense: 30000,
 					},
 				},
 				err: nil,
@@ -884,20 +885,20 @@ func TestDashboard_CalculateSummary_Reconciles(t *testing.T) {
 	}
 
 	movements := domain.MovementList{
-		dashboardIncomeMovement(9000, dashboardDate(2026, time.January, 5), true, &salaryID),
-		dashboardMovementWithCategory(-1200, dashboardDate(2026, time.January, 9), true, &foodID),
+		dashboardIncomeMovement(900000, dashboardDate(2026, time.January, 5), true, &salaryID),
+		dashboardMovementWithCategory(-120000, dashboardDate(2026, time.January, 9), true, &foodID),
 		// Viagem: gastou 800 em janeiro e recebeu 1500 de reembolso em março, fechando o
 		// período POSITIVA (+700) numa categoria de despesa. É o caso que abriu a
 		// divergência em produção.
-		dashboardMovementWithCategory(-800, dashboardDate(2026, time.January, 20), true, &travelID),
+		dashboardMovementWithCategory(-80000, dashboardDate(2026, time.January, 20), true, &travelID),
 		{
-			Amount: 1500, Date: dashboardDate(2026, time.March, 3), IsPaid: true,
+			Amount: 150000, Date: dashboardDate(2026, time.March, 3), IsPaid: true,
 			CategoryID: &travelID, Category: expenseCategory(travelID),
 		},
 		// Pendente: fora de todo agregado de dinheiro.
-		dashboardMovementWithCategory(-5000, dashboardDate(2026, time.February, 2), false, &foodID),
+		dashboardMovementWithCategory(-500000, dashboardDate(2026, time.February, 2), false, &foodID),
 		// Sem Category: não dá para classificar nem agrupar, fica fora de todos.
-		{ID: &noCatMovID, Amount: -77, Date: dashboardDate(2026, time.February, 4), IsPaid: true},
+		{ID: &noCatMovID, Amount: -7700, Date: dashboardDate(2026, time.February, 4), IsPaid: true},
 	}
 
 	mockMovRepo := &MockMovementRepository{}
@@ -909,9 +910,9 @@ func TestDashboard_CalculateSummary_Reconciles(t *testing.T) {
 	mockInvoiceUC.On("FindDetailedInvoicesByPeriod", context.Background(), period).
 		Return([]domain.DetailedInvoice{
 			dashboardDetailedInvoice(
-				dashboardInvoice(&nubankID, "Nubank", "#820ad1", dashboardDate(2026, time.March, 10), -450),
+				dashboardInvoice(&nubankID, "Nubank", "#820ad1", dashboardDate(2026, time.March, 10), -45000),
 				domain.Movement{
-					Amount: -450, Date: dashboardDate(2026, time.February, 25), IsPaid: true,
+					Amount: -45000, Date: dashboardDate(2026, time.February, 25), IsPaid: true,
 					CategoryID: &foodID, Category: expenseCategory(foodID),
 					TypePayment: domain.TypePaymentCreditCard,
 				},
@@ -923,51 +924,51 @@ func TestDashboard_CalculateSummary_Reconciles(t *testing.T) {
 
 	assert.NoError(t, err)
 
-	var seriesIncome, seriesExpense float64
+	var seriesIncome, seriesExpense money.Cents
 	for _, point := range summary.MonthlySeries {
 		seriesIncome += point.Income
 		seriesExpense += point.Expense
-		assert.InDelta(t, point.Income+point.Expense, point.Net, 0.001, "net de cada mês")
+		assert.Equal(t, point.Income+point.Expense, point.Net, "net de cada mês")
 	}
 
-	var categoriesTotal float64
+	var categoriesTotal money.Cents
 	for _, point := range summary.ExpenseByCategory {
 		categoriesTotal += point.Total
 	}
 
-	assert.InDelta(t, summary.KPIs.TotalIncome, seriesIncome, 0.001,
+	assert.Equal(t, summary.KPIs.TotalIncome, seriesIncome,
 		"kpis.total_income tem de ser a soma de monthly_series[].income")
-	assert.InDelta(t, summary.KPIs.TotalExpense, seriesExpense, 0.001,
+	assert.Equal(t, summary.KPIs.TotalExpense, seriesExpense,
 		"kpis.total_expense tem de ser a soma de monthly_series[].expense")
-	assert.InDelta(t, summary.KPIs.TotalExpense, categoriesTotal, 0.001,
+	assert.Equal(t, summary.KPIs.TotalExpense, categoriesTotal,
 		"a soma de expense_by_category tem de bater com kpis.total_expense")
 
 	// Março: reembolso de +1500 (categoria de despesa) e a fatura do Nubank de -450.
 	marchBudget := summary.CurrentMonth.Budget
-	assert.InDelta(t, 0, marchBudget.Income.Realized, 0.001,
+	assert.Equal(t, money.Cents(0), marchBudget.Income.Realized,
 		"nenhuma receita em março: o reembolso está em categoria de despesa")
-	assert.InDelta(t, 1050, marchBudget.Expense.Realized, 0.001,
+	assert.Equal(t, money.Cents(105000), marchBudget.Expense.Realized,
 		"budget.realized de março tem de ser a fatia de monthly_series do mesmo mês")
 
 	for _, point := range summary.MonthlySeries {
 		if point.Month == 3 {
-			assert.InDelta(t, marchBudget.Expense.Realized, point.Expense, 0.001,
+			assert.Equal(t, marchBudget.Expense.Realized, point.Expense,
 				"current_month.budget.expense.realized == monthly_series do mês de `to`")
-			assert.InDelta(t, marchBudget.Income.Realized, point.Income, 0.001,
+			assert.Equal(t, marchBudget.Income.Realized, point.Income,
 				"current_month.budget.income.realized == monthly_series do mês de `to`")
 		}
 	}
 
-	assert.Equal(t, 9000.0, summary.KPIs.TotalIncome, "só o salário é receita")
-	assert.Equal(t, -950.0, summary.KPIs.TotalExpense,
+	assert.Equal(t, money.Cents(900000), summary.KPIs.TotalIncome, "só o salário é receita")
+	assert.Equal(t, money.Cents(-95000), summary.KPIs.TotalExpense,
 		"-1200 -800 -450 do cartão +1500 de reembolso; o pendente e o sem-categoria ficam fora")
 
 	// A categoria que fechou positiva continua no array, com o total positivo: é ela que
 	// faz a soma bater. Tirá-la é o que abria a diferença.
-	totalByCategory := make(map[uuid.UUID]float64, len(summary.ExpenseByCategory))
+	totalByCategory := make(map[uuid.UUID]money.Cents, len(summary.ExpenseByCategory))
 	for _, point := range summary.ExpenseByCategory {
 		totalByCategory[*point.CategoryID] = point.Total
 	}
-	assert.Equal(t, -1650.0, totalByCategory[foodID], "alimentação: -1200 avulso e -450 no cartão")
-	assert.Equal(t, 700.0, totalByCategory[travelID], "viagem fechou positiva: -800 +1500")
+	assert.Equal(t, money.Cents(-165000), totalByCategory[foodID], "alimentação: -1200 avulso e -450 no cartão")
+	assert.Equal(t, money.Cents(70000), totalByCategory[travelID], "viagem fechou positiva: -800 +1500")
 }

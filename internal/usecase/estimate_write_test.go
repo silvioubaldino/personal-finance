@@ -2,6 +2,7 @@ package usecase_test
 
 import (
 	"context"
+	"personal-finance/internal/domain/money"
 	"testing"
 
 	"personal-finance/internal/domain"
@@ -17,7 +18,7 @@ func TestEstimate_AddEstimateCategory(t *testing.T) {
 			category domain.EstimateCategories
 		}
 		expected struct {
-			amount float64
+			amount money.Cents
 			err    error
 		}
 	)
@@ -33,30 +34,30 @@ func TestEstimate_AddEstimateCategory(t *testing.T) {
 		expected expected
 	}{
 		"should force amount negative when category is an expense": {
-			input: input{category: domain.EstimateCategories{CategoryID: &categoryID, Amount: 1000}},
+			input: input{category: domain.EstimateCategories{CategoryID: &categoryID, Amount: 100000}},
 			mockSetup: func(mockRepo *usecase.MockEstimateRepository, mockCategoryRepo *usecase.MockCategoryRepository) {
 				mockCategoryRepo.On("FindByID", categoryID).Return(domain.Category{ID: &categoryID, IsIncome: false}, nil)
-				mockRepo.On("AddEstimateCategory", domain.EstimateCategories{CategoryID: &categoryID, Amount: -1000}).
-					Return(domain.EstimateCategories{CategoryID: &categoryID, Amount: -1000}, nil)
+				mockRepo.On("AddEstimateCategory", domain.EstimateCategories{CategoryID: &categoryID, Amount: -100000}).
+					Return(domain.EstimateCategories{CategoryID: &categoryID, Amount: -100000}, nil)
 			},
-			expected: expected{amount: -1000, err: nil},
+			expected: expected{amount: -100000, err: nil},
 		},
 		"should force amount positive when category is income": {
-			input: input{category: domain.EstimateCategories{CategoryID: &categoryID, Amount: -5000}},
+			input: input{category: domain.EstimateCategories{CategoryID: &categoryID, Amount: -500000}},
 			mockSetup: func(mockRepo *usecase.MockEstimateRepository, mockCategoryRepo *usecase.MockCategoryRepository) {
 				mockCategoryRepo.On("FindByID", categoryID).Return(domain.Category{ID: &categoryID, IsIncome: true}, nil)
-				mockRepo.On("AddEstimateCategory", domain.EstimateCategories{CategoryID: &categoryID, Amount: 5000}).
-					Return(domain.EstimateCategories{CategoryID: &categoryID, Amount: 5000}, nil)
+				mockRepo.On("AddEstimateCategory", domain.EstimateCategories{CategoryID: &categoryID, Amount: 500000}).
+					Return(domain.EstimateCategories{CategoryID: &categoryID, Amount: 500000}, nil)
 			},
-			expected: expected{amount: 5000, err: nil},
+			expected: expected{amount: 500000, err: nil},
 		},
 		"should return error when category_id is missing": {
-			input:     input{category: domain.EstimateCategories{Amount: 1000}},
+			input:     input{category: domain.EstimateCategories{Amount: 100000}},
 			mockSetup: func(_ *usecase.MockEstimateRepository, _ *usecase.MockCategoryRepository) {},
 			expected:  expected{amount: 0, err: domain.ErrInvalidInput},
 		},
 		"should return error when category is not found": {
-			input: input{category: domain.EstimateCategories{CategoryID: &categoryID, Amount: 1000}},
+			input: input{category: domain.EstimateCategories{CategoryID: &categoryID, Amount: 100000}},
 			mockSetup: func(_ *usecase.MockEstimateRepository, mockCategoryRepo *usecase.MockCategoryRepository) {
 				mockCategoryRepo.On("FindByID", categoryID).Return(domain.Category{}, assert.AnError)
 			},
@@ -93,10 +94,10 @@ func TestEstimate_UpdateEstimateCategoryAmount(t *testing.T) {
 	type (
 		input struct {
 			id     uuid.UUID
-			amount float64
+			amount money.Cents
 		}
 		expected struct {
-			amount float64
+			amount money.Cents
 			err    error
 		}
 	)
@@ -113,27 +114,27 @@ func TestEstimate_UpdateEstimateCategoryAmount(t *testing.T) {
 		expected expected
 	}{
 		"should force amount negative when category is an expense": {
-			input: input{id: estimateID, amount: 800},
+			input: input{id: estimateID, amount: 80000},
 			mockSetup: func(mockRepo *usecase.MockEstimateRepository, mockCategoryRepo *usecase.MockCategoryRepository) {
 				mockRepo.On("FindCategoryByID", estimateID).Return(domain.EstimateCategories{ID: &estimateID, CategoryID: &categoryID}, nil)
 				mockCategoryRepo.On("FindByID", categoryID).Return(domain.Category{ID: &categoryID, IsIncome: false}, nil)
-				mockRepo.On("UpdateEstimateCategoryAmount", &estimateID, -800.0).
-					Return(domain.EstimateCategories{ID: &estimateID, Amount: -800}, nil)
+				mockRepo.On("UpdateEstimateCategoryAmount", &estimateID, money.Cents(-80000)).
+					Return(domain.EstimateCategories{ID: &estimateID, Amount: -80000}, nil)
 			},
-			expected: expected{amount: -800, err: nil},
+			expected: expected{amount: -80000, err: nil},
 		},
 		"should force amount positive when category is income": {
-			input: input{id: estimateID, amount: -4000},
+			input: input{id: estimateID, amount: -400000},
 			mockSetup: func(mockRepo *usecase.MockEstimateRepository, mockCategoryRepo *usecase.MockCategoryRepository) {
 				mockRepo.On("FindCategoryByID", estimateID).Return(domain.EstimateCategories{ID: &estimateID, CategoryID: &categoryID}, nil)
 				mockCategoryRepo.On("FindByID", categoryID).Return(domain.Category{ID: &categoryID, IsIncome: true}, nil)
-				mockRepo.On("UpdateEstimateCategoryAmount", &estimateID, 4000.0).
-					Return(domain.EstimateCategories{ID: &estimateID, Amount: 4000}, nil)
+				mockRepo.On("UpdateEstimateCategoryAmount", &estimateID, money.Cents(400000)).
+					Return(domain.EstimateCategories{ID: &estimateID, Amount: 400000}, nil)
 			},
-			expected: expected{amount: 4000, err: nil},
+			expected: expected{amount: 400000, err: nil},
 		},
 		"should return error when estimate category is not found": {
-			input: input{id: estimateID, amount: 800},
+			input: input{id: estimateID, amount: 80000},
 			mockSetup: func(mockRepo *usecase.MockEstimateRepository, _ *usecase.MockCategoryRepository) {
 				mockRepo.On("FindCategoryByID", estimateID).Return(domain.EstimateCategories{}, assert.AnError)
 			},
@@ -172,7 +173,7 @@ func TestEstimate_AddEstimateSubCategory(t *testing.T) {
 			subEstimate domain.EstimateSubCategories
 		}
 		expected struct {
-			amount float64
+			amount money.Cents
 			err    error
 		}
 	)
@@ -189,19 +190,20 @@ func TestEstimate_AddEstimateSubCategory(t *testing.T) {
 		expected expected
 	}{
 		"should force amount negative when the parent category is an expense": {
-			input: input{subEstimate: domain.EstimateSubCategories{SubCategoryID: &subCategoryID, Amount: 300}},
+			input: input{subEstimate: domain.EstimateSubCategories{SubCategoryID: &subCategoryID, Amount: 30000}},
 			mockSetup: func(mockRepo *usecase.MockEstimateRepository, mockCategoryRepo *usecase.MockCategoryRepository, mockSubCatRepo *usecase.MockSubCategory) {
 				mockSubCatRepo.On("FindByID", subCategoryID).Return(domain.SubCategory{ID: &subCategoryID, CategoryID: &categoryID}, nil)
 				mockCategoryRepo.On("FindByID", categoryID).Return(domain.Category{ID: &categoryID, IsIncome: false}, nil)
-				mockRepo.On("AddEstimateSubCategory", domain.EstimateSubCategories{SubCategoryID: &subCategoryID, Amount: -300}).
-					Return(domain.EstimateSubCategories{SubCategoryID: &subCategoryID, Amount: -300}, nil)
+				mockRepo.On("AddEstimateSubCategory", domain.EstimateSubCategories{SubCategoryID: &subCategoryID, Amount: -30000}).
+					Return(domain.EstimateSubCategories{SubCategoryID: &subCategoryID, Amount: -30000}, nil)
 			},
-			expected: expected{amount: -300, err: nil},
+			expected: expected{amount: -30000, err: nil},
 		},
 		"should return error when sub_category_id is missing": {
-			input:     input{subEstimate: domain.EstimateSubCategories{Amount: 300}},
-			mockSetup: func(_ *usecase.MockEstimateRepository, _ *usecase.MockCategoryRepository, _ *usecase.MockSubCategory) {},
-			expected:  expected{amount: 0, err: domain.ErrInvalidInput},
+			input: input{subEstimate: domain.EstimateSubCategories{Amount: 30000}},
+			mockSetup: func(_ *usecase.MockEstimateRepository, _ *usecase.MockCategoryRepository, _ *usecase.MockSubCategory) {
+			},
+			expected: expected{amount: 0, err: domain.ErrInvalidInput},
 		},
 	}
 
@@ -235,10 +237,10 @@ func TestEstimate_UpdateEstimateSubCategoryAmount(t *testing.T) {
 	type (
 		input struct {
 			id     uuid.UUID
-			amount float64
+			amount money.Cents
 		}
 		expected struct {
-			amount float64
+			amount money.Cents
 			err    error
 		}
 	)
@@ -256,15 +258,15 @@ func TestEstimate_UpdateEstimateSubCategoryAmount(t *testing.T) {
 		expected expected
 	}{
 		"should force amount positive when the parent category is income": {
-			input: input{id: subEstimateID, amount: -150},
+			input: input{id: subEstimateID, amount: -15000},
 			mockSetup: func(mockRepo *usecase.MockEstimateRepository, mockCategoryRepo *usecase.MockCategoryRepository, mockSubCatRepo *usecase.MockSubCategory) {
 				mockRepo.On("FindSubCategoryByID", subEstimateID).Return(domain.EstimateSubCategories{ID: &subEstimateID, SubCategoryID: &subCategoryID}, nil)
 				mockSubCatRepo.On("FindByID", subCategoryID).Return(domain.SubCategory{ID: &subCategoryID, CategoryID: &categoryID}, nil)
 				mockCategoryRepo.On("FindByID", categoryID).Return(domain.Category{ID: &categoryID, IsIncome: true}, nil)
-				mockRepo.On("UpdateEstimateSubCategoryAmount", &subEstimateID, 150.0).
-					Return(domain.EstimateSubCategories{ID: &subEstimateID, Amount: 150}, nil)
+				mockRepo.On("UpdateEstimateSubCategoryAmount", &subEstimateID, money.Cents(15000)).
+					Return(domain.EstimateSubCategories{ID: &subEstimateID, Amount: 15000}, nil)
 			},
-			expected: expected{amount: 150, err: nil},
+			expected: expected{amount: 15000, err: nil},
 		},
 	}
 

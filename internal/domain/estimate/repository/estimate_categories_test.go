@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"context"
+	"personal-finance/internal/domain/money"
 	"testing"
 	"time"
 
@@ -77,21 +78,21 @@ func TestPgRepository_AddSubEstimate_AutoCreateParent(t *testing.T) {
 		SubCategoryID: &subCategoryID,
 		Month:         time.January,
 		Year:          2024,
-		Amount:        100.0,
+		Amount:        10000,
 		UserID:        userID,
 	}
 
 	createdSub, err := repo.AddSubEstimate(ctx, subEst)
 	require.NoError(t, err)
 	assert.NotNil(t, createdSub.EstimateCategoryID)
-	assert.Equal(t, 100.0, createdSub.Amount)
+	assert.Equal(t, money.Cents(10000), createdSub.Amount)
 
 	// Verify Parent was Created
 	var parent model.EstimateCategories
 	err = db.First(&parent, "id = ?", createdSub.EstimateCategoryID).Error
 	require.NoError(t, err)
 	assert.Equal(t, categoryID, *parent.CategoryID)
-	assert.Equal(t, 100.0, parent.Amount)
+	assert.Equal(t, money.Cents(10000), parent.Amount)
 	assert.Equal(t, time.January, parent.Month)
 	assert.Equal(t, 2024, parent.Year)
 }

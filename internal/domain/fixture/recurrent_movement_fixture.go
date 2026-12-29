@@ -1,6 +1,7 @@
 package fixture
 
 import (
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -19,7 +20,7 @@ func RecurrentMovementMock(options ...RecurrentMovementMockOption) domain.Recurr
 	rm := domain.RecurrentMovement{
 		ID:            &RecurrentMovementID,
 		Description:   "Movimento recorrente de teste",
-		Amount:        -100.0,
+		Amount:        -10000,
 		InitialDate:   &initialDate,
 		EndDate:       &endDate,
 		UserID:        "user-test-id",
@@ -48,7 +49,7 @@ func WithRecurrentMovementDescription(description string) RecurrentMovementMockO
 	}
 }
 
-func WithRecurrentMovementAmount(amount float64) RecurrentMovementMockOption {
+func WithRecurrentMovementAmount(amount money.Cents) RecurrentMovementMockOption {
 	return func(rm *domain.RecurrentMovement) {
 		rm.Amount = amount
 	}
@@ -102,13 +103,13 @@ func WithRecurrentMovementSubCategoryID(subCategoryID uuid.UUID) RecurrentMoveme
 	}
 }
 
-func AsRecurrentMovementExpense(amount float64) RecurrentMovementMockOption {
+func AsRecurrentMovementExpense(amount money.Cents) RecurrentMovementMockOption {
 	return func(rm *domain.RecurrentMovement) {
 		rm.Amount = -amount
 	}
 }
 
-func AsRecurrentMovementIncome(amount float64) RecurrentMovementMockOption {
+func AsRecurrentMovementIncome(amount money.Cents) RecurrentMovementMockOption {
 	return func(rm *domain.RecurrentMovement) {
 		rm.Amount = amount
 	}

@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"encoding/json"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"github.com/google/uuid"
@@ -9,7 +11,7 @@ import (
 type RecurrentMovement struct {
 	ID            *uuid.UUID  `json:"id,omitempty" gorm:"primaryKey"`
 	Description   string      `json:"description,omitempty"`
-	Amount        float64     `json:"amount"`
+	Amount        money.Cents `json:"amount"`
 	InitialDate   *time.Time  `json:"initial_date"`
 	EndDate       *time.Time  `json:"end_date"`
 	UserID        string      `json:"user_id"`
@@ -71,4 +73,30 @@ func SetMonthYear(date time.Time, month time.Month, year int) time.Time {
 		date.Nanosecond(),
 		date.Location(),
 	)
+}
+
+func (v RecurrentMovement) MarshalJSON() ([]byte, error) {
+	type alias RecurrentMovement
+	return json.Marshal(struct {
+		alias
+		Amount      money.Reais `json:"amount"`
+		AmountCents money.Cents `json:"amount_cents"`
+	}{
+		alias:       alias(v),
+		Amount:      v.Amount.Reais(),
+		AmountCents: v.Amount,
+	})
+}
+
+func (v *RecurrentMovement) UnmarshalJSON(data []byte) error {
+	type alias RecurrentMovement
+	aux := struct {
+		*alias
+		Amount      *money.Reais `json:"amount"`
+		AmountCents *money.Cents `json:"amount_cents"`
+	}{alias: (*alias)(v)}
+	if err := money.Decode(data, &aux, v); err != nil {
+		return err
+	}
+	return money.Assign(&v.Amount, "amount", aux.Amount, aux.AmountCents)
 }

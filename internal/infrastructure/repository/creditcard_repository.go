@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -154,7 +155,7 @@ func (r *CreditCardRepository) Update(ctx context.Context, tx *gorm.DB, id uuid.
 	return dbCreditCard.ToDomain(), nil
 }
 
-func (r *CreditCardRepository) UpdateLimitDelta(ctx context.Context, tx *gorm.DB, id uuid.UUID, delta float64) (domain.CreditCard, error) {
+func (r *CreditCardRepository) UpdateLimitDelta(ctx context.Context, tx *gorm.DB, id uuid.UUID, delta money.Cents) (domain.CreditCard, error) {
 	var isLocalTx bool
 	if tx == nil {
 		isLocalTx = true
@@ -177,8 +178,8 @@ func (r *CreditCardRepository) UpdateLimitDelta(ctx context.Context, tx *gorm.DB
 	if err := tx.WithContext(ctx).Model(&dbModel).
 		Where(fmt.Sprintf("%s.id = ?", tableName), id).
 		Updates(map[string]interface{}{
-			"credit_limit": gorm.Expr("credit_limit + ?", delta),
-			"date_update":  now,
+			"credit_limit_cents": gorm.Expr("credit_limit_cents + ?", delta),
+			"date_update":        now,
 		}).Error; err != nil {
 		return domain.CreditCard{}, fmt.Errorf("error updating credit card limit: %w: %s", ErrDatabaseError, err.Error())
 	}

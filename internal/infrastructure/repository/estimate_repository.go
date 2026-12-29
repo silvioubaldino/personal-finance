@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -23,14 +24,14 @@ func NewEstimateRepository(db *gorm.DB) *EstimateRepository {
 }
 
 type EstimateCategoryDB struct {
-	ID               *string `gorm:"primaryKey;column:id"`
-	CategoryID       *string `gorm:"column:category_id"`
-	CategoryName     string  `gorm:"column:category_name"`
-	IsCategoryIncome bool    `gorm:"column:is_category_income"`
-	Month            int     `gorm:"column:month"`
-	Year             int     `gorm:"column:year"`
-	Amount           float64 `gorm:"column:amount"`
-	UserID           string  `gorm:"column:user_id"`
+	ID               *string     `gorm:"primaryKey;column:id"`
+	CategoryID       *string     `gorm:"column:category_id"`
+	CategoryName     string      `gorm:"column:category_name"`
+	IsCategoryIncome bool        `gorm:"column:is_category_income"`
+	Month            int         `gorm:"column:month"`
+	Year             int         `gorm:"column:year"`
+	Amount           money.Cents `gorm:"column:amount_cents"`
+	UserID           string      `gorm:"column:user_id"`
 }
 
 func (EstimateCategoryDB) TableName() string {
@@ -38,14 +39,14 @@ func (EstimateCategoryDB) TableName() string {
 }
 
 type EstimateSubCategoryDB struct {
-	ID                 *string `gorm:"primaryKey;column:id"`
-	SubCategoryID      *string `gorm:"column:sub_category_id"`
-	SubCategoryName    string  `gorm:"column:sub_category_name"`
-	EstimateCategoryID *string `gorm:"column:estimate_category_id"`
-	Month              int     `gorm:"column:month"`
-	Year               int     `gorm:"column:year"`
-	Amount             float64 `gorm:"column:amount"`
-	UserID             string  `gorm:"column:user_id"`
+	ID                 *string     `gorm:"primaryKey;column:id"`
+	SubCategoryID      *string     `gorm:"column:sub_category_id"`
+	SubCategoryName    string      `gorm:"column:sub_category_name"`
+	EstimateCategoryID *string     `gorm:"column:estimate_category_id"`
+	Month              int         `gorm:"column:month"`
+	Year               int         `gorm:"column:year"`
+	Amount             money.Cents `gorm:"column:amount_cents"`
+	UserID             string      `gorm:"column:user_id"`
 }
 
 func (EstimateSubCategoryDB) TableName() string {
@@ -213,7 +214,7 @@ func (r *EstimateRepository) AddEstimateCategory(ctx context.Context, category d
 	}
 
 	result := r.db.WithContext(ctx).
-		Select([]string{"id", "category_id", "month", "year", "amount", "user_id"}).
+		Select([]string{"id", "category_id", "month", "year", "amount_cents", "user_id"}).
 		Create(&dbModel)
 	if err := result.Error; err != nil {
 		return domain.EstimateCategories{}, fmt.Errorf("error creating estimate category: %w", err)
@@ -248,7 +249,7 @@ func (r *EstimateRepository) AddEstimateSubCategory(ctx context.Context, subEsti
 	}
 
 	result := r.db.WithContext(ctx).
-		Select([]string{"id", "sub_category_id", "estimate_category_id", "month", "year", "amount", "user_id"}).
+		Select([]string{"id", "sub_category_id", "estimate_category_id", "month", "year", "amount_cents", "user_id"}).
 		Create(&dbModel)
 	if err := result.Error; err != nil {
 		return domain.EstimateSubCategories{}, fmt.Errorf("error creating estimate sub category: %w", err)
@@ -293,14 +294,14 @@ func (r *EstimateRepository) FindSubCategoryByID(ctx context.Context, id uuid.UU
 	return toEstimateSubCategoryDomain(dbModel), nil
 }
 
-func (r *EstimateRepository) UpdateEstimateCategoryAmount(ctx context.Context, id *uuid.UUID, amount float64) (domain.EstimateCategories, error) {
+func (r *EstimateRepository) UpdateEstimateCategoryAmount(ctx context.Context, id *uuid.UUID, amount money.Cents) (domain.EstimateCategories, error) {
 	userID := ctx.Value(authentication.UserID).(string)
 	idStr := id.String()
 
 	result := r.db.WithContext(ctx).
 		Model(&EstimateCategoryDB{}).
 		Where("id = ? AND user_id = ?", idStr, userID).
-		Update("amount", amount)
+		Update("amount_cents", amount)
 	if err := result.Error; err != nil {
 		return domain.EstimateCategories{}, fmt.Errorf("error updating estimate category amount: %w", err)
 	}
@@ -319,14 +320,14 @@ func (r *EstimateRepository) UpdateEstimateCategoryAmount(ctx context.Context, i
 	return toEstimateCategoryDomain(dbModel), nil
 }
 
-func (r *EstimateRepository) UpdateEstimateSubCategoryAmount(ctx context.Context, id *uuid.UUID, amount float64) (domain.EstimateSubCategories, error) {
+func (r *EstimateRepository) UpdateEstimateSubCategoryAmount(ctx context.Context, id *uuid.UUID, amount money.Cents) (domain.EstimateSubCategories, error) {
 	userID := ctx.Value(authentication.UserID).(string)
 	idStr := id.String()
 
 	result := r.db.WithContext(ctx).
 		Model(&EstimateSubCategoryDB{}).
 		Where("id = ? AND user_id = ?", idStr, userID).
-		Update("amount", amount)
+		Update("amount_cents", amount)
 	if err := result.Error; err != nil {
 		return domain.EstimateSubCategories{}, fmt.Errorf("error updating estimate sub category amount: %w", err)
 	}

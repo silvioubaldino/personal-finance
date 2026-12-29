@@ -2,6 +2,7 @@ package fixture
 
 import (
 	"personal-finance/internal/domain"
+	"personal-finance/internal/domain/money"
 
 	"github.com/google/uuid"
 )
@@ -17,7 +18,7 @@ func CreditCardMock(options ...CreditCardMockOption) domain.CreditCard {
 	c := domain.CreditCard{
 		ID:              &CreditCardID,
 		Name:            "Cartão de Teste",
-		CreditLimit:     5000.0,
+		CreditLimit:     500000,
 		ClosingDay:      15,
 		DueDay:          22,
 		Color:           "#000000",
@@ -40,7 +41,7 @@ func WithCreditCardName(name string) CreditCardMockOption {
 	}
 }
 
-func WithCreditCardLimit(limit float64) CreditCardMockOption {
+func WithCreditCardLimit(limit money.Cents) CreditCardMockOption {
 	return func(c *domain.CreditCard) {
 		c.CreditLimit = limit
 	}
@@ -81,7 +82,7 @@ func CreditCardWithOpenInvoicesMock(options ...CreditCardMockOption) domain.Cred
 		CreditCard: CreditCardMock(options...),
 		OpenInvoices: []domain.Invoice{
 			InvoiceMock(),
-			InvoiceMock(WithInvoiceAmount(800.0)),
+			InvoiceMock(WithInvoiceAmount(80000)),
 		},
 	}
 }

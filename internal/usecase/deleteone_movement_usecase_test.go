@@ -30,7 +30,7 @@ func TestMovement_DeleteOne(t *testing.T) {
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockInvoiceRepo *MockInvoiceRepository, mockTxManager *MockTransactionManager, mockCreditCardRepo *MockCreditCardRepository, mockRecurrentRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository) {
 				existingMovement := fixture.MovementMock(
 					fixture.WithMovementDescription("Compra no cartão de crédito"),
-					fixture.AsMovementExpense(100.0),
+					fixture.AsMovementExpense(10000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementIsPaid(false),
@@ -38,7 +38,7 @@ func TestMovement_DeleteOne(t *testing.T) {
 				existingMovement.CreditCardInfo.InvoiceID = &fixture.InvoiceID
 
 				invoice := fixture.InvoiceMock(
-					fixture.WithInvoiceAmount(-1000.0),
+					fixture.WithInvoiceAmount(-100000),
 					fixture.WithInvoiceIsPaid(false),
 				)
 
@@ -70,7 +70,7 @@ func TestMovement_DeleteOne(t *testing.T) {
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockInvoiceRepo *MockInvoiceRepository, mockTxManager *MockTransactionManager, mockCreditCardRepo *MockCreditCardRepository, mockRecurrentRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository) {
 				existingMovement := fixture.MovementMock(
 					fixture.WithMovementDescription("Compra com débito"),
-					fixture.AsMovementExpense(100.0),
+					fixture.AsMovementExpense(10000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentDebit)),
 					fixture.WithMovementIsPaid(false),
 				)
@@ -93,14 +93,14 @@ func TestMovement_DeleteOne(t *testing.T) {
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockInvoiceRepo *MockInvoiceRepository, mockTxManager *MockTransactionManager, mockCreditCardRepo *MockCreditCardRepository, mockRecurrentRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository) {
 				existingMovement := fixture.MovementMock(
 					fixture.WithMovementDescription("Pagamento com débito"),
-					fixture.AsMovementExpense(100.0),
+					fixture.AsMovementExpense(10000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentDebit)),
 					fixture.WithMovementIsPaid(true),
 				)
 
 				wallet := fixture.WalletMock(
 					fixture.WithWalletID(fixture.WalletID),
-					fixture.WithWalletBalance(900.0),
+					fixture.WithWalletBalance(90000),
 				)
 
 				mockTxManager.On("WithTransaction", mock.Anything).
@@ -123,7 +123,7 @@ func TestMovement_DeleteOne(t *testing.T) {
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockInvoiceRepo *MockInvoiceRepository, mockTxManager *MockTransactionManager, mockCreditCardRepo *MockCreditCardRepository, mockRecurrentRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository) {
 				existingMovement := fixture.MovementMock(
 					fixture.WithMovementDescription("Aluguel"),
-					fixture.AsMovementExpense(1500.0),
+					fixture.AsMovementExpense(150000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentDebit)),
 					fixture.WithMovementIsPaid(false),
 					fixture.AsMovementRecurrent(),
@@ -165,7 +165,7 @@ func TestMovement_DeleteOne(t *testing.T) {
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockInvoiceRepo *MockInvoiceRepository, mockTxManager *MockTransactionManager, mockCreditCardRepo *MockCreditCardRepository, mockRecurrentRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository) {
 				existingMovement := fixture.MovementMock(
 					fixture.WithMovementDescription("Aluguel pago"),
-					fixture.AsMovementExpense(1500.0),
+					fixture.AsMovementExpense(150000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentDebit)),
 					fixture.WithMovementIsPaid(true),
 					fixture.AsMovementRecurrent(),
@@ -179,7 +179,7 @@ func TestMovement_DeleteOne(t *testing.T) {
 
 				wallet := fixture.WalletMock(
 					fixture.WithWalletID(fixture.WalletID),
-					fixture.WithWalletBalance(500.0),
+					fixture.WithWalletBalance(50000),
 				)
 
 				mockTxManager.On("WithTransaction", mock.Anything).
@@ -252,7 +252,7 @@ func TestMovement_DeleteOne(t *testing.T) {
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockInvoiceRepo *MockInvoiceRepository, mockTxManager *MockTransactionManager, mockCreditCardRepo *MockCreditCardRepository, mockRecurrentRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository) {
 				existingMovement := fixture.MovementMock(
 					fixture.WithMovementDescription("Compra no cartão de crédito"),
-					fixture.AsMovementExpense(100.0),
+					fixture.AsMovementExpense(10000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementIsPaid(true),
@@ -275,7 +275,7 @@ func TestMovement_DeleteOne(t *testing.T) {
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockInvoiceRepo *MockInvoiceRepository, mockTxManager *MockTransactionManager, mockCreditCardRepo *MockCreditCardRepository, mockRecurrentRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository) {
 				existingMovement := fixture.MovementMock(
 					fixture.WithMovementDescription("Compra no cartão de crédito"),
-					fixture.AsMovementExpense(100.0),
+					fixture.AsMovementExpense(10000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementIsPaid(false),
@@ -283,7 +283,7 @@ func TestMovement_DeleteOne(t *testing.T) {
 				existingMovement.CreditCardInfo.InvoiceID = &fixture.InvoiceID
 
 				invoice := fixture.InvoiceMock(
-					fixture.WithInvoiceAmount(-1000.0),
+					fixture.WithInvoiceAmount(-100000),
 					fixture.WithInvoiceIsPaid(true),
 				)
 

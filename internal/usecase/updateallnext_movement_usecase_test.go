@@ -26,7 +26,7 @@ func TestMovement_UpdateAllNext(t *testing.T) {
 		"should reject updating an internal transfer leg and all next": {
 			id: fixture.MovementID.String(),
 			newMovement: fixture.MovementMock(
-				fixture.AsMovementExpense(50.0),
+				fixture.AsMovementExpense(5000),
 			),
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockTxManager *MockTransactionManager) {
 				transferLeg := fixture.MovementMock(

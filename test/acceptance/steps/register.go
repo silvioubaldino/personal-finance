@@ -60,5 +60,6 @@ func Initialize(env *harness.Env) func(*godog.ScenarioContext) {
 		registerTransferSteps(sc)
 		registerImportSteps(sc)
 		registerAssertionSteps(sc)
+		registerCentsSteps(sc)
 	}
 }

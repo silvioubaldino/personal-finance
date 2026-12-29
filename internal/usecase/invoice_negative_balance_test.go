@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"personal-finance/internal/domain/money"
 	"testing"
 	"time"
 
@@ -15,7 +16,7 @@ import (
 func TestInvoice_PaymentWithoutBalance(t *testing.T) {
 	dueDate := time.Date(2023, 10, 22, 0, 0, 0, 0, time.UTC)
 	date := time.Date(2023, 10, 11, 0, 0, 0, 0, time.UTC)
-	invoice := fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate), fixture.WithInvoiceAmount(-300))
+	invoice := fixture.InvoiceMock(fixture.WithInvoiceDueDate(dueDate), fixture.WithInvoiceAmount(-30000))
 
 	type (
 		input struct {
@@ -37,7 +38,7 @@ func TestInvoice_PaymentWithoutBalance(t *testing.T) {
 	advance := func(allow bool) func(uc Invoice) error {
 		return func(uc Invoice) error {
 			_, err := uc.AdvancePayment(context.Background(), fixture.InvoiceID, AdvancePaymentInput{
-				Amount: 150, WalletID: &fixture.DefaultWalletID, PaymentDate: &date, AllowNegativeBalance: allow,
+				Amount: 15000, WalletID: &fixture.DefaultWalletID, PaymentDate: &date, AllowNegativeBalance: allow,
 			})
 			return err
 		}
@@ -69,8 +70,8 @@ func TestInvoice_PaymentWithoutBalance(t *testing.T) {
 				invoiceRepo.On("UpdateStatus", mock.Anything, mock.Anything, fixture.InvoiceID, true, &date, &fixture.DefaultWalletID).Return(invoice, nil)
 				movementRepo.On("Add", mock.Anything, mock.Anything).Return(domain.Movement{}, nil)
 				movementRepo.On("PayByInvoiceID", mock.Anything, fixture.InvoiceID).Return(nil)
-				cardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, 300.0).Return(domain.CreditCard{}, nil)
-				walletRepo.On("AddBalance", mock.Anything, &fixture.DefaultWalletID, -300.0).Return(nil)
+				cardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, money.Cents(30000)).Return(domain.CreditCard{}, nil)
+				walletRepo.On("AddBalance", mock.Anything, &fixture.DefaultWalletID, money.Cents(-30000)).Return(nil)
 			},
 			expected: expected{},
 		},
@@ -78,8 +79,8 @@ func TestInvoice_PaymentWithoutBalance(t *testing.T) {
 			input: input{pay: advance(true)},
 			mockSetup: func(_ *MockInvoiceRepository, walletRepo *MockWalletRepository, movementRepo *MockMovementRepository, cardRepo *MockCreditCardRepository) {
 				movementRepo.On("Add", mock.Anything, mock.Anything).Return(domain.Movement{}, nil)
-				cardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, 150.0).Return(domain.CreditCard{}, nil)
-				walletRepo.On("AddBalance", mock.Anything, &fixture.DefaultWalletID, -150.0).Return(nil)
+				cardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, money.Cents(15000)).Return(domain.CreditCard{}, nil)
+				walletRepo.On("AddBalance", mock.Anything, &fixture.DefaultWalletID, money.Cents(-15000)).Return(nil)
 			},
 			expected: expected{},
 		},
@@ -102,7 +103,7 @@ func TestInvoice_PaymentWithoutBalance(t *testing.T) {
 			invoiceRepo.On("FindByID", fixture.InvoiceID).Return(invoice, nil)
 			invoiceRepo.On("FindByIDForUpdate", mock.Anything, fixture.InvoiceID).Return(invoice, nil)
 			movementRepo.On("FindAdvancePaymentsByInvoiceIDs", mock.Anything).Return(domain.MovementList{}, nil)
-			walletRepo.On("FindByID", &fixture.DefaultWalletID).Return(fixture.WalletMock(fixture.WithWalletBalance(100)), nil)
+			walletRepo.On("FindByID", &fixture.DefaultWalletID).Return(fixture.WalletMock(fixture.WithWalletBalance(10000)), nil)
 			txManager.On("WithTransaction", mock.Anything).Return(nil)
 			tc.mockSetup(invoiceRepo, walletRepo, movementRepo, cardRepo)
 

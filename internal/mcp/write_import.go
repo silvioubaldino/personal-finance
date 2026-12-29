@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"personal-finance/internal/domain/money"
 	"strings"
 	"time"
 
@@ -293,7 +294,7 @@ func (l importLine) signedAmount() float64 {
 func (l importLine) extracted() domain.ExtractedMovement {
 	catID := l.CategoryID
 	m := domain.ExtractedMovement{
-		Date: l.Date, Description: l.Description, Amount: l.signedAmount(), CategoryID: &catID,
+		Date: l.Date, Description: l.Description, Amount: money.FromFloat(l.signedAmount()), CategoryID: &catID,
 		SubCategoryID: l.SubcategoryID, TypePayment: domain.TypePayment(l.TypePayment),
 		InstallmentGroupID: l.InstallmentGroupID,
 	}
@@ -316,7 +317,7 @@ func (e *writeEnv) applyImportRules(ctx context.Context, a *importArgs, invoiceT
 	if a.Kind == importInvoice {
 		result.DocumentType = domain.DocInvoice
 		if invoiceTotal != nil {
-			total := *invoiceTotal
+			total := money.FromFloat(*invoiceTotal)
 			result.InvoiceMeta = &domain.InvoiceMeta{TotalAmount: &total}
 		}
 	}
@@ -392,7 +393,7 @@ func brlText(v string) string {
 
 type importLink struct {
 	id     uuid.UUID
-	before float64
+	before money.Cents
 	snap   movementSnap
 }
 
@@ -481,7 +482,7 @@ func (e *writeEnv) runImport(ctx context.Context, a importArgs) (*outcome, error
 		if err != nil {
 			return nil, indexed("lines", i, e.fail(err))
 		}
-		if !samePrice(m.Amount, a.Lines[i].signedAmount()) {
+		if m.Amount != money.FromFloat(a.Lines[i].signedAmount()) {
 			return nil, indexed("lines", i, invalidInput("não foi possível vincular a parcela; importe no app"))
 		}
 		link.snap = snapOf(m)
@@ -505,7 +506,7 @@ func (e *writeEnv) runImport(ctx context.Context, a importArgs) (*outcome, error
 		}
 		if link, ok := r.links[i]; ok {
 			b := link.snap
-			b.Amount = link.before
+			b.Amount = link.before.Float()
 			before = append(before, b)
 			after = append(after, link.snap)
 			ids = append(ids, link.id)
@@ -660,15 +661,15 @@ func (e *writeEnv) importCreated(ctx context.Context, r *importRun) (map[int]dom
 
 func (e *writeEnv) importSummary(r *importRun) string {
 	var created, duplicates, excluded, linked int
-	var out, in float64
+	var out, in money.Cents
 	for i, s := range r.status {
 		switch s {
 		case "new":
 			created++
 			if r.a.Lines[i].IsIncome {
-				in += r.a.Lines[i].Amount
+				in += money.FromFloat(r.a.Lines[i].Amount)
 			} else {
-				out += r.a.Lines[i].Amount
+				out += money.FromFloat(r.a.Lines[i].Amount)
 			}
 		case "duplicate":
 			duplicates++
@@ -682,7 +683,7 @@ func (e *writeEnv) importSummary(r *importRun) string {
 	if r.a.Kind == importInvoice {
 		what = "fatura"
 	}
-	parts := []string{fmt.Sprintf("%d lançamentos novos (saídas %s; entradas %s)", created, brl(money(out)), brl(money(in)))}
+	parts := []string{fmt.Sprintf("%d lançamentos novos (saídas %s; entradas %s)", created, brl(out.Float()), brl(in.Float()))}
 	if linked > 0 {
 		parts = append(parts, fmt.Sprintf("%d parcelas já registradas com o valor atualizado", linked))
 	}
@@ -706,7 +707,7 @@ func (e *writeEnv) importChanges(ctx context.Context, r *importRun) []Change {
 			out = append(out, createdChange(label, exclusionLabel(l.Reason)))
 		case "linked":
 			text := fmt.Sprintf(" (parcela %d/%d já registrada)", l.InstallmentNumber, l.TotalInstallments)
-			out = append(out, newChange(label, brl(r.links[i].before)+text, brl(l.signedAmount())+text))
+			out = append(out, newChange(label, brl(r.links[i].before.Float())+text, brl(l.signedAmount())+text))
 		default:
 			text := fmt.Sprintf("%s %s · %s", importKind(l.IsIncome), brl(l.Amount),
 				categoryLabel(r.lk.categoryName(ctx, &l.CategoryID), r.lk.subcategoryName(ctx, l.SubcategoryID)))

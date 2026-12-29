@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -36,11 +37,11 @@ type (
 
 		InsertInvoices(ctx context.Context, tx *gorm.DB, invoices []domain.Invoice) error
 		InsertMovements(ctx context.Context, tx *gorm.DB, movements domain.MovementList) error
-		UpdateMovementAmounts(ctx context.Context, tx *gorm.DB, amounts map[uuid.UUID]float64) error
+		UpdateMovementAmounts(ctx context.Context, tx *gorm.DB, amounts map[uuid.UUID]money.Cents) error
 		UpdateStatementLinks(ctx context.Context, tx *gorm.DB, movements domain.MovementList) error
-		AddInvoiceAmounts(ctx context.Context, tx *gorm.DB, deltas map[uuid.UUID]float64) error
-		AddCreditLimit(ctx context.Context, tx *gorm.DB, creditCardID uuid.UUID, delta float64) (float64, error)
-		AddWalletBalances(ctx context.Context, tx *gorm.DB, deltas map[uuid.UUID]float64) error
+		AddInvoiceAmounts(ctx context.Context, tx *gorm.DB, deltas map[uuid.UUID]money.Cents) error
+		AddCreditLimit(ctx context.Context, tx *gorm.DB, creditCardID uuid.UUID, delta money.Cents) (money.Cents, error)
+		AddWalletBalances(ctx context.Context, tx *gorm.DB, deltas map[uuid.UUID]money.Cents) error
 	}
 
 	StatementPlanLimits interface {

@@ -27,7 +27,7 @@ func TestFixtureVisionGateway(t *testing.T) {
 			g := NewFixtureVisionGateway()
 			reading := domain.StatementExtractResult{
 				DocumentType: domain.DocInvoice,
-				Movements:    []domain.ExtractedMovement{{Date: "2026-07-19", Description: "MP *CONECTCAR", Amount: -4.37}},
+				Movements:    []domain.ExtractedMovement{{Date: "2026-07-19", Description: "MP *CONECTCAR", Amount: -437}},
 			}
 			if tt.register {
 				g.Register("inline-1", reading)

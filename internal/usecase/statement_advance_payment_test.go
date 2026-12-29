@@ -3,6 +3,7 @@ package usecase
 import (
 	"errors"
 	"fmt"
+	"personal-finance/internal/domain/money"
 	"testing"
 	"time"
 
@@ -22,7 +23,7 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 		}
 		expected struct {
 			reasons        []string
-			amounts        []float64
+			amounts        []money.Cents
 			advanceWarning string
 			mismatch       bool
 			paymentWarning bool
@@ -39,15 +40,15 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 	)
 
 	str := func(s string) *string { return &s }
-	f64 := func(v float64) *float64 { return &v }
+	f64 := func(v money.Cents) *money.Cents { return &v }
 
 	mercadoPagoItems := func() []domain.ExtractedMovement {
 		return []domain.ExtractedMovement{
-			{Date: "2025-12-31", Description: "COMPRA A", Amount: -1000.00},
-			{Date: "2026-01-20", Description: "COMPRA B", Amount: -503.90},
-			{Date: "2025-12-30", Description: "Pagamento da fatura de dezembro/2025", Amount: 178.44},
-			{Date: "2026-01-11", Description: "Pagamento da fatura de janeiro/2026", Amount: 150.00},
-			{Date: "2026-01-16", Description: "Pagamento da fatura de janeiro/2026", Amount: 49.00},
+			{Date: "2025-12-31", Description: "COMPRA A", Amount: -100000},
+			{Date: "2026-01-20", Description: "COMPRA B", Amount: -50390},
+			{Date: "2025-12-30", Description: "Pagamento da fatura de dezembro/2025", Amount: 17844},
+			{Date: "2026-01-11", Description: "Pagamento da fatura de janeiro/2026", Amount: 15000},
+			{Date: "2026-01-16", Description: "Pagamento da fatura de janeiro/2026", Amount: 4900},
 		}
 	}
 
@@ -61,7 +62,7 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 		m.ccRepo.On("FindByID", creditCardID).Return(mercadoPago, nil)
 		m.movRepo.On("FindInstallmentCandidatesByCreditCard", creditCardID, 12).Return(domain.MovementList{}, nil).Maybe()
 	}
-	previousPaid := func(amount float64) func(m mocks) {
+	previousPaid := func(amount money.Cents) func(m mocks) {
 		return func(m mocks) {
 			withCard(m)
 			m.invoiceRepo.On("FindByMonthAndCreditCard", previousInvoiceDay, creditCardID).Return(paidPrevious, nil)
@@ -79,14 +80,14 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 				creditCardID: &creditCardID,
 				gatewayResult: domain.StatementExtractResult{
 					DocumentType: domain.DocInvoice, Confidence: 0.95,
-					InvoiceMeta: &domain.InvoiceMeta{TotalAmount: f64(-1304.90)},
+					InvoiceMeta: &domain.InvoiceMeta{TotalAmount: f64(-130490)},
 					Movements:   mercadoPagoItems(),
 				},
 			},
-			mockSetup: previousPaid(178.44),
+			mockSetup: previousPaid(17844),
 			expected: expected{
 				reasons:        []string{"", "", "invoice_payment", "advance_payment", "advance_payment"},
-				amounts:        []float64{-1000.00, -503.90, 178.44, 150.00, 49.00},
+				amounts:        []money.Cents{-100000, -50390, 17844, 15000, 4900},
 				advanceWarning: "199.00",
 				paymentWarning: true,
 			},
@@ -96,18 +97,18 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 				creditCardID: &creditCardID,
 				gatewayResult: domain.StatementExtractResult{
 					DocumentType: domain.DocInvoice, Confidence: 0.95,
-					InvoiceMeta: &domain.InvoiceMeta{TotalAmount: f64(-1304.90)},
+					InvoiceMeta: &domain.InvoiceMeta{TotalAmount: f64(-130490)},
 					Movements:   mercadoPagoItems(),
 				},
 			},
 			mockSetup: func(m mocks) {
 				withCard(m)
 				m.invoiceRepo.On("FindByMonthAndCreditCard", previousInvoiceDay, creditCardID).Return(openPrevious, nil)
-				m.invoiceUC.On("FindByID", previousInvoiceID).Return(domain.Invoice{ID: &previousInvoiceID, RemainingAmount: -178.44}, nil)
+				m.invoiceUC.On("FindByID", previousInvoiceID).Return(domain.Invoice{ID: &previousInvoiceID, RemainingAmount: -17844}, nil)
 			},
 			expected: expected{
 				reasons:        []string{"", "", "invoice_payment", "advance_payment", "advance_payment"},
-				amounts:        []float64{-1000.00, -503.90, 178.44, 150.00, 49.00},
+				amounts:        []money.Cents{-100000, -50390, 17844, 15000, 4900},
 				advanceWarning: "199.00",
 				paymentWarning: true,
 			},
@@ -117,17 +118,17 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 				creditCardID: &creditCardID,
 				gatewayResult: domain.StatementExtractResult{
 					DocumentType: domain.DocInvoice, Confidence: 0.95,
-					InvoiceMeta: &domain.InvoiceMeta{TotalAmount: f64(-1503.90)},
+					InvoiceMeta: &domain.InvoiceMeta{TotalAmount: f64(-150390)},
 					Movements: []domain.ExtractedMovement{
-						{Date: "2025-12-31", Description: "COMPRA A", Amount: -1503.90},
-						{Date: "2026-01-12", Description: "PAGAMENTO ON LINE", Amount: 6021.07},
+						{Date: "2025-12-31", Description: "COMPRA A", Amount: -150390},
+						{Date: "2026-01-12", Description: "PAGAMENTO ON LINE", Amount: 602107},
 					},
 				},
 			},
-			mockSetup: previousPaid(6021.07),
+			mockSetup: previousPaid(602107),
 			expected: expected{
 				reasons:        []string{"", "invoice_payment"},
-				amounts:        []float64{-1503.90, 6021.07},
+				amounts:        []money.Cents{-150390, 602107},
 				paymentWarning: true,
 			},
 		},
@@ -136,17 +137,17 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 				creditCardID: &creditCardID,
 				gatewayResult: domain.StatementExtractResult{
 					DocumentType: domain.DocInvoice, Confidence: 0.95,
-					InvoiceMeta: &domain.InvoiceMeta{TotalAmount: f64(-1304.90)},
+					InvoiceMeta: &domain.InvoiceMeta{TotalAmount: f64(-130490)},
 					Movements: []domain.ExtractedMovement{
-						{Date: "2025-12-31", Description: "COMPRA A", Amount: -1503.90},
-						{Date: "2026-01-11", Description: "PAGAMENTO ON LINE", Amount: -199.00},
+						{Date: "2025-12-31", Description: "COMPRA A", Amount: -150390},
+						{Date: "2026-01-11", Description: "PAGAMENTO ON LINE", Amount: -19900},
 					},
 				},
 			},
-			mockSetup: previousPaid(178.44),
+			mockSetup: previousPaid(17844),
 			expected: expected{
 				reasons:        []string{"", "advance_payment"},
-				amounts:        []float64{-1503.90, 199.00},
+				amounts:        []money.Cents{-150390, 19900},
 				advanceWarning: "199.00",
 			},
 		},
@@ -164,7 +165,7 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 			},
 			expected: expected{
 				reasons:        []string{"", "", "invoice_payment", "invoice_payment", "invoice_payment"},
-				amounts:        []float64{-1000.00, -503.90, 178.44, 150.00, 49.00},
+				amounts:        []money.Cents{-100000, -50390, 17844, 15000, 4900},
 				paymentWarning: true,
 			},
 		},
@@ -181,7 +182,7 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 			mockSetup: func(m mocks) {},
 			expected: expected{
 				reasons:        []string{"", "", "invoice_payment", "invoice_payment", "invoice_payment"},
-				amounts:        []float64{-1000.00, -503.90, 178.44, 150.00, 49.00},
+				amounts:        []money.Cents{-100000, -50390, 17844, 15000, 4900},
 				paymentWarning: true,
 			},
 		},
@@ -190,17 +191,17 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 				creditCardID: &creditCardID,
 				gatewayResult: domain.StatementExtractResult{
 					DocumentType: domain.DocInvoice, Confidence: 0.95,
-					InvoiceMeta: &domain.InvoiceMeta{TotalAmount: f64(-9999.99)},
+					InvoiceMeta: &domain.InvoiceMeta{TotalAmount: f64(-999999)},
 					Movements: []domain.ExtractedMovement{
-						{Date: "2025-12-31", Description: "COMPRA A", Amount: -1503.90},
-						{Date: "2026-01-11", Description: "Pagamento da fatura", Amount: 199.00},
+						{Date: "2025-12-31", Description: "COMPRA A", Amount: -150390},
+						{Date: "2026-01-11", Description: "Pagamento da fatura", Amount: 19900},
 					},
 				},
 			},
-			mockSetup: previousPaid(178.44),
+			mockSetup: previousPaid(17844),
 			expected: expected{
 				reasons:        []string{"", "advance_payment"},
-				amounts:        []float64{-1503.90, 199.00},
+				amounts:        []money.Cents{-150390, 19900},
 				advanceWarning: "199.00",
 				mismatch:       true,
 			},
@@ -210,26 +211,26 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 				creditCardID: &creditCardID,
 				gatewayResult: domain.StatementExtractResult{
 					DocumentType: domain.DocInvoice, Confidence: 0.95,
-					InvoiceMeta: &domain.InvoiceMeta{TotalAmount: f64(-1503.90)},
+					InvoiceMeta: &domain.InvoiceMeta{TotalAmount: f64(-150390)},
 					Movements: []domain.ExtractedMovement{
-						{Date: "2025-12-31", Description: "COMPRA A", Amount: -1503.90},
+						{Date: "2025-12-31", Description: "COMPRA A", Amount: -150390},
 					},
 				},
 			},
 			mockSetup: withCard,
-			expected:  expected{reasons: []string{""}, amounts: []float64{-1503.90}},
+			expected:  expected{reasons: []string{""}, amounts: []money.Cents{-150390}},
 		},
 		"should leave a bank statement untouched": {
 			input: input{
 				gatewayResult: domain.StatementExtractResult{
 					DocumentType: domain.DocStatement, Confidence: 0.95,
 					Movements: []domain.ExtractedMovement{
-						{Date: "2026-01-11", Description: "PAGAMENTO FATURA", Amount: -150.00},
+						{Date: "2026-01-11", Description: "PAGAMENTO FATURA", Amount: -15000},
 					},
 				},
 			},
 			mockSetup: func(m mocks) {},
-			expected:  expected{reasons: []string{""}, amounts: []float64{-150.00}},
+			expected:  expected{reasons: []string{""}, amounts: []money.Cents{-15000}},
 		},
 	}
 
@@ -263,7 +264,7 @@ func TestStatementUseCase_Extract_InvoicePaymentLines(t *testing.T) {
 			// Assert
 			assert.ErrorIs(t, err, nil)
 			assert.Equal(t, tc.expected.reasons, exclusionReasonsOf(result))
-			amounts := make([]float64, len(result.Movements))
+			amounts := make([]money.Cents, len(result.Movements))
 			for i, m := range result.Movements {
 				amounts[i] = m.Amount
 			}
@@ -282,14 +283,14 @@ func TestStatementUseCase_Extract_InvoicePaymentMatch(t *testing.T) {
 	otherInvoiceID := uuid.New()
 	otherCardID := uuid.New()
 
-	openInvoice := func(id, card uuid.UUID, name string, due time.Time, remaining float64) domain.Invoice {
+	openInvoice := func(id, card uuid.UUID, name string, due time.Time, remaining money.Cents) domain.Invoice {
 		return domain.Invoice{
 			ID: &id, CreditCardID: &card, CreditCard: domain.CreditCard{Name: name},
 			DueDate: due, Amount: remaining, RemainingAmount: remaining,
 		}
 	}
-	mercadoPago := openInvoice(invoiceID, cardID, "Mercado Pago", time.Date(2026, 2, 4, 0, 0, 0, 0, time.UTC), -1503.90)
-	nubank := openInvoice(otherInvoiceID, otherCardID, "Nubank", time.Date(2026, 2, 10, 0, 0, 0, 0, time.UTC), -800)
+	mercadoPago := openInvoice(invoiceID, cardID, "Mercado Pago", time.Date(2026, 2, 4, 0, 0, 0, 0, time.UTC), -150390)
+	nubank := openInvoice(otherInvoiceID, otherCardID, "Nubank", time.Date(2026, 2, 10, 0, 0, 0, 0, time.UTC), -80000)
 
 	tests := map[string]struct {
 		lines        []domain.ExtractedMovement
@@ -301,8 +302,8 @@ func TestStatementUseCase_Extract_InvoicePaymentMatch(t *testing.T) {
 	}{
 		"should pre-decide a settlement when the amount equals the remaining": {
 			lines: []domain.ExtractedMovement{
-				{Date: "2026-02-03", Description: "PAGAMENTO FATURA MERCADO PAGO", Amount: -1503.90},
-				{Date: "2026-02-03", Description: "SUPERMERCADO", Amount: -50},
+				{Date: "2026-02-03", Description: "PAGAMENTO FATURA MERCADO PAGO", Amount: -150390},
+				{Date: "2026-02-03", Description: "SUPERMERCADO", Amount: -5000},
 			},
 			invoices:     []domain.Invoice{mercadoPago, nubank},
 			expectCalled: true,
@@ -320,7 +321,7 @@ func TestStatementUseCase_Extract_InvoicePaymentMatch(t *testing.T) {
 		},
 		"should only suggest (not decide) an advance": {
 			lines: []domain.ExtractedMovement{
-				{Date: "2026-01-11", Description: "PIX MERCADO PAGO FATURA", Amount: -150, IsCardPayment: true},
+				{Date: "2026-01-11", Description: "PIX MERCADO PAGO FATURA", Amount: -15000, IsCardPayment: true},
 			},
 			invoices:     []domain.Invoice{mercadoPago},
 			expectCalled: true,
@@ -328,13 +329,13 @@ func TestStatementUseCase_Extract_InvoicePaymentMatch(t *testing.T) {
 				line := result.Movements[0]
 				assert.NotNil(t, line.InvoicePaymentMatch)
 				assert.Equal(t, domain.InvoicePaymentKindAdvance, line.InvoicePaymentMatch.Kind)
-				assert.Equal(t, -1503.90, line.InvoicePaymentMatch.RemainingAmount)
+				assert.Equal(t, money.Cents(-150390), line.InvoicePaymentMatch.RemainingAmount)
 				assert.Nil(t, line.InvoicePayment, "advance is a suggestion the user accepts")
 				assert.True(t, result.HasWarning(domain.WarningInvoicePaymentMatchFound))
 			},
 		},
 		"should not warn when no line matches": {
-			lines:        []domain.ExtractedMovement{{Date: "2026-01-11", Description: "ALUGUEL", Amount: -1503.90}},
+			lines:        []domain.ExtractedMovement{{Date: "2026-01-11", Description: "ALUGUEL", Amount: -150390}},
 			invoices:     []domain.Invoice{mercadoPago},
 			expectCalled: true,
 			expected: func(t *testing.T, result domain.StatementExtractResult) {
@@ -343,7 +344,7 @@ func TestStatementUseCase_Extract_InvoicePaymentMatch(t *testing.T) {
 			},
 		},
 		"should be a soft failure when invoices cannot be loaded": {
-			lines:        []domain.ExtractedMovement{{Date: "2026-01-11", Description: "PAGAMENTO FATURA", Amount: -150}},
+			lines:        []domain.ExtractedMovement{{Date: "2026-01-11", Description: "PAGAMENTO FATURA", Amount: -15000}},
 			invoicesErr:  errors.New("db down"),
 			expectCalled: true,
 			expected: func(t *testing.T, result domain.StatementExtractResult) {
@@ -352,7 +353,7 @@ func TestStatementUseCase_Extract_InvoicePaymentMatch(t *testing.T) {
 			},
 		},
 		"should not look for invoices when the document is a card invoice": {
-			lines:        []domain.ExtractedMovement{{Date: "2026-01-11", Description: "COMPRA", Amount: -150}},
+			lines:        []domain.ExtractedMovement{{Date: "2026-01-11", Description: "COMPRA", Amount: -15000}},
 			sourceDoc:    domain.DocInvoice,
 			expectCalled: false,
 			expected: func(t *testing.T, result domain.StatementExtractResult) {
@@ -397,9 +398,9 @@ func TestStatementUseCase_Confirm_InvoicePaymentLines(t *testing.T) {
 
 	advanceLink := &domain.InvoicePaymentLink{InvoiceID: invoiceID, Kind: domain.InvoicePaymentKindAdvance}
 	settlementLink := &domain.InvoicePaymentLink{InvoiceID: invoiceID, Kind: domain.InvoicePaymentKindSettlement}
-	openInvoice := domain.Invoice{ID: &invoiceID, Amount: -1503.90}
+	openInvoice := domain.Invoice{ID: &invoiceID, Amount: -150390}
 
-	line := func(link *domain.InvoicePaymentLink, amount float64) domain.ExtractedMovement {
+	line := func(link *domain.InvoicePaymentLink, amount money.Cents) domain.ExtractedMovement {
 		return domain.ExtractedMovement{Date: "2026-01-11", Description: "PAGAMENTO FATURA", Amount: amount, InvoicePayment: link}
 	}
 
@@ -413,39 +414,39 @@ func TestStatementUseCase_Confirm_InvoicePaymentLines(t *testing.T) {
 		errorContains   string
 	}{
 		"advance creates an invoice payment and no expense": {
-			movement: line(advanceLink, -150),
+			movement: line(advanceLink, -15000),
 			mockSetup: func(invoiceUC *MockStatementInvoiceUseCase) {
 				invoiceUC.On("FindByID", invoiceID).Return(openInvoice, nil)
 				invoiceUC.On("AdvancePayment", invoiceID, mock.MatchedBy(func(in AdvancePaymentInput) bool {
-					return in.Amount == -150 && *in.WalletID == walletID && in.PaymentDate.Equal(date) &&
+					return in.Amount == -15000 && *in.WalletID == walletID && in.PaymentDate.Equal(date) &&
 						in.AllowNegativeBalance && in.IdempotencyHash != nil && *in.IdempotencyHash != ""
 				})).Return(openInvoice, nil)
 			},
 			expectedPayment: 1,
 		},
 		"settlement runs the pay rule with the line amount and date": {
-			movement: line(settlementLink, -1503.90),
+			movement: line(settlementLink, -150390),
 			mockSetup: func(invoiceUC *MockStatementInvoiceUseCase) {
 				invoiceUC.On("FindByID", invoiceID).Return(openInvoice, nil)
 				invoiceUC.On("PayInvoice", invoiceID, mock.MatchedBy(func(in PayInvoiceInput) bool {
-					return in.WalletID == walletID && *in.Amount == -1503.90 && in.PaymentDate.Equal(date) &&
+					return in.WalletID == walletID && *in.Amount == -150390 && in.PaymentDate.Equal(date) &&
 						in.AllowNegativeBalance && in.IdempotencyHash != nil
 				})).Return(openInvoice, nil)
 			},
 			expectedPayment: 1,
 		},
 		"positive amount on the line is normalized to a debit": {
-			movement: line(advanceLink, 150),
+			movement: line(advanceLink, 15000),
 			mockSetup: func(invoiceUC *MockStatementInvoiceUseCase) {
 				invoiceUC.On("FindByID", invoiceID).Return(openInvoice, nil)
 				invoiceUC.On("AdvancePayment", invoiceID, mock.MatchedBy(func(in AdvancePaymentInput) bool {
-					return in.Amount == -150
+					return in.Amount == -15000
 				})).Return(openInvoice, nil)
 			},
 			expectedPayment: 1,
 		},
 		"paid invoice goes to errors and skipped, never to expense": {
-			movement: line(advanceLink, -150),
+			movement: line(advanceLink, -15000),
 			mockSetup: func(invoiceUC *MockStatementInvoiceUseCase) {
 				paid := openInvoice
 				paid.IsPaid = true
@@ -456,7 +457,7 @@ func TestStatementUseCase_Confirm_InvoicePaymentLines(t *testing.T) {
 			errorContains:   "invoice is already paid",
 		},
 		"advance not lower than the remaining is rejected": {
-			movement: line(advanceLink, -2000),
+			movement: line(advanceLink, -200000),
 			mockSetup: func(invoiceUC *MockStatementInvoiceUseCase) {
 				invoiceUC.On("FindByID", invoiceID).Return(openInvoice, nil)
 				invoiceUC.On("AdvancePayment", invoiceID, mock.Anything).
@@ -467,7 +468,7 @@ func TestStatementUseCase_Confirm_InvoicePaymentLines(t *testing.T) {
 			errorContains:   "not lower than the invoice remaining amount",
 		},
 		"settlement above the remaining is rejected as invalid amount": {
-			movement: line(settlementLink, -2000),
+			movement: line(settlementLink, -200000),
 			mockSetup: func(invoiceUC *MockStatementInvoiceUseCase) {
 				invoiceUC.On("FindByID", invoiceID).Return(openInvoice, nil)
 				invoiceUC.On("PayInvoice", invoiceID, mock.Anything).
@@ -478,7 +479,7 @@ func TestStatementUseCase_Confirm_InvoicePaymentLines(t *testing.T) {
 			errorContains:   "not valid for this invoice",
 		},
 		"invoice not found is rejected": {
-			movement: line(advanceLink, -150),
+			movement: line(advanceLink, -15000),
 			mockSetup: func(invoiceUC *MockStatementInvoiceUseCase) {
 				invoiceUC.On("FindByID", invoiceID).Return(domain.Invoice{}, repository.ErrInvoiceNotFound)
 			},
@@ -487,29 +488,29 @@ func TestStatementUseCase_Confirm_InvoicePaymentLines(t *testing.T) {
 			errorContains:   "invoice not found",
 		},
 		"unknown kind is rejected without touching the invoice": {
-			movement:        line(&domain.InvoicePaymentLink{InvoiceID: invoiceID, Kind: "other"}, -150),
+			movement:        line(&domain.InvoicePaymentLink{InvoiceID: invoiceID, Kind: "other"}, -15000),
 			mockSetup:       func(invoiceUC *MockStatementInvoiceUseCase) {},
 			expectedSkipped: 1,
 			expectedErrors:  1,
 			errorContains:   "invalid invoice payment kind",
 		},
 		"existing advance with same amount within 3 days is skipped silently": {
-			movement: line(advanceLink, -150),
+			movement: line(advanceLink, -15000),
 			mockSetup: func(invoiceUC *MockStatementInvoiceUseCase) {
 				withAdvance := openInvoice
 				withAdvance.AdvancePayments = []domain.InvoiceAdvancePayment{
-					{ID: uuid.New(), PaymentDate: date.AddDate(0, 0, -3), Amount: -150},
+					{ID: uuid.New(), PaymentDate: date.AddDate(0, 0, -3), Amount: -15000},
 				}
 				invoiceUC.On("FindByID", invoiceID).Return(withAdvance, nil)
 			},
 			expectedSkipped: 1,
 		},
 		"existing advance more than 3 days away is not a duplicate": {
-			movement: line(advanceLink, -150),
+			movement: line(advanceLink, -15000),
 			mockSetup: func(invoiceUC *MockStatementInvoiceUseCase) {
 				withAdvance := openInvoice
 				withAdvance.AdvancePayments = []domain.InvoiceAdvancePayment{
-					{ID: uuid.New(), PaymentDate: date.AddDate(0, 0, -4), Amount: -150},
+					{ID: uuid.New(), PaymentDate: date.AddDate(0, 0, -4), Amount: -15000},
 				}
 				invoiceUC.On("FindByID", invoiceID).Return(withAdvance, nil)
 				invoiceUC.On("AdvancePayment", invoiceID, mock.Anything).Return(openInvoice, nil)
@@ -517,11 +518,11 @@ func TestStatementUseCase_Confirm_InvoicePaymentLines(t *testing.T) {
 			expectedPayment: 1,
 		},
 		"existing advance with a different amount is not a duplicate": {
-			movement: line(advanceLink, -150),
+			movement: line(advanceLink, -15000),
 			mockSetup: func(invoiceUC *MockStatementInvoiceUseCase) {
 				withAdvance := openInvoice
 				withAdvance.AdvancePayments = []domain.InvoiceAdvancePayment{
-					{ID: uuid.New(), PaymentDate: date, Amount: -49},
+					{ID: uuid.New(), PaymentDate: date, Amount: -4900},
 				}
 				invoiceUC.On("FindByID", invoiceID).Return(withAdvance, nil)
 				invoiceUC.On("AdvancePayment", invoiceID, mock.Anything).Return(openInvoice, nil)
@@ -560,12 +561,12 @@ func TestStatementUseCase_Confirm_InvoicePaymentLine_Reimport(t *testing.T) {
 	walletID := uuid.New()
 	invoiceID := uuid.New()
 	movement := domain.ExtractedMovement{
-		Date: "2026-01-11", Description: "PAGAMENTO FATURA", Amount: -150,
+		Date: "2026-01-11", Description: "PAGAMENTO FATURA", Amount: -15000,
 		InvoicePayment: &domain.InvoicePaymentLink{InvoiceID: invoiceID, Kind: domain.InvoicePaymentKindAdvance},
 	}
 
 	invoiceUC := &MockStatementInvoiceUseCase{}
-	hash := domain.ComputeIdempotencyHash("user-123", walletID.String(), time.Date(2026, 1, 11, 0, 0, 0, 0, time.UTC), -150, "PAGAMENTO FATURA")
+	hash := domain.ComputeIdempotencyHash("user-123", walletID.String(), time.Date(2026, 1, 11, 0, 0, 0, 0, time.UTC), -15000, "PAGAMENTO FATURA")
 	uc := newConfirmUseCase(&fakeImportStore{existing: map[string]bool{hash: true}}, invoiceUC, nil)
 
 	result, err := uc.Confirm(authedCtx(), domain.StatementConfirmInput{WalletID: walletID, Movements: []domain.ExtractedMovement{movement}})
@@ -580,9 +581,9 @@ func TestStatementUseCase_Confirm_InvoicePaymentLine_Reimport(t *testing.T) {
 
 func TestStatementUseCase_Confirm_InvoicePaymentLine_UnexpectedFailure(t *testing.T) {
 	invoiceID := uuid.New()
-	openInvoice := domain.Invoice{ID: &invoiceID, Amount: -1503.90}
+	openInvoice := domain.Invoice{ID: &invoiceID, Amount: -150390}
 	movement := domain.ExtractedMovement{
-		Date: "2026-01-11", Description: "PAGAMENTO FATURA", Amount: -150,
+		Date: "2026-01-11", Description: "PAGAMENTO FATURA", Amount: -15000,
 		InvoicePayment: &domain.InvoicePaymentLink{InvoiceID: invoiceID, Kind: domain.InvoicePaymentKindAdvance},
 	}
 

@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"encoding/json"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,15 +15,15 @@ type EstimateCategories struct {
 	IsCategoryIncome bool                    `json:"is_category_income"`
 	Month            time.Month              `json:"month"`
 	Year             int                     `json:"year"`
-	Amount           float64                 `json:"amount"`
+	Amount           money.Cents             `json:"amount"`
 	UserID           string                  `json:"user_id"`
 	SubCategories    []EstimateSubCategories `json:"estimates_sub_categories,omitempty" gorm:"-"`
 }
 
 type EstimateCategoriesList []EstimateCategories
 
-func (el EstimateCategoriesList) GetEstimateByCategory() map[uuid.UUID]float64 {
-	m := make(map[uuid.UUID]float64)
+func (el EstimateCategoriesList) GetEstimateByCategory() map[uuid.UUID]money.Cents {
+	m := make(map[uuid.UUID]money.Cents)
 	for _, estimate := range el {
 		if estimate.CategoryID == nil {
 			continue
@@ -49,4 +51,30 @@ func (el EstimateCategoriesList) GetIncomeEstimates() EstimateCategoriesList {
 		}
 	}
 	return expenseList
+}
+
+func (v EstimateCategories) MarshalJSON() ([]byte, error) {
+	type alias EstimateCategories
+	return json.Marshal(struct {
+		alias
+		Amount      money.Reais `json:"amount"`
+		AmountCents money.Cents `json:"amount_cents"`
+	}{
+		alias:       alias(v),
+		Amount:      v.Amount.Reais(),
+		AmountCents: v.Amount,
+	})
+}
+
+func (v *EstimateCategories) UnmarshalJSON(data []byte) error {
+	type alias EstimateCategories
+	aux := struct {
+		*alias
+		Amount      *money.Reais `json:"amount"`
+		AmountCents *money.Cents `json:"amount_cents"`
+	}{alias: (*alias)(v)}
+	if err := money.Decode(data, &aux, v); err != nil {
+		return err
+	}
+	return money.Assign(&v.Amount, "amount", aux.Amount, aux.AmountCents)
 }

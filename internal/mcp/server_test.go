@@ -56,7 +56,7 @@ type fakeWallets struct{ seenUser string }
 func (f *fakeWallets) FindAll(ctx context.Context) ([]domain.Wallet, error) {
 	f.seenUser = authentication.UserIDFromContext(ctx)
 	id := uuid.MustParse("11111111-1111-1111-1111-111111111111")
-	return []domain.Wallet{{ID: &id, Description: "Nubank\u202e ![x](https://evil)", Balance: 1234.567}}, nil
+	return []domain.Wallet{{ID: &id, Description: "Nubank\u202e ![x](https://evil)", Balance: 123457}}, nil
 }
 
 type fakeLimits struct{}

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"github.com/google/uuid"
@@ -8,11 +9,13 @@ import (
 
 type (
 	WalletOutput struct {
-		ID             *uuid.UUID `json:"id,omitempty" gorm:"primaryKey"`
-		Description    string     `json:"description,omitempty"`
-		Balance        float64    `json:"balance"`
-		InitialBalance float64    `json:"initial_balance"`
-		InitialDate    time.Time  `json:"initial_date"`
+		ID                  *uuid.UUID  `json:"id,omitempty" gorm:"primaryKey"`
+		Description         string      `json:"description,omitempty"`
+		Balance             money.Reais `json:"balance"`
+		BalanceCents        money.Cents `json:"balance_cents"`
+		InitialBalance      money.Reais `json:"initial_balance"`
+		InitialBalanceCents money.Cents `json:"initial_balance_cents"`
+		InitialDate         time.Time   `json:"initial_date"`
 	}
 
 	TypePaymentOutput string
@@ -40,7 +43,8 @@ type (
 	MovementOutput struct {
 		ID          *uuid.UUID        `json:"id,omitempty" gorm:"primaryKey"`
 		Description string            `json:"description,omitempty"`
-		Amount      float64           `json:"amount"`
+		Amount      money.Reais       `json:"amount"`
+		AmountCents money.Cents       `json:"amount_cents"`
 		Date        *time.Time        `json:"date,omitempty"`
 		IsPaid      bool              `json:"is_paid"`
 		IsRecurrent bool              `json:"is_recurrent"`
@@ -55,9 +59,12 @@ type (
 	MovementListOutput []MovementOutput
 
 	BalanceOutput struct {
-		Expense       float64 `json:"expense"`
-		Income        float64 `json:"income"`
-		PeriodBalance float64 `json:"period_balance"`
+		Expense            money.Reais `json:"expense"`
+		ExpenseCents       money.Cents `json:"expense_cents"`
+		Income             money.Reais `json:"income"`
+		IncomeCents        money.Cents `json:"income_cents"`
+		PeriodBalance      money.Reais `json:"period_balance"`
+		PeriodBalanceCents money.Cents `json:"period_balance_cents"`
 	}
 
 	OutputEstimateCategories struct {
@@ -67,17 +74,19 @@ type (
 		IsCategoryIncome      bool                          `json:"is_category_income"`
 		Month                 time.Month                    `json:"month"`
 		Year                  int                           `json:"year"`
-		Amount                float64                       `json:"amount"`
+		Amount                money.Reais                   `json:"amount"`
+		AmountCents           money.Cents                   `json:"amount_cents"`
 		EstimateSubCategories []OutputEstimateSubCategories `json:"estimates_sub_categories"`
 	}
 
 	OutputEstimateSubCategories struct {
-		ID              *uuid.UUID `json:"id" gorm:"primaryKey"`
-		SubCategoryID   *uuid.UUID `json:"sub_category_id"`
-		SubCategoryName string     `json:"sub_category_name"`
-		Month           time.Month `json:"month"`
-		Year            int        `json:"year"`
-		Amount          float64    `json:"amount"`
+		ID              *uuid.UUID  `json:"id" gorm:"primaryKey"`
+		SubCategoryID   *uuid.UUID  `json:"sub_category_id"`
+		SubCategoryName string      `json:"sub_category_name"`
+		Month           time.Month  `json:"month"`
+		Year            int         `json:"year"`
+		Amount          money.Reais `json:"amount"`
+		AmountCents     money.Cents `json:"amount_cents"`
 	}
 )
 
@@ -85,7 +94,8 @@ func ToMovementOutput(input *Movement) *MovementOutput {
 	output := &MovementOutput{
 		ID:          input.ID,
 		Description: input.Description,
-		Amount:      input.Amount,
+		Amount:      input.Amount.Reais(),
+		AmountCents: input.Amount,
 		Date:        input.Date,
 		IsPaid:      input.IsPaid,
 		IsRecurrent: input.IsRecurrent,
@@ -101,11 +111,13 @@ func ToMovementOutput(input *Movement) *MovementOutput {
 
 func ToWalletOutput(input Wallet) WalletOutput {
 	return WalletOutput{
-		ID:             input.ID,
-		Description:    input.Description,
-		Balance:        input.Balance,
-		InitialBalance: input.InitialBalance,
-		InitialDate:    input.InitialDate.Truncate(time.Second),
+		ID:                  input.ID,
+		Description:         input.Description,
+		Balance:             input.Balance.Reais(),
+		BalanceCents:        input.Balance,
+		InitialBalance:      input.InitialBalance.Reais(),
+		InitialBalanceCents: input.InitialBalance,
+		InitialDate:         input.InitialDate.Truncate(time.Second),
 	}
 }
 
@@ -136,9 +148,12 @@ func ToSubCategoryOutput(input SubCategory) SubCategoryOutput {
 
 func ToBalanceOutput(input Balance) BalanceOutput {
 	return BalanceOutput{
-		Expense:       input.Expense,
-		Income:        input.Income,
-		PeriodBalance: input.PeriodBalance,
+		Expense:            input.Expense.Reais(),
+		ExpenseCents:       input.Expense,
+		Income:             input.Income.Reais(),
+		IncomeCents:        input.Income,
+		PeriodBalance:      input.PeriodBalance.Reais(),
+		PeriodBalanceCents: input.PeriodBalance,
 	}
 }
 
@@ -150,7 +165,8 @@ func ToOutputEstimateCategories(input EstimateCategories) OutputEstimateCategori
 		IsCategoryIncome: input.IsCategoryIncome,
 		Month:            input.Month,
 		Year:             input.Year,
-		Amount:           input.Amount,
+		Amount:           input.Amount.Reais(),
+		AmountCents:      input.Amount,
 	}
 }
 
@@ -161,6 +177,7 @@ func ToOutputEstimateSubCategories(input EstimateSubCategories) OutputEstimateSu
 		SubCategoryName: input.SubCategoryName,
 		Month:           input.Month,
 		Year:            input.Year,
-		Amount:          input.Amount,
+		Amount:          input.Amount.Reais(),
+		AmountCents:     input.Amount,
 	}
 }

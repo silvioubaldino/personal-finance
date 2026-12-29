@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"personal-finance/internal/domain/money"
 
 	"personal-finance/internal/domain"
 
@@ -16,7 +17,7 @@ type WalletRepository interface {
 	FindAll(ctx context.Context) ([]domain.Wallet, error)
 	FindByID(ctx context.Context, ID *uuid.UUID) (domain.Wallet, error)
 	Update(ctx context.Context, wallet domain.Wallet) (domain.Wallet, error)
-	AddBalance(ctx context.Context, tx *gorm.DB, walletID *uuid.UUID, delta float64) error
+	AddBalance(ctx context.Context, tx *gorm.DB, walletID *uuid.UUID, delta money.Cents) error
 	Delete(ctx context.Context, ID *uuid.UUID) error
 	RecalculateBalance(ctx context.Context, walletID *uuid.UUID) error
 }

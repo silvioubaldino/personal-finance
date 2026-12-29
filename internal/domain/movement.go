@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"encoding/json"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"github.com/google/uuid"
@@ -10,7 +12,7 @@ type (
 	Movement struct {
 		ID              *uuid.UUID          `json:"id,omitempty" gorm:"primaryKey"`
 		Description     string              `json:"description,omitempty"`
-		Amount          float64             `json:"amount"`
+		Amount          money.Cents         `json:"amount"`
 		Date            *time.Time          `json:"date"`
 		UserID          string              `json:"user_id"`
 		IsPaid          bool                `json:"is_paid"`
@@ -93,8 +95,8 @@ func (ml MovementList) GetOperationalMovements() MovementList {
 	return operational
 }
 
-func (ml MovementList) GetSumByCategory() map[uuid.UUID]float64 {
-	m := make(map[uuid.UUID]float64)
+func (ml MovementList) GetSumByCategory() map[uuid.UUID]money.Cents {
+	m := make(map[uuid.UUID]money.Cents)
 	for _, movement := range ml {
 		if movement.CategoryID == nil {
 			continue
@@ -104,7 +106,7 @@ func (ml MovementList) GetSumByCategory() map[uuid.UUID]float64 {
 	return m
 }
 
-func (m Movement) ReverseAmount() float64 {
+func (m Movement) ReverseAmount() money.Cents {
 	return -m.Amount
 }
 
@@ -164,4 +166,30 @@ func (m Movement) GenerateInstallmentMovements() MovementList {
 	}
 
 	return movements
+}
+
+func (v Movement) MarshalJSON() ([]byte, error) {
+	type alias Movement
+	return json.Marshal(struct {
+		alias
+		Amount      money.Reais `json:"amount"`
+		AmountCents money.Cents `json:"amount_cents"`
+	}{
+		alias:       alias(v),
+		Amount:      v.Amount.Reais(),
+		AmountCents: v.Amount,
+	})
+}
+
+func (v *Movement) UnmarshalJSON(data []byte) error {
+	type alias Movement
+	aux := struct {
+		*alias
+		Amount      *money.Reais `json:"amount"`
+		AmountCents *money.Cents `json:"amount_cents"`
+	}{alias: (*alias)(v)}
+	if err := money.Decode(data, &aux, v); err != nil {
+		return err
+	}
+	return money.Assign(&v.Amount, "amount", aux.Amount, aux.AmountCents)
 }

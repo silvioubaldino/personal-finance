@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"personal-finance/internal/domain/money"
 	"slices"
 
 	"personal-finance/internal/domain"
@@ -14,7 +15,7 @@ import (
 
 type (
 	walletBalanceAdder interface {
-		AddBalance(ctx context.Context, tx *gorm.DB, walletID *uuid.UUID, delta float64) error
+		AddBalance(ctx context.Context, tx *gorm.DB, walletID *uuid.UUID, delta money.Cents) error
 	}
 
 	invoiceLocker interface {
@@ -22,15 +23,15 @@ type (
 	}
 
 	invoiceAmountAdder interface {
-		AddAmount(ctx context.Context, tx *gorm.DB, id uuid.UUID, delta float64) (domain.Invoice, error)
+		AddAmount(ctx context.Context, tx *gorm.DB, id uuid.UUID, delta money.Cents) (domain.Invoice, error)
 	}
 
 	creditLimitAdder interface {
-		UpdateLimitDelta(ctx context.Context, tx *gorm.DB, id uuid.UUID, delta float64) (domain.CreditCard, error)
+		UpdateLimitDelta(ctx context.Context, tx *gorm.DB, id uuid.UUID, delta money.Cents) (domain.CreditCard, error)
 	}
 )
 
-type deltaSet map[uuid.UUID]float64
+type deltaSet map[uuid.UUID]money.Cents
 
 func (d deltaSet) sortedIDs() []uuid.UUID {
 	ids := make([]uuid.UUID, 0, len(d))

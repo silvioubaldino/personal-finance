@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"personal-finance/internal/domain/money"
 	"strconv"
 
 	"personal-finance/internal/domain"
@@ -18,8 +19,8 @@ type (
 		FindSummary(ctx context.Context, month int, year int) (domain.EstimateSummary, error)
 		AddEstimateCategory(ctx context.Context, category domain.EstimateCategories) (domain.EstimateCategories, error)
 		AddEstimateSubCategory(ctx context.Context, subEstimate domain.EstimateSubCategories) (domain.EstimateSubCategories, error)
-		UpdateEstimateCategoryAmount(ctx context.Context, id *uuid.UUID, amount float64) (domain.EstimateCategories, error)
-		UpdateEstimateSubCategoryAmount(ctx context.Context, id *uuid.UUID, amount float64) (domain.EstimateSubCategories, error)
+		UpdateEstimateCategoryAmount(ctx context.Context, id *uuid.UUID, amount money.Cents) (domain.EstimateCategories, error)
+		UpdateEstimateSubCategoryAmount(ctx context.Context, id *uuid.UUID, amount money.Cents) (domain.EstimateSubCategories, error)
 		DeleteEstimateCategory(ctx context.Context, id *uuid.UUID) error
 		DeleteEstimateSubCategory(ctx context.Context, id *uuid.UUID) error
 	}
@@ -144,9 +145,7 @@ func (h EstimateHandler) UpdateEstimateCategoryAmount() gin.HandlerFunc {
 			return
 		}
 
-		var body struct {
-			Amount float64 `json:"amount"`
-		}
+		var body estimateAmountRequest
 		if err := c.ShouldBindJSON(&body); err != nil {
 			HandleErr(c, ctx, domain.WrapInvalidInput(err, "invalid json body"))
 			return
@@ -171,9 +170,7 @@ func (h EstimateHandler) UpdateEstimateSubCategoryAmount() gin.HandlerFunc {
 			return
 		}
 
-		var body struct {
-			Amount float64 `json:"amount"`
-		}
+		var body estimateAmountRequest
 		if err := c.ShouldBindJSON(&body); err != nil {
 			HandleErr(c, ctx, domain.WrapInvalidInput(err, "invalid json body"))
 			return
