@@ -13,6 +13,8 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+## Release - v1.30.0 - 28-12-2026
+
 - Fixed the AI assistant turning credit card refunds into purchases when editing them, which changed the invoice total and card limit; refunds now show as income when read [PR#277](https://github.com/silvioubaldino/personal-finance/pull/277)
 - Fixed money amounts gaining extra decimal places when balances, invoices and credit limits are updated [PR#276](https://github.com/silvioubaldino/personal-finance/pull/276)
 - Fixed import categories contradicting the line direction: invoice refunds now stay in expense categories, in the app and the AI assistant, and `classify` accepts `source_type` to filter suggestions [PR#275](https://github.com/silvioubaldino/personal-finance/pull/275)
