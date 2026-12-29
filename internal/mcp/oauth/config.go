@@ -35,7 +35,13 @@ func (c Config) OriginAllowed(origin string) bool {
 	return c.WebAppURL != "" && origin == c.WebAppURL
 }
 
-func (c Config) Resource() string { return c.PublicBaseURL + "/mcp" }
+const resourcePath = "/mcp"
+
+func (c Config) Resource() string { return c.PublicBaseURL + resourcePath }
+
+// issuerOf recupera o issuer a partir do resource gravado no pedido. A decisão é atendida pela api
+// normal, que não tem a config do servidor MCP (nem garantia de MCP_PUBLIC_BASE_URL).
+func issuerOf(resource string) string { return strings.TrimSuffix(resource, resourcePath) }
 
 func (c Config) ResourceMetadataURL() string {
 	return c.PublicBaseURL + "/.well-known/oauth-protected-resource"
