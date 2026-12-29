@@ -303,3 +303,63 @@ func TestIntegration_Import_InvoiceAboveLimitWarnsAndCommits(t *testing.T) {
 	assert.Equal(t, "invalid_input", manual.Code)
 	assert.Contains(t, manual.Message, "limite disponível do cartão insuficiente")
 }
+
+func TestIntegration_Import_InvoiceRefundInExpenseCategory(t *testing.T) {
+	f := newWFix(t)
+	token := f.connect(wUser, "finance:read", "finance:write")
+
+	prep := f.invoiceImport(token, nil, f.invLine("ESTORNO MERCADO", 40, "is_income", true, "category_id", f.catFood.String()))
+
+	require.False(t, prep.IsError, prep.Message)
+	assert.Equal(t, []string{"Entrada R$ 40,00 · Alimentação"}, changeAfters(prep))
+
+	res := f.confirm(token, prep)
+
+	require.False(t, res.IsError, res.Message)
+	assert.Equal(t, int64(1), f.count(`SELECT COUNT(*) FROM movements WHERE user_id = ? AND amount = 40 AND category_id = ?`, wUser, f.catFood))
+	assert.InDelta(t, 5040, f.cardLimit(), 0.001)
+}
+
+func TestIntegration_Import_InvoiceRejectsIncomeCategory(t *testing.T) {
+	f := newWFix(t)
+	token := f.connect(wUser, "finance:read", "finance:write")
+
+	tests := map[string]struct {
+		isIncome bool
+	}{
+		"should reject an income category when the line is a refund":   {isIncome: true},
+		"should reject an income category when the line is a purchase": {isIncome: false},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			line := f.invLine("LINHA", 10, "is_income", tc.isIncome, "category_id", f.catSalary.String())
+
+			// Act
+			res := f.invoiceImport(token, nil, line)
+
+			// Assert
+			assert.True(t, res.IsError)
+			assert.Equal(t, "invalid_input", res.Code, res.Message)
+			assert.Contains(t, res.Message, "na fatura, category_id deve ser de despesa")
+		})
+	}
+}
+
+func TestIntegration_Import_InvoiceRefundCategoryFromHistory(t *testing.T) {
+	f := newWFix(t)
+	token := f.connect(wUser, "finance:read", "finance:write")
+	history := `INSERT INTO movements(id, description, amount, date, wallet_id, category_id, user_id, is_paid, type_payment)
+		VALUES (gen_random_uuid(), ?, -12, ?, ?, ?, ?, true, 'debit')`
+	f.exec(history, "Loja Despesa", f.yesterday, f.w1, f.catFood, wUser)
+	f.exec(history, "Loja Receita", f.yesterday, f.w1, f.catSalary, wUser)
+
+	prep := f.invoiceImport(token, nil,
+		f.invLine("LOJA DESPESA", 10, "is_income", true),
+		f.invLine("LOJA RECEITA", 20, "is_income", true),
+		f.invLine("LOJA NOVA", 30, "is_income", true),
+	)
+
+	require.False(t, prep.IsError, prep.Message)
+	assert.Equal(t, []string{"Entrada R$ 10,00 · Alimentação", "Entrada R$ 20,00 · Sem categoria", "Entrada R$ 30,00 · Sem categoria"}, changeAfters(prep))
+}

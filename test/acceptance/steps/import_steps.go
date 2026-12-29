@@ -139,7 +139,8 @@ func classify(w *world.World) error {
 	if len(w.Import.Payload) == 0 {
 		return nil
 	}
-	resp, err := w.Act(http.MethodPost, "/v2/statements/classify", map[string]any{"movements": w.Import.Payload})
+	resp, err := w.Act(http.MethodPost, "/v2/statements/classify",
+		map[string]any{"source_type": w.Import.Kind, "movements": w.Import.Payload})
 	if err != nil {
 		return err
 	}

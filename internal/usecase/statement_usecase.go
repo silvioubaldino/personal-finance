@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -203,13 +204,15 @@ func (u *StatementUseCase) Extract(
 func (u *StatementUseCase) ApplyImportRules(ctx context.Context, result *domain.StatementExtractResult, creditCardID *uuid.UUID) {
 	// Itens que não pertencem à fatura (camadas 2 e 3 do AYD-004): marca o
 	// pagamento da fatura anterior e confere a soma contra o total declarado.
-	u.markItemsNotBelongingToInvoice(ctx, result, creditCardID)
+	mismatch := u.markItemsNotBelongingToInvoice(ctx, result, creditCardID)
 
 	u.suggestInvoicePaymentMatches(ctx, result)
 
 	// Enriquecimentos que dependem do cartão de destino (Fase 6): competência
 	// futura e vínculo com séries de parcelas já registradas.
 	u.enrichInvoiceExtraction(ctx, result, creditCardID)
+
+	appendPossibleSignErrorWarning(result, mismatch)
 }
 
 func (u *StatementUseCase) SuggestCategoryFromHistory(ctx context.Context, description string) (*uuid.UUID, *uuid.UUID, error) {
@@ -232,9 +235,9 @@ func (u *StatementUseCase) markItemsNotBelongingToInvoice(
 	ctx context.Context,
 	result *domain.StatementExtractResult,
 	creditCardID *uuid.UUID,
-) {
+) *totalMismatch {
 	if result.DocumentType != domain.DocInvoice {
-		return
+		return nil
 	}
 
 	paymentIdx := markInvoicePaymentLines(ctx, result.Movements, u.previousInvoicePaidAmount(ctx, result, creditCardID))
@@ -263,7 +266,7 @@ func (u *StatementUseCase) markItemsNotBelongingToInvoice(
 		})
 	}
 
-	appendTotalMismatchWarning(ctx, result)
+	return appendTotalMismatchWarning(ctx, result)
 }
 
 // previousInvoicePaidAmount devolve, em módulo, quanto foi pago da fatura anterior à
@@ -401,9 +404,9 @@ func markInvoicePaymentLines(
 // Compara **módulos**: o modelo é inconsistente no sinal do total (já devolveu
 // "6035.06" positivo para uma fatura de itens negativos), e o que se quer checar
 // aqui é se o conjunto de linhas extraídas está completo — não o sinal.
-func appendTotalMismatchWarning(ctx context.Context, result *domain.StatementExtractResult) {
+func appendTotalMismatchWarning(ctx context.Context, result *domain.StatementExtractResult) *totalMismatch {
 	if result.InvoiceMeta == nil || result.InvoiceMeta.TotalAmount == nil {
-		return
+		return nil
 	}
 
 	var sum float64
@@ -416,7 +419,7 @@ func appendTotalMismatchWarning(ctx context.Context, result *domain.StatementExt
 
 	declared := *result.InvoiceMeta.TotalAmount
 	if domain.InvoiceTotalReconciles(sum, declared) {
-		return
+		return nil
 	}
 
 	log.WarnContext(ctx, "extract: soma dos itens diverge do total da fatura",
@@ -427,6 +430,31 @@ func appendTotalMismatchWarning(ctx context.Context, result *domain.StatementExt
 		Type:     domain.WarningTotalAmountMismatch,
 		Expected: strconv.FormatFloat(declared, 'f', 2, 64),
 		Detected: strconv.FormatFloat(sum, 'f', 2, 64),
+	})
+	return &totalMismatch{sum: sum, declared: declared}
+}
+
+type totalMismatch struct {
+	sum      float64
+	declared float64
+}
+
+func appendPossibleSignErrorWarning(result *domain.StatementExtractResult, mismatch *totalMismatch) {
+	if mismatch == nil {
+		return
+	}
+
+	index, ok := domain.PossibleSignErrorIndex(result.Movements, mismatch.sum, mismatch.declared)
+	if !ok {
+		return
+	}
+
+	amount := result.Movements[index].Amount
+	result.Warnings = append(result.Warnings, domain.ExtractWarning{
+		Type:          domain.WarningPossibleSignError,
+		MovementIndex: &index,
+		Expected:      strconv.FormatFloat(-amount, 'f', 2, 64),
+		Detected:      strconv.FormatFloat(amount, 'f', 2, 64),
 	})
 }
 
@@ -660,6 +688,15 @@ func (u *StatementUseCase) Classify(ctx context.Context, input domain.StatementC
 		)
 	}
 
+	switch input.SourceType {
+	case "", domain.DocStatement, domain.DocInvoice:
+	default:
+		return domain.StatementClassifyResult{}, domain.WrapInvalidInput(
+			domain.New("source_type must be statement or invoice"),
+			"validate input",
+		)
+	}
+
 	categories, err := u.categoryRepo.FindAll(ctx)
 	if err != nil {
 		return domain.StatementClassifyResult{}, fmt.Errorf("fetch categories: %w", err)
@@ -676,7 +713,7 @@ func (u *StatementUseCase) Classify(ctx context.Context, input domain.StatementC
 			continue
 		}
 
-		if catID != nil {
+		if catID != nil && allowsCategory(input.SourceType, m.Amount, catID, categories) {
 			suggestions[i] = domain.CategorySuggestion{
 				Description:   m.Description,
 				CategoryID:    catID,
@@ -696,7 +733,7 @@ func (u *StatementUseCase) Classify(ctx context.Context, input domain.StatementC
 			toClassify[j] = input.Movements[idx]
 		}
 
-		aiSuggestions, err := u.classificationGateway.ClassifyMovements(ctx, toClassify, categories)
+		aiSuggestions, err := u.classificationGateway.ClassifyMovements(ctx, toClassify, offeredCategories(input.SourceType, categories))
 		if err != nil {
 			// Non-fatal: return what we have from history, AI slots remain zero-value
 			return domain.StatementClassifyResult{Suggestions: suggestions}, nil
@@ -704,12 +741,44 @@ func (u *StatementUseCase) Classify(ctx context.Context, input domain.StatementC
 
 		for j, idx := range needsAI {
 			if j < len(aiSuggestions) {
-				suggestions[idx] = aiSuggestions[j]
+				suggestions[idx] = compatibleSuggestion(input.SourceType, input.Movements[idx], aiSuggestions[j], categories)
 			}
 		}
 	}
 
 	return domain.StatementClassifyResult{Suggestions: suggestions}, nil
+}
+
+func allowsCategory(sourceType domain.DocumentType, amount float64, categoryID *uuid.UUID, categories []domain.Category) bool {
+	if sourceType == "" {
+		return true
+	}
+	if categoryID == nil {
+		return false
+	}
+	isIncome := sourceType == domain.DocStatement && amount > 0
+	return slices.ContainsFunc(categories, func(c domain.Category) bool {
+		return c.ID != nil && *c.ID == *categoryID && c.IsIncome == isIncome
+	})
+}
+
+func offeredCategories(sourceType domain.DocumentType, categories []domain.Category) []domain.Category {
+	if sourceType != domain.DocInvoice {
+		return categories
+	}
+	return slices.DeleteFunc(slices.Clone(categories), func(c domain.Category) bool { return c.IsIncome })
+}
+
+func compatibleSuggestion(
+	sourceType domain.DocumentType,
+	movement domain.ExtractedMovement,
+	suggestion domain.CategorySuggestion,
+	categories []domain.Category,
+) domain.CategorySuggestion {
+	if allowsCategory(sourceType, movement.Amount, suggestion.CategoryID, categories) {
+		return suggestion
+	}
+	return domain.CategorySuggestion{Description: movement.Description, Source: "ai"}
 }
 
 func hashValidLines(userID, scopeKey string, dates []time.Time, amounts []float64, descriptions []string, valid []bool) []string {

@@ -1935,7 +1935,7 @@
                   "type": "number"
                 },
                 "category_id": {
-                  "description": "UUID de list_categories; deixe vazio salvo se o usuário escolheu: o app usa o histórico dele",
+                  "description": "UUID de list_categories, sempre categoria de despesa, também em estorno; deixe vazio salvo se o usuário escolheu: o app usa o histórico dele",
                   "type": "string"
                 },
                 "date": {
@@ -2108,13 +2108,14 @@
         "additionalProperties": false,
         "properties": {
           "amount": {
-            "description": "novo valor positivo em BRL; o sentido vem da categoria",
+            "description": "novo valor positivo em BRL; em item do cartão mantém o sentido (compra ou estorno); nos demais, o sentido vem da categoria",
             "type": [
               "null",
               "number"
             ]
           },
           "category_id": {
+            "description": "nova categoria; em item do cartão, só categoria de despesa",
             "type": "string"
           },
           "date": {
