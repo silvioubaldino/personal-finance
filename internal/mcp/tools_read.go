@@ -95,12 +95,19 @@ func (d Deps) walletOut(w domain.Wallet) WalletOut {
 	return WalletOut{ID: idStr(w.ID), Name: Sanitize(w.Description, MaxDescription), Balance: money(w.Balance), AppURL: d.appURL("/wallets")}
 }
 
+func movementIsIncome(m domain.Movement) bool {
+	if m.IsCreditCardMovement() || m.CategoryID == nil {
+		return m.Amount > 0
+	}
+	return m.Category.IsIncome
+}
+
 func (d Deps) movementOut(m domain.Movement) MovementOut {
 	out := MovementOut{
 		ID:              idStr(m.ID),
 		Description:     Sanitize(m.Description, MaxDescription),
 		Amount:          money(math.Abs(m.Amount)),
-		IsIncome:        m.Category.IsIncome,
+		IsIncome:        movementIsIncome(m),
 		Date:            dateStr(m.Date),
 		IsPaid:          m.IsPaid,
 		TypePayment:     string(m.TypePayment),
@@ -111,9 +118,6 @@ func (d Deps) movementOut(m domain.Movement) MovementOut {
 		SubcategoryName: Sanitize(m.SubCategory.Description, MaxDescription),
 		IsRecurrent:     m.IsRecurrent || m.RecurrentID != nil,
 		AppURL:          d.appURL("/dashboard"),
-	}
-	if m.CategoryID == nil {
-		out.IsIncome = m.Amount > 0
 	}
 	if cc := m.CreditCardInfo; cc != nil {
 		out.CreditCardID = idStr(cc.CreditCardID)
