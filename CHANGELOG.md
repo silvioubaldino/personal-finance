@@ -13,6 +13,8 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+- Fixed ChatGPT being unable to connect: OAuth authorization responses now identify the issuer [PR#281](https://github.com/silvioubaldino/personal-finance/pull/281)
+
 ## Release - v1.31.0 - 28-12-2026
 
 - Added integer cents (`_cents`) next to every money field in requests and responses; amounts in reais now have at most 2 decimal places [PR#278](https://github.com/silvioubaldino/personal-finance/pull/278)
