@@ -8,19 +8,13 @@ import (
 	"personal-finance/internal/bootstrap/environment"
 	"personal-finance/internal/bootstrap/registry"
 	"personal-finance/internal/bootstrap/statement"
-	balanceApi "personal-finance/internal/domain/balance/api"
-	balanceService "personal-finance/internal/domain/balance/service"
 	categApi "personal-finance/internal/domain/category/api"
 	categRepository "personal-finance/internal/domain/category/repository"
 	categService "personal-finance/internal/domain/category/service"
-	estimateApi "personal-finance/internal/domain/estimate/api"
-	estimateRepository "personal-finance/internal/domain/estimate/repository"
-	estimateService "personal-finance/internal/domain/estimate/service"
 	movementApi "personal-finance/internal/domain/movement/api"
 	movementRepository "personal-finance/internal/domain/movement/repository"
 	movementService "personal-finance/internal/domain/movement/service"
 	recurrentRepository "personal-finance/internal/domain/recurrentmovement/repository"
-	subCategoryApi "personal-finance/internal/domain/subcategory/api"
 	subCategoryRepository "personal-finance/internal/domain/subcategory/repository"
 	walletApi "personal-finance/internal/domain/wallet/api"
 	walletRepository "personal-finance/internal/domain/wallet/repository"
@@ -114,8 +108,7 @@ func setupLegacyComponents(r *gin.Engine, db *gorm.DB) {
 	categApi.NewCategoryHandlers(r, categoryService)
 
 	walletRepo := walletRepository.NewPgRepository(db)
-	walletLimitsValidator := registry.NewRegistry(db).GetPlanLimitsValidator()
-	walletService := walletService.NewWalletService(walletRepo, walletLimitsValidator)
+	walletService := walletService.NewWalletService(walletRepo)
 	walletApi.NewWalletHandlers(r, walletService)
 
 	recurrentRepo := recurrentRepository.NewRecurrentRepository(db)
@@ -123,15 +116,6 @@ func setupLegacyComponents(r *gin.Engine, db *gorm.DB) {
 	movementRepo := movementRepository.NewPgRepository(db, walletRepo, recurrentRepo)
 
 	subCategoryRepo := subCategoryRepository.NewPgRepository(db)
-	subCategoryApi.NewSubCategoryHandlers(r, subCategoryRepo)
-
-	estimateRepo := estimateRepository.NewPgRepository(db, subCategoryRepo)
-	estimateService := estimateService.NewEstimateService(estimateRepo)
-	estimateApi.NewBalanceHandlers(r, estimateService)
-
-	balanceService := balanceService.NewBalanceService(movementRepo, estimateRepo)
-	balanceApi.NewBalanceHandlers(r, balanceService)
-
 	movementService := movementService.NewMovementService(movementRepo, subCategoryRepo, recurrentRepo)
 	movementApi.NewMovementHandlers(r, movementService)
 }

@@ -29,10 +29,7 @@ func NewMovementHandlers(r *gin.Engine, srv service.Movement) {
 	movementGroup.POST("/:id/pay", handler.Pay())
 	movementGroup.POST("/:id/pay/revert", handler.RevertPay())
 	movementGroup.PUT("/:id", handler.Update())
-	movementGroup.PUT("/:id/all-next", handler.UpdateAllNext())
 	movementGroup.DELETE("/:id", handler.Delete())
-	movementGroup.DELETE("/:id/all-next", handler.DeleteAllNext())
-	movementGroup.GET("/period", handler.FindByPeriod())
 }
 
 func (h handler) AddSimple() gin.HandlerFunc {
@@ -52,46 +49,6 @@ func (h handler) AddSimple() gin.HandlerFunc {
 		}
 
 		c.JSON(http.StatusCreated, model.ToMovementOutput(&savedMovement))
-	}
-}
-
-func (h handler) FindByPeriod() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		var period model.Period
-		var err error
-		if fromString := c.Query("from"); fromString != "" {
-			period.From, err = time.Parse("2006-01-02", fromString)
-			if err != nil {
-				c.JSON(http.StatusInternalServerError, err.Error())
-				return
-			}
-		}
-		if toString := c.Query("to"); toString != "" {
-			period.To, err = time.Parse("2006-01-02", toString)
-			if err != nil {
-				c.JSON(http.StatusInternalServerError, err.Error())
-				return
-			}
-		}
-
-		err = period.Validate()
-		if err != nil {
-			c.JSON(http.StatusBadRequest, fmt.Sprintf("period invalid: %s", err.Error()))
-			return
-		}
-
-		movements, err := h.service.FindByPeriod(c.Request.Context(), period)
-		if err != nil {
-			c.JSON(http.StatusNotFound, err.Error())
-			return
-		}
-
-		outputMovement := make([]model.MovementOutput, len(movements))
-
-		for i, movement := range movements {
-			outputMovement[i] = *model.ToMovementOutput(&movement)
-		}
-		c.JSON(http.StatusOK, outputMovement)
 	}
 }
 
@@ -168,32 +125,6 @@ func (h handler) Update() gin.HandlerFunc {
 	}
 }
 
-func (h handler) UpdateAllNext() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		idParam := c.Param("id")
-
-		id, err := uuid.Parse(idParam)
-		if err != nil {
-			handlerError(c, model.BuildErrValidation(fmt.Sprintf("id must be valid: %s", idParam)))
-		}
-
-		var transaction model.Movement
-		err = c.ShouldBindJSON(&transaction)
-		if err != nil {
-			c.JSON(http.StatusBadRequest, err.Error())
-			return
-		}
-
-		updatedMovement, err := h.service.UpdateAllNext(c.Request.Context(), &id, transaction)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, err.Error())
-			return
-		}
-		outputMovement := model.ToMovementOutput(&updatedMovement)
-		c.JSON(http.StatusOK, outputMovement)
-	}
-}
-
 func (h handler) Delete() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		idParam := c.Param("id")
@@ -209,29 +140,6 @@ func (h handler) Delete() gin.HandlerFunc {
 		}
 
 		err = h.service.Delete(c.Request.Context(), id, date)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, err.Error())
-			return
-		}
-		c.JSON(http.StatusNoContent, nil)
-	}
-}
-
-func (h handler) DeleteAllNext() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		idParam := c.Param("id")
-
-		id, err := uuid.Parse(idParam)
-		if err != nil {
-			handlerError(c, model.BuildErrValidation(fmt.Sprintf("id must be valid: %s", idParam)))
-		}
-
-		var date time.Time
-		if dateString := c.Query("date"); dateString != "" {
-			date, err = time.Parse("2006-01-02", dateString)
-		}
-
-		err = h.service.DeleteAllNext(c.Request.Context(), id, date)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, err.Error())
 			return

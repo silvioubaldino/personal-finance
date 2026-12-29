@@ -16,7 +16,7 @@ info:
 
     ## Versionamento
     - **V2 (Clean Architecture):** prefixo `/v2/` — versão atual, recomendada
-    - **V1 (Legacy):** sem prefixo — mantida para retrocompatibilidade
+    - **V1 (Legacy):** sem prefixo — só as rotas que clientes antigos ainda usam; não use em código novo
   version: "2.0.0"
   contact:
     name: silvioubaldino
@@ -53,14 +53,8 @@ tags:
     description: Movimentações — versão legada
   - name: Categories V1 (Legacy)
     description: Categorias — versão legada
-  - name: SubCategories V1 (Legacy)
-    description: Subcategorias — versão legada
   - name: Wallets V1 (Legacy)
     description: Carteiras — versão legada
-  - name: Estimates V1 (Legacy)
-    description: Estimativas — versão legada
-  - name: Balance V1 (Legacy)
-    description: Balanço — versão legada
   - name: Coupons Admin
     description: Gerenciamento de cupons — requer Firebase token com role admin
   - name: Coupons Public
@@ -2335,30 +2329,6 @@ paths:
         "500":
           description: Erro interno
 
-  /movements/period:
-    get:
-      tags: [Movements V1 (Legacy)]
-      summary: "[V1] Listar movimentações por período"
-      deprecated: true
-      parameters:
-        - name: from
-          in: query
-          schema:
-            type: string
-            format: date
-        - name: to
-          in: query
-          schema:
-            type: string
-            format: date
-      responses:
-        "200":
-          description: Lista de movimentações
-        "404":
-          description: Não encontrado
-        "500":
-          description: Erro interno
-
   /movements/{id}/pay:
     post:
       tags: [Movements V1 (Legacy)]
@@ -2427,43 +2397,6 @@ paths:
         "500":
           description: Erro interno
 
-  /movements/{id}/all-next:
-    put:
-      tags: [Movements V1 (Legacy)]
-      summary: "[V1] Editar esta e próximas ocorrências"
-      deprecated: true
-      parameters:
-        - $ref: "#/components/parameters/MovementID"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/MovementInputLegacy"
-      responses:
-        "200":
-          description: Atualizado
-        "400":
-          description: Erro de validação
-        "500":
-          description: Erro interno
-    delete:
-      tags: [Movements V1 (Legacy)]
-      summary: "[V1] Deletar esta e próximas ocorrências"
-      deprecated: true
-      parameters:
-        - $ref: "#/components/parameters/MovementID"
-        - name: date
-          in: query
-          schema:
-            type: string
-            format: date
-      responses:
-        "204":
-          description: Deletado
-        "500":
-          description: Erro interno
-
   # ─────────────────────────────────────────
   # V1 LEGACY — CATEGORIES
   # ─────────────────────────────────────────
@@ -2478,115 +2411,6 @@ paths:
           description: Lista de categorias
         "404":
           description: Não encontrado
-    post:
-      tags: [Categories V1 (Legacy)]
-      summary: "[V1] Criar categoria"
-      deprecated: true
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CategoryInput"
-      responses:
-        "201":
-          description: Criado
-        "400":
-          description: Erro de validação
-        "500":
-          description: Erro interno
-
-  /categories/{id}:
-    get:
-      tags: [Categories V1 (Legacy)]
-      summary: "[V1] Buscar categoria por ID"
-      deprecated: true
-      parameters:
-        - $ref: "#/components/parameters/ResourceID"
-      responses:
-        "200":
-          description: Categoria encontrada
-        "404":
-          description: Não encontrado
-        "500":
-          description: Erro interno
-    put:
-      tags: [Categories V1 (Legacy)]
-      summary: "[V1] Editar categoria"
-      deprecated: true
-      parameters:
-        - $ref: "#/components/parameters/ResourceID"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CategoryInput"
-      responses:
-        "200":
-          description: Atualizado
-        "400":
-          description: Erro de validação
-        "500":
-          description: Erro interno
-    delete:
-      tags: [Categories V1 (Legacy)]
-      summary: "[V1] Deletar categoria"
-      deprecated: true
-      parameters:
-        - $ref: "#/components/parameters/ResourceID"
-      responses:
-        "204":
-          description: Deletado
-        "400":
-          description: Erro de validação
-        "500":
-          description: Erro interno
-
-  # ─────────────────────────────────────────
-  # V1 LEGACY — SUBCATEGORIES
-  # ─────────────────────────────────────────
-
-  /subcategories:
-    post:
-      tags: [SubCategories V1 (Legacy)]
-      summary: "[V1] Criar subcategoria"
-      deprecated: true
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SubCategoryInput"
-      responses:
-        "201":
-          description: Criado
-        "400":
-          description: Erro de validação
-        "500":
-          description: Erro interno
-
-  /subcategories/{id}:
-    put:
-      tags: [SubCategories V1 (Legacy)]
-      summary: "[V1] Editar subcategoria"
-      deprecated: true
-      parameters:
-        - $ref: "#/components/parameters/ResourceID"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SubCategoryInput"
-      responses:
-        "200":
-          description: Atualizado
-        "400":
-          description: Erro de validação
-        "500":
-          description: Erro interno
-
   # ─────────────────────────────────────────
   # V1 LEGACY — WALLETS
   # ─────────────────────────────────────────
@@ -2601,38 +2425,7 @@ paths:
           description: Lista de carteiras
         "404":
           description: Não encontrado
-    post:
-      tags: [Wallets V1 (Legacy)]
-      summary: "[V1] Criar carteira"
-      deprecated: true
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/WalletInput"
-      responses:
-        "201":
-          description: Criado
-        "400":
-          description: Erro de validação
-        "500":
-          description: Erro interno
-
   /wallets/{id}:
-    get:
-      tags: [Wallets V1 (Legacy)]
-      summary: "[V1] Buscar carteira por ID"
-      deprecated: true
-      parameters:
-        - $ref: "#/components/parameters/ResourceID"
-      responses:
-        "200":
-          description: Carteira encontrada
-        "404":
-          description: Não encontrado
-        "500":
-          description: Erro interno
     put:
       tags: [Wallets V1 (Legacy)]
       summary: "[V1] Editar carteira"
@@ -2652,159 +2445,6 @@ paths:
           description: Erro de validação
         "500":
           description: Erro interno
-    delete:
-      tags: [Wallets V1 (Legacy)]
-      summary: "[V1] Deletar carteira"
-      deprecated: true
-      parameters:
-        - $ref: "#/components/parameters/ResourceID"
-      responses:
-        "204":
-          description: Deletado
-        "400":
-          description: Erro de validação
-        "500":
-          description: Erro interno
-
-  /wallets/recalculate/{id}:
-    post:
-      tags: [Wallets V1 (Legacy)]
-      summary: "[V1] Recalcular saldo da carteira"
-      deprecated: true
-      parameters:
-        - $ref: "#/components/parameters/ResourceID"
-      responses:
-        "200":
-          description: Saldo recalculado
-        "400":
-          description: Erro de validação
-
-  # ─────────────────────────────────────────
-  # V1 LEGACY — ESTIMATES
-  # ─────────────────────────────────────────
-
-  /estimate:
-    get:
-      tags: [Estimates V1 (Legacy)]
-      summary: "[V1] Buscar estimativas por mês/ano"
-      deprecated: true
-      parameters:
-        - name: month
-          in: query
-          schema:
-            type: integer
-        - name: year
-          in: query
-          schema:
-            type: integer
-      responses:
-        "200":
-          description: Estimativas
-        "500":
-          description: Erro interno
-    post:
-      tags: [Estimates V1 (Legacy)]
-      summary: "[V1] Criar estimativa de categoria"
-      deprecated: true
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/EstimateCategoryInput"
-      responses:
-        "201":
-          description: Criado
-        "409":
-          description: Conflito
-        "500":
-          description: Erro interno
-
-  /estimate/{id}:
-    put:
-      tags: [Estimates V1 (Legacy)]
-      summary: "[V1] Atualizar estimativa de categoria"
-      deprecated: true
-      parameters:
-        - $ref: "#/components/parameters/ResourceID"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/EstimateCategoryInput"
-      responses:
-        "200":
-          description: Atualizado
-        "500":
-          description: Erro interno
-
-  /sub-estimate:
-    post:
-      tags: [Estimates V1 (Legacy)]
-      summary: "[V1] Criar sub-estimativa"
-      deprecated: true
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/EstimateSubCategoryInput"
-      responses:
-        "201":
-          description: Criado
-        "409":
-          description: Conflito
-        "500":
-          description: Erro interno
-
-  /sub-estimate/{id}:
-    put:
-      tags: [Estimates V1 (Legacy)]
-      summary: "[V1] Atualizar sub-estimativa"
-      deprecated: true
-      parameters:
-        - $ref: "#/components/parameters/ResourceID"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/EstimateSubCategoryInput"
-      responses:
-        "200":
-          description: Atualizado
-        "500":
-          description: Erro interno
-
-  # ─────────────────────────────────────────
-  # V1 LEGACY — BALANCE
-  # ─────────────────────────────────────────
-
-  /balance/estimate/period:
-    get:
-      tags: [Balance V1 (Legacy)]
-      summary: "[V1] Balanço estimado por período"
-      deprecated: true
-      parameters:
-        - name: from
-          in: query
-          schema:
-            type: string
-            format: date
-        - name: to
-          in: query
-          schema:
-            type: string
-            format: date
-      responses:
-        "200":
-          description: Balanço calculado
-        "400":
-          description: Erro de validação
-        "500":
-          description: Erro interno
-
   # ─────────────────────────────────────────
   # MCP
   # ─────────────────────────────────────────
