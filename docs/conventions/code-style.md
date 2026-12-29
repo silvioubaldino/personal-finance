@@ -9,7 +9,7 @@
   Documentação e comentários podem ser em português.
 - **Estrutura de pastas:** duas arquiteturas convivem durante a migração gradual (ver
   `CLAUDE.md` → Architecture):
-  - **Legacy** (movement, wallet, category, balance, estimate):
+  - **Legacy** (em retirada, SPEC-023: só o que resta de movement, wallet e category):
     `internal/domain/{feature}/{service,repository,api}`.
   - **Clean Architecture** (features novas: creditcard, invoice, transfer, subscription,
     agent...): `internal/usecase/`, `internal/infrastructure/{api,repository}/`,

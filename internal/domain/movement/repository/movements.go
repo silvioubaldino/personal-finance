@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"personal-finance/internal/domain/money"
@@ -26,13 +25,10 @@ type Repository interface {
 	AddConsistent(_ context.Context, tx *gorm.DB, movement model.Movement) (model.Movement, error)
 	AddUpdatingWallet(ctx context.Context, tx *gorm.DB, movement model.Movement) (model.Movement, error)
 	FindByID(_ context.Context, id uuid.UUID) (model.Movement, error)
-	FindByPeriod(ctx context.Context, period model.Period) (model.MovementList, error)
 	Update(ctx context.Context, newMovement, movementFound model.Movement) (model.Movement, error)
-	UpdateAllNextRecurrent(ctx context.Context, newMovement, movementFound model.Movement, recurrent model.RecurrentMovement) (model.Movement, error)
 	UpdateIsPaid(ctx context.Context, id uuid.UUID, newMovement model.Movement) (model.Movement, error)
 	Delete(ctx context.Context, id uuid.UUID) error
 	DeleteOneRecurrent(ctx context.Context, id *uuid.UUID, movement model.Movement, recurrent, newRecurrent model.RecurrentMovement) error
-	DeleteAllNextRecurrent(ctx context.Context, id *uuid.UUID, movement model.Movement, recurrent model.RecurrentMovement) error
 }
 
 type updateStrategy string
@@ -132,43 +128,6 @@ func (p PgRepository) FindByID(ctx context.Context, id uuid.UUID) (model.Movemen
 	return transaction, nil
 }
 
-func (p PgRepository) FindByPeriod(ctx context.Context, period model.Period) (model.MovementList, error) {
-	var transaction []model.Movement
-	userID := ctx.Value(authentication.UserID).(string)
-
-	result := p.buildBaseQuery(userID,
-		"left join wallets w on movements.wallet_id = w.id",
-		"left join categories c on movements.category_id = c.id",
-		"left join sub_categories sc on movements.sub_category_id = sc.id",
-	).
-		Where("date BETWEEN ? AND ?", period.From, period.To).
-		Select([]string{
-			"movements.id",
-			"movements.description",
-			"movements.date",
-			"movements.amount_cents",
-			"movements.is_paid",
-			"movements.recurrent_id",
-			"movements.type_payment",
-			`w.id as "Wallet__id"`,
-			`w.description as "Wallet__description"`,
-			`c.id as "Category__id"`,
-			`c.description as "Category__description"`,
-			`c.is_income as "Category__is_income"`,
-			`sc.id as "SubCategory__id"`,
-			`sc.description as "SubCategory__description"`,
-		}).
-		Order("movements.date desc").
-		Find(&transaction)
-	if err := result.Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return []model.Movement{}, model.BuildErrNotfound("resource not found")
-		}
-		return []model.Movement{}, handleError("repository error", err)
-	}
-	return transaction, nil
-}
-
 func (p PgRepository) Update(ctx context.Context, newMovement, movementFound model.Movement) (model.Movement, error) {
 	var err error
 	strategy := strategy{movementFound, newMovement, updateStrategyEmpty}
@@ -238,49 +197,6 @@ func setNewFields(strategy strategy) (strategy, error) {
 	}
 
 	return strategy, nil
-}
-
-func (p PgRepository) UpdateAllNextRecurrent(
-	ctx context.Context,
-	newMovement, movementFound model.Movement,
-	recurrentFound model.RecurrentMovement,
-) (model.Movement, error) {
-	gormTransactionErr := p.gorm.Transaction(func(tx *gorm.DB) error {
-		endDate := model.SetMonthYear(*recurrentFound.InitialDate, newMovement.Date.Month(), newMovement.Date.Year())
-		_, err := p.recurrentRepo.Update(ctx, tx, recurrentFound.ID, model.RecurrentMovement{EndDate: &endDate})
-		if err != nil {
-			return err
-		}
-
-		newRecurrent := model.ToRecurrentMovement(newMovement)
-		newInitialDate := model.SetMonthYear(*recurrentFound.InitialDate, newMovement.Date.Month(), newMovement.Date.Year())
-		newRecurrent.InitialDate = &newInitialDate
-		newRecurrent.EndDate = recurrentFound.EndDate
-		newRecurrent = recurrentRepository.SetNewFields(newRecurrent, recurrentFound)
-		newRecurrent, err = p.recurrentRepo.AddConsistent(ctx, tx, newRecurrent)
-		if err != nil {
-			return err
-		}
-
-		if movementFound.ID != nil {
-			newMovement.RecurrentID = newRecurrent.ID
-			strategy := strategy{originalMovement: movementFound, newMovement: newMovement, updateStrategies: updateStrategyEmpty}
-			strategy, err = setNewFields(strategy)
-			if err != nil {
-				return err
-			}
-			movementFound, err = p.update(ctx, tx, strategy.originalMovement, &strategy)
-			if err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-
-	if gormTransactionErr != nil {
-		return model.Movement{}, handleError("repository error", gormTransactionErr)
-	}
-	return movementFound, nil
 }
 
 func (p PgRepository) UpdateIsPaid(ctx context.Context, id uuid.UUID, newMovement model.Movement) (model.Movement, error) {
@@ -440,33 +356,6 @@ func (p PgRepository) DeleteOneRecurrent(ctx context.Context, id *uuid.UUID, mov
 	return nil
 }
 
-func (p PgRepository) DeleteAllNextRecurrent(ctx context.Context, id *uuid.UUID, movement model.Movement, recurrent model.RecurrentMovement) error {
-	if movement.ID != nil {
-		if err := p.deleteRevertingWallet(ctx, *movement.ID); err != nil {
-			return handleError("repository error", err)
-		}
-	}
-
-	gormTransactionErr := p.gorm.Transaction(func(tx *gorm.DB) error {
-		if recurrent.InitialDate.Month() == recurrent.EndDate.Month() && recurrent.InitialDate.Year() == recurrent.EndDate.Year() {
-			err := p.recurrentRepo.Delete(ctx, id)
-			if err != nil {
-				return err
-			}
-			return nil
-		}
-		_, err := p.recurrentRepo.Update(ctx, tx, id, recurrent)
-		if err != nil {
-			return err
-		}
-		return nil
-	})
-	if gormTransactionErr != nil {
-		return handleError("repository error", gormTransactionErr)
-	}
-	return nil
-}
-
 func handleError(msg string, err error) error {
 	businessErr := model.BusinessError{}
 	if ok := errors.As(err, &businessErr); ok {
@@ -555,15 +444,4 @@ func (p PgRepository) addUpdatingWalletConsistent(ctx context.Context, tx *gorm.
 	}
 
 	return movement, nil // TODO recuperar o objeto salvo de result
-}
-
-func (p PgRepository) buildBaseQuery(userID string, joins ...string) *gorm.DB {
-	query := p.gorm.
-		Table(tableName).
-		Where(fmt.Sprintf("%s.user_id=?", tableName), userID)
-
-	for _, join := range joins {
-		query = query.Joins(join)
-	}
-	return query
 }

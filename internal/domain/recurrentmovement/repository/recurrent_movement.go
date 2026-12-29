@@ -3,7 +3,6 @@ package repository
 import (
 	"context"
 	"errors"
-	"time"
 
 	"personal-finance/internal/model"
 	"personal-finance/internal/plataform/authentication"
@@ -15,9 +14,7 @@ import (
 type RecurrentRepository interface {
 	FindByID(ctx context.Context, id uuid.UUID) (model.RecurrentMovement, error)
 	AddConsistent(ctx context.Context, tx *gorm.DB, recurrent model.RecurrentMovement) (model.RecurrentMovement, error)
-	FindByMonth(ctx context.Context, initialDate time.Time) ([]model.RecurrentMovement, error)
 	Update(ctx context.Context, tx *gorm.DB, id *uuid.UUID, newRecurrent model.RecurrentMovement) (model.RecurrentMovement, error)
-	Delete(ctx context.Context, id *uuid.UUID) error
 }
 
 type recurrentRepository struct {
@@ -52,38 +49,6 @@ func (r *recurrentRepository) AddConsistent(ctx context.Context, tx *gorm.DB, re
 		return model.RecurrentMovement{}, err
 	}
 	return recurrent, nil
-}
-
-func (r *recurrentRepository) FindByMonth(ctx context.Context, date time.Time) ([]model.RecurrentMovement, error) {
-	userID := ctx.Value(authentication.UserID).(string)
-	var recurrents []model.RecurrentMovement
-
-	err := r.gorm.
-		Select([]string{
-			"recurrent_movements.id",
-			"recurrent_movements.description",
-			"recurrent_movements.initial_date",
-			"recurrent_movements.amount_cents",
-			"recurrent_movements.type_payment",
-			`w.id as "Wallet__id"`,
-			`w.description as "Wallet__description"`,
-			`c.id as "Category__id"`,
-			`c.description as "Category__description"`,
-			`sc.id as "SubCategory__id"`,
-			`sc.description as "SubCategory__description"`,
-		}).
-		Order("recurrent_movements.initial_date desc").
-		Joins("left join wallets w on recurrent_movements.wallet_id = w.id").
-		Joins("left join categories c on recurrent_movements.category_id = c.id").
-		Joins("left join sub_categories sc on recurrent_movements.sub_category_id = sc.id").
-		Where("recurrent_movements.user_id = ?", userID).
-		Where("recurrent_movements.initial_date <= ?", date).
-		Where("recurrent_movements.end_date >= ? OR recurrent_movements.end_date IS NULL", date).
-		Find(&recurrents).Error
-	if err != nil {
-		return nil, err
-	}
-	return recurrents, nil
 }
 
 func (r *recurrentRepository) FindByID(ctx context.Context, id uuid.UUID) (model.RecurrentMovement, error) {
@@ -153,18 +118,6 @@ func (r recurrentRepository) Update(
 		return model.RecurrentMovement{}, err
 	}
 	return recurrentFound, nil
-}
-
-func (r recurrentRepository) Delete(ctx context.Context, id *uuid.UUID) error {
-	userID := ctx.Value(authentication.UserID).(string)
-	err := r.gorm.
-		Where("user_id = ?", userID).
-		Where("id = ?", id).
-		Delete(&model.RecurrentMovement{}).Error
-	if err != nil {
-		return err
-	}
-	return nil
 }
 
 func SetNewFields(newRecurrent model.RecurrentMovement, recurrentFound model.RecurrentMovement) model.RecurrentMovement {

@@ -160,56 +160,6 @@ func TestService_Add(t *testing.T) {
 	}
 }
 
-func TestService_FindByPeriod(t *testing.T) {
-	tt := []struct {
-		name                 string
-		inputPeriod          model.Period
-		mockedTransactions   []model.Movement
-		expectedTransactions []model.Movement
-		mockedError          error
-		expectedErr          error
-	}{
-		{
-			name: "Success",
-			inputPeriod: model.Period{
-				From: *movementsMock[0].Date,
-				To:   *movementsMock[1].Date,
-			},
-			mockedTransactions: []model.Movement{
-				movementsMock[0],
-				movementsMock[1],
-			},
-			expectedTransactions: movementsMock,
-			mockedError:          nil,
-			expectedErr:          nil,
-		},
-		{
-			name: "no cars found",
-			inputPeriod: model.Period{
-				From: *movementsMock[0].Date,
-				To:   *movementsMock[1].Date,
-			},
-			mockedTransactions:   []model.Movement{},
-			expectedTransactions: []model.Movement{},
-			mockedError:          errors.New("repository error"),
-			expectedErr:          fmt.Errorf("error to find transactions: %w", errors.New("repository error")),
-		},
-	}
-
-	for _, tc := range tt {
-		t.Run(tc.name, func(t *testing.T) {
-			repoMock := &repository.Mock{}
-			repoMock.On("FindByPeriod", tc.inputPeriod, "userID").
-				Return(tc.expectedTransactions, tc.mockedError)
-			svc := service.NewMovementService(repoMock, nil)
-
-			result, err := svc.FindByPeriod(context.Background(), tc.inputPeriod, "userID")
-			require.Equal(t, tc.expectedErr, err)
-			require.Equal(t, tc.expectedTransactions, result)
-		})
-	}
-}
-
 func TestService_FindByID(t *testing.T) {
 	tt := []struct {
 		name                string
