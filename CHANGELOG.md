@@ -13,7 +13,7 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
-- Fixed the AI assistant turning credit card refunds into purchases when editing them, which changed the invoice total and card limit; refunds now show as income when read [PR#276](https://github.com/silvioubaldino/personal-finance/pull/276)
+- Fixed the AI assistant turning credit card refunds into purchases when editing them, which changed the invoice total and card limit; refunds now show as income when read [PR#277](https://github.com/silvioubaldino/personal-finance/pull/277)
 - Fixed import categories contradicting the line direction: invoice refunds now stay in expense categories, in the app and the AI assistant, and `classify` accepts `source_type` to filter suggestions [PR#275](https://github.com/silvioubaldino/personal-finance/pull/275)
 - Fixed credits and refunds being imported as expenses when the document prints an explicit sign; invoice extraction now returns `possible_sign_error` pointing to the line whose sign may be swapped [PR#274](https://github.com/silvioubaldino/personal-finance/pull/274)
 
