@@ -13,6 +13,8 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+## Release - v1.31.1 - 29-12-2026
+
 - Fixed ChatGPT being unable to connect: OAuth authorization responses now identify the issuer [PR#281](https://github.com/silvioubaldino/personal-finance/pull/281)
 
 ## Release - v1.31.0 - 28-12-2026
