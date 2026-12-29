@@ -159,8 +159,8 @@ func (h *harness) form(path string, v url.Values) *httptest.ResponseRecorder {
 	return serve(h.pub, req)
 }
 
-func (h *harness) register(redirect string) *httptest.ResponseRecorder {
-	b, _ := json.Marshal(map[string]any{"redirect_uris": []string{redirect}, "client_name": "Claude"})
+func (h *harness) register(redirects ...string) *httptest.ResponseRecorder {
+	b, _ := json.Marshal(map[string]any{"redirect_uris": redirects, "client_name": "Claude"})
 	req := httptest.NewRequest(http.MethodPost, "/oauth/register", bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
 	return serve(h.pub, req)
@@ -168,7 +168,12 @@ func (h *harness) register(redirect string) *httptest.ResponseRecorder {
 
 func (h *harness) clientID() string {
 	h.t.Helper()
-	rec := h.register(tCallback)
+	return h.clientIDFor(tCallback)
+}
+
+func (h *harness) clientIDFor(redirects ...string) string {
+	h.t.Helper()
+	rec := h.register(redirects...)
 	require.Equal(h.t, http.StatusCreated, rec.Code, rec.Body.String())
 	return body(rec)["client_id"].(string)
 }
@@ -176,6 +181,15 @@ func (h *harness) clientID() string {
 func challengeOf(verifier string) string {
 	sum := sha256.Sum256([]byte(verifier))
 	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+func splitQuery(t *testing.T, raw string) (string, url.Values) {
+	t.Helper()
+	u, err := url.Parse(raw)
+	require.NoError(t, err)
+	q := u.Query()
+	u.RawQuery = ""
+	return u.String(), q
 }
 
 func authorizeURL(clientID string, extra map[string]string) string {
@@ -300,36 +314,160 @@ func TestIntegration_RegisterOnlyAllowlistedRedirects(t *testing.T) {
 }
 
 func TestIntegration_AuthorizeValidation(t *testing.T) {
-	h := newHarness(t)
-	cid := h.clientID()
+	type (
+		input struct {
+			extra map[string]string
+		}
+		expected struct {
+			status   int
+			location string
+			err      string
+			state    string
+			iss      []string
+			tenant   string
+		}
+	)
 
-	tests := []struct {
-		name  string
-		extra map[string]string
-		err   string
+	const callbackWithQuery = tCallback + "?tenant=1"
+
+	tests := map[string]struct {
+		// input
+		input input
+		// expected
+		expected expected
 	}{
-		{"sem resource", map[string]string{"resource": ""}, "invalid_target"},
-		{"resource de outro servidor", map[string]string{"resource": "https://outro.test/mcp"}, "invalid_target"},
-		{"sem PKCE", map[string]string{"code_challenge": ""}, "invalid_request"},
-		{"PKCE plain", map[string]string{"code_challenge_method": "plain"}, "invalid_request"},
-		{"sem state", map[string]string{"state": ""}, "invalid_request"},
-		{"escopo desconhecido", map[string]string{"scope": "admin"}, "invalid_scope"},
-		{"response_type token", map[string]string{"response_type": "token"}, "unsupported_response_type"},
+		"should return invalid_target when resource is missing": {
+			input:    input{extra: map[string]string{"resource": ""}},
+			expected: expected{status: http.StatusFound, location: tCallback, err: "invalid_target", state: "st4te", iss: []string{tBase}},
+		},
+		"should return invalid_target when resource belongs to another server": {
+			input:    input{extra: map[string]string{"resource": "https://outro.test/mcp"}},
+			expected: expected{status: http.StatusFound, location: tCallback, err: "invalid_target", state: "st4te", iss: []string{tBase}},
+		},
+		"should return invalid_request when PKCE is missing": {
+			input:    input{extra: map[string]string{"code_challenge": ""}},
+			expected: expected{status: http.StatusFound, location: tCallback, err: "invalid_request", state: "st4te", iss: []string{tBase}},
+		},
+		"should return invalid_request when PKCE method is plain": {
+			input:    input{extra: map[string]string{"code_challenge_method": "plain"}},
+			expected: expected{status: http.StatusFound, location: tCallback, err: "invalid_request", state: "st4te", iss: []string{tBase}},
+		},
+		"should return invalid_request when state is missing": {
+			input:    input{extra: map[string]string{"state": ""}},
+			expected: expected{status: http.StatusFound, location: tCallback, err: "invalid_request", iss: []string{tBase}},
+		},
+		"should return invalid_scope when scope is unknown": {
+			input:    input{extra: map[string]string{"scope": "admin"}},
+			expected: expected{status: http.StatusFound, location: tCallback, err: "invalid_scope", state: "st4te", iss: []string{tBase}},
+		},
+		"should return unsupported_response_type when response_type is token": {
+			input:    input{extra: map[string]string{"response_type": "token"}},
+			expected: expected{status: http.StatusFound, location: tCallback, err: "unsupported_response_type", state: "st4te", iss: []string{tBase}},
+		},
+		"should return server_error when the request cannot be stored": {
+			// O Postgres não aceita NUL em TEXT, então o INSERT falha.
+			input:    input{extra: map[string]string{"state": "a\x00b"}},
+			expected: expected{status: http.StatusFound, location: tCallback, err: "server_error", state: "a\x00b", iss: []string{tBase}},
+		},
+		"should keep the redirect_uri query when it already has one": {
+			input:    input{extra: map[string]string{"redirect_uri": callbackWithQuery, "scope": "admin"}},
+			expected: expected{status: http.StatusFound, location: tCallback, err: "invalid_scope", state: "st4te", iss: []string{tBase}, tenant: "1"},
+		},
+		"should not send iss when redirecting to the web app": {
+			input:    input{},
+			expected: expected{status: http.StatusFound, location: tWeb + "/conectar-ia"},
+		},
+		"should not redirect when redirect_uri is not registered": {
+			input:    input{extra: map[string]string{"redirect_uri": "https://evil.example/cb"}},
+			expected: expected{status: http.StatusBadRequest},
+		},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			rec := serve(h.pub, httptest.NewRequest(http.MethodGet, authorizeURL(cid, tt.extra), nil))
-			u, _ := url.Parse(rec.Header().Get("Location"))
-			assert.Equal(t, http.StatusFound, rec.Code)
-			assert.Equal(t, tt.err, u.Query().Get("error"))
+
+	h := newHarness(t)
+	h.s.cfg.AllowedRedirectURIs = []string{tCallback, callbackWithQuery}
+	cid := h.clientIDFor(tCallback, callbackWithQuery)
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Act
+			rec := serve(h.pub, httptest.NewRequest(http.MethodGet, authorizeURL(cid, tc.input.extra), nil))
+
+			// Assert
+			location, query := splitQuery(t, rec.Header().Get("Location"))
+			assert.Equal(t, tc.expected.status, rec.Code)
+			assert.Equal(t, tc.expected.location, location)
+			assert.Equal(t, tc.expected.err, query.Get("error"))
+			assert.Equal(t, tc.expected.state, query.Get("state"))
+			assert.Equal(t, tc.expected.iss, query["iss"])
+			assert.Equal(t, tc.expected.tenant, query.Get("tenant"))
 		})
 	}
+}
 
-	t.Run("redirect_uri não registrado não redireciona", func(t *testing.T) {
-		rec := serve(h.pub, httptest.NewRequest(http.MethodGet, authorizeURL(cid, map[string]string{"redirect_uri": "https://evil.example/cb"}), nil))
-		assert.Equal(t, http.StatusBadRequest, rec.Code)
-		assert.Empty(t, rec.Header().Get("Location"))
-	})
+func TestIntegration_DecisionIdentifiesIssuer(t *testing.T) {
+	type (
+		input struct {
+			redirectURI string
+			approve     bool
+		}
+		expected struct {
+			err     string
+			hasCode bool
+			tenant  string
+		}
+	)
+
+	const callbackWithQuery = tCallback + "?tenant=1"
+
+	tests := map[string]struct {
+		// input
+		input input
+		// expected
+		expected expected
+	}{
+		"should return iss with the code when approved": {
+			input:    input{redirectURI: tCallback, approve: true},
+			expected: expected{hasCode: true},
+		},
+		"should return iss with access_denied when denied": {
+			input:    input{redirectURI: tCallback},
+			expected: expected{err: "access_denied"},
+		},
+		"should keep the redirect_uri query when approved": {
+			input:    input{redirectURI: callbackWithQuery, approve: true},
+			expected: expected{hasCode: true, tenant: "1"},
+		},
+		"should keep the redirect_uri query when denied": {
+			input:    input{redirectURI: callbackWithQuery},
+			expected: expected{err: "access_denied", tenant: "1"},
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			h := newHarness(t)
+			h.s.cfg.AllowedRedirectURIs = []string{tCallback, callbackWithQuery}
+			cid := h.clientIDFor(tCallback, callbackWithQuery)
+			reqID := h.authorizeRequest(cid, map[string]string{"redirect_uri": tc.input.redirectURI})
+			// A api normal atende a decisão sem a config do servidor MCP.
+			h.s.cfg = Config{}
+
+			// Act
+			rec := h.decide(tUserA, reqID, tc.input.approve, []string{ScopeRead})
+
+			// Assert
+			redirectTo, _ := body(rec)["redirect_to"].(string)
+			location, query := splitQuery(t, redirectTo)
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.Equal(t, tCallback, location)
+			assert.Equal(t, []string{tBase}, query["iss"])
+			assert.Equal(t, "st4te", query.Get("state"))
+			assert.Equal(t, tc.expected.err, query.Get("error"))
+			assert.Equal(t, tc.expected.hasCode, query.Has("code"))
+			assert.Equal(t, tc.expected.tenant, query.Get("tenant"))
+		})
+	}
 }
 
 func TestIntegration_ConsentRequest(t *testing.T) {

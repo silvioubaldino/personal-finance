@@ -31,21 +31,26 @@ func (s *Server) findClient(ctx context.Context, clientID string) (*clientRow, e
 	return &c, nil
 }
 
-func redirectError(c *gin.Context, redirectURI, state, code, desc string) {
-	c.Redirect(http.StatusFound, withQuery(redirectURI, map[string]string{"error": code, "error_description": desc, "state": state}))
+func (s *Server) redirectError(c *gin.Context, redirectURI, state, code, desc string) {
+	c.Redirect(http.StatusFound, authorizationResponse(s.cfg.PublicBaseURL, redirectURI, state,
+		map[string]string{"error": code, "error_description": desc}))
 }
 
-func withQuery(rawURL string, params map[string]string) string {
-	u, err := url.Parse(rawURL)
+// authorizationResponse é o único ponto que monta a resposta devolvida ao redirect_uri do cliente;
+// toda resposta leva o iss (RFC 9207).
+func authorizationResponse(issuer, redirectURI, state string, params map[string]string) string {
+	u, err := url.Parse(redirectURI)
 	if err != nil {
-		return rawURL
+		return redirectURI
 	}
 	q := u.Query()
 	for k, v := range params {
-		if v != "" {
-			q.Set(k, v)
-		}
+		q.Set(k, v)
 	}
+	if state != "" {
+		q.Set("state", state)
+	}
+	q.Set("iss", issuer)
 	u.RawQuery = q.Encode()
 	return u.String()
 }
@@ -71,29 +76,29 @@ func (s *Server) authorize(c *gin.Context) {
 
 	state := q.Get("state")
 	if q.Get("response_type") != "code" {
-		redirectError(c, redirectURI, state, "unsupported_response_type", "response_type deve ser code")
+		s.redirectError(c, redirectURI, state, "unsupported_response_type", "response_type deve ser code")
 		return
 	}
 	challenge := q.Get("code_challenge")
 	if !pkceChallengeRE.MatchString(challenge) {
-		redirectError(c, redirectURI, state, "invalid_request", "code_challenge ausente ou inválido")
+		s.redirectError(c, redirectURI, state, "invalid_request", "code_challenge ausente ou inválido")
 		return
 	}
 	if q.Get("code_challenge_method") != "S256" {
-		redirectError(c, redirectURI, state, "invalid_request", "code_challenge_method deve ser S256")
+		s.redirectError(c, redirectURI, state, "invalid_request", "code_challenge_method deve ser S256")
 		return
 	}
 	if state == "" {
-		redirectError(c, redirectURI, "", "invalid_request", "state é obrigatório")
+		s.redirectError(c, redirectURI, "", "invalid_request", "state é obrigatório")
 		return
 	}
 	scopes, ok := normalizeScopes(parseScopes(q.Get("scope")))
 	if !ok {
-		redirectError(c, redirectURI, state, "invalid_scope", "scope deve ser finance:read, finance:write ou offline_access")
+		s.redirectError(c, redirectURI, state, "invalid_scope", "scope deve ser finance:read, finance:write ou offline_access")
 		return
 	}
 	if q.Get("resource") != s.cfg.Resource() {
-		redirectError(c, redirectURI, state, "invalid_target", "resource ausente ou inválido")
+		s.redirectError(c, redirectURI, state, "invalid_target", "resource ausente ou inválido")
 		return
 	}
 
@@ -103,7 +108,7 @@ func (s *Server) authorize(c *gin.Context) {
 		VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id::text`,
 		clientID, redirectURI, state, challenge, StringArray(scopes), s.cfg.Resource(),
 		s.now().Add(authRequestTTL)).Scan(&id).Error; err != nil || id == "" {
-		redirectError(c, redirectURI, state, "server_error", "erro interno")
+		s.redirectError(c, redirectURI, state, "server_error", "erro interno")
 		return
 	}
 	c.Redirect(http.StatusFound, s.cfg.WebAppURL+"/conectar-ia?request_id="+url.QueryEscape(id))
