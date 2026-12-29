@@ -13,6 +13,8 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+- Fixed the assistant failing to read the budget, and recalculating a paid invoice answering 500 instead of 409 [PR#287](https://github.com/silvioubaldino/personal-finance/pull/287)
+
 ## Release - v1.33.0 - 29-12-2026
 
 - Removed 19 legacy (unversioned) routes with no traffic in the last 30 days: planning, subcategories and part of movements, wallets and categories; use the `/v2` equivalents [PR#284](https://github.com/silvioubaldino/personal-finance/pull/284)
