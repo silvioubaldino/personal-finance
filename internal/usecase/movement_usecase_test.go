@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"personal-finance/internal/domain/money"
 	"testing"
 	"time"
 
@@ -27,12 +28,12 @@ func TestMovement_Add(t *testing.T) {
 		"should add regular movement with success": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Compra no supermercado"),
-				fixture.AsMovementExpense(50.0),
+				fixture.AsMovementExpense(5000),
 			),
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockRecRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository, mockSubCat *MockSubCategory, mockTxManager *MockTransactionManager, mockInvoiceUseCase *MockInvoice, mockCreditCardRepo *MockCreditCardRepository, mockInvoiceRepo *MockInvoiceRepository) {
 				movement := fixture.MovementMock(
 					fixture.WithMovementDescription("Compra no supermercado"),
-					fixture.AsMovementExpense(50.0),
+					fixture.AsMovementExpense(5000),
 				)
 
 				mockTxManager.On("WithTransaction", mock.Anything).
@@ -45,31 +46,31 @@ func TestMovement_Add(t *testing.T) {
 
 				mockWalletRepo.On("FindByID", movement.WalletID).Return(domain.Wallet{
 					ID:      movement.WalletID,
-					Balance: 1000.0,
+					Balance: 100000,
 				}, nil)
 
 				updatedWallet := domain.Wallet{
 					ID:      movement.WalletID,
-					Balance: 950.0,
+					Balance: 95000,
 				}
-				mockWalletRepo.On("AddBalance", mock.Anything, updatedWallet.ID, updatedWallet.Balance-1000.0).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, updatedWallet.ID, updatedWallet.Balance-100000).Return(nil)
 			},
 			expectedMovement: fixture.MovementMock(
 				fixture.WithMovementDescription("Compra no supermercado"),
-				fixture.AsMovementExpense(50.0),
+				fixture.AsMovementExpense(5000),
 			),
 			expectedError: nil,
 		},
 		"should add unpaid movement with success": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Compra parcelada"),
-				fixture.AsMovementExpense(200.0),
+				fixture.AsMovementExpense(20000),
 				fixture.AsMovementUnpaid(),
 			),
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockRecRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository, mockSubCat *MockSubCategory, mockTxManager *MockTransactionManager, mockInvoiceUseCase *MockInvoice, mockCreditCardRepo *MockCreditCardRepository, mockInvoiceRepo *MockInvoiceRepository) {
 				movement := fixture.MovementMock(
 					fixture.WithMovementDescription("Compra parcelada"),
-					fixture.AsMovementExpense(200.0),
+					fixture.AsMovementExpense(20000),
 					fixture.AsMovementUnpaid(),
 				)
 
@@ -83,7 +84,7 @@ func TestMovement_Add(t *testing.T) {
 			},
 			expectedMovement: fixture.MovementMock(
 				fixture.WithMovementDescription("Compra parcelada"),
-				fixture.AsMovementExpense(200.0),
+				fixture.AsMovementExpense(20000),
 				fixture.AsMovementUnpaid(),
 			),
 			expectedError: nil,
@@ -91,19 +92,19 @@ func TestMovement_Add(t *testing.T) {
 		"should add recurrent movement with success": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Assinatura mensal"),
-				fixture.AsMovementExpense(30.0),
+				fixture.AsMovementExpense(3000),
 				fixture.AsMovementRecurrent(),
 			),
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockRecRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository, mockSubCat *MockSubCategory, mockTxManager *MockTransactionManager, mockInvoiceUseCase *MockInvoice, mockCreditCardRepo *MockCreditCardRepository, mockInvoiceRepo *MockInvoiceRepository) {
 				movementWithoutRecurrentID := fixture.MovementMock(
 					fixture.WithMovementDescription("Assinatura mensal"),
-					fixture.AsMovementExpense(30.0),
+					fixture.AsMovementExpense(3000),
 					fixture.AsMovementRecurrent(),
 				)
 
 				movementWithRecurrentID := fixture.MovementMock(
 					fixture.WithMovementDescription("Assinatura mensal"),
-					fixture.AsMovementExpense(30.0),
+					fixture.AsMovementExpense(3000),
 					fixture.AsMovementRecurrent(),
 					fixture.WithMovementRecurrentID(),
 				)
@@ -123,18 +124,18 @@ func TestMovement_Add(t *testing.T) {
 
 				mockWalletRepo.On("FindByID", movementWithoutRecurrentID.WalletID).Return(domain.Wallet{
 					ID:      movementWithoutRecurrentID.WalletID,
-					Balance: 1000.0,
+					Balance: 100000,
 				}, nil)
 
 				updatedWallet := domain.Wallet{
 					ID:      movementWithoutRecurrentID.WalletID,
-					Balance: 970.0,
+					Balance: 97000,
 				}
-				mockWalletRepo.On("AddBalance", mock.Anything, updatedWallet.ID, updatedWallet.Balance-1000.0).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, updatedWallet.ID, updatedWallet.Balance-100000).Return(nil)
 			},
 			expectedMovement: fixture.MovementMock(
 				fixture.WithMovementDescription("Assinatura mensal"),
-				fixture.AsMovementExpense(30.0),
+				fixture.AsMovementExpense(3000),
 				fixture.AsMovementRecurrent(),
 				fixture.WithMovementRecurrentID(),
 			),
@@ -182,12 +183,12 @@ func TestMovement_Add(t *testing.T) {
 		"should return error when fails to find wallet": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Movimento com erro na carteira"),
-				fixture.AsMovementExpense(100.0),
+				fixture.AsMovementExpense(10000),
 			),
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockRecRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository, mockSubCat *MockSubCategory, mockTxManager *MockTransactionManager, mockInvoiceUseCase *MockInvoice, mockCreditCardRepo *MockCreditCardRepository, mockInvoiceRepo *MockInvoiceRepository) {
 				movement := fixture.MovementMock(
 					fixture.WithMovementDescription("Movimento com erro na carteira"),
-					fixture.AsMovementExpense(100.0),
+					fixture.AsMovementExpense(10000),
 				)
 
 				mockTxManager.On("WithTransaction", mock.Anything).
@@ -206,12 +207,12 @@ func TestMovement_Add(t *testing.T) {
 		"should return error when fails to update wallet balance": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Movimento com erro na atualização da carteira"),
-				fixture.AsMovementExpense(150.0),
+				fixture.AsMovementExpense(15000),
 			),
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockRecRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository, mockSubCat *MockSubCategory, mockTxManager *MockTransactionManager, mockInvoiceUseCase *MockInvoice, mockCreditCardRepo *MockCreditCardRepository, mockInvoiceRepo *MockInvoiceRepository) {
 				movement := fixture.MovementMock(
 					fixture.WithMovementDescription("Movimento com erro na atualização da carteira"),
-					fixture.AsMovementExpense(150.0),
+					fixture.AsMovementExpense(15000),
 				)
 
 				mockTxManager.On("WithTransaction", mock.Anything).
@@ -224,14 +225,14 @@ func TestMovement_Add(t *testing.T) {
 
 				mockWalletRepo.On("FindByID", movement.WalletID).Return(domain.Wallet{
 					ID:      movement.WalletID,
-					Balance: 1000.0,
+					Balance: 100000,
 				}, nil)
 
 				updatedWallet := domain.Wallet{
 					ID:      movement.WalletID,
-					Balance: 850.0,
+					Balance: 85000,
 				}
-				mockWalletRepo.On("AddBalance", mock.Anything, updatedWallet.ID, updatedWallet.Balance-1000.0).Return(errors.New("error when updating wallet"))
+				mockWalletRepo.On("AddBalance", mock.Anything, updatedWallet.ID, updatedWallet.Balance-100000).Return(errors.New("error when updating wallet"))
 			},
 			expectedMovement: domain.Movement{},
 			expectedError:    errors.New("error when updating wallet"),
@@ -239,13 +240,13 @@ func TestMovement_Add(t *testing.T) {
 		"should return error when fails to create recurrence": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Movimento recorrente com erro"),
-				fixture.AsMovementExpense(200.0),
+				fixture.AsMovementExpense(20000),
 				fixture.AsMovementRecurrent(),
 			),
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockRecRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository, mockSubCat *MockSubCategory, mockTxManager *MockTransactionManager, mockInvoiceUseCase *MockInvoice, mockCreditCardRepo *MockCreditCardRepository, mockInvoiceRepo *MockInvoiceRepository) {
 				movement := fixture.MovementMock(
 					fixture.WithMovementDescription("Movimento recorrente com erro"),
-					fixture.AsMovementExpense(200.0),
+					fixture.AsMovementExpense(20000),
 					fixture.AsMovementRecurrent(),
 				)
 
@@ -265,7 +266,7 @@ func TestMovement_Add(t *testing.T) {
 		"should add credit card movement with success": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Compra no cartão de crédito"),
-				fixture.AsMovementExpense(150.0),
+				fixture.AsMovementExpense(15000),
 				fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 				fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 				fixture.WithMovementDate(time.Date(2023, 1, 1, 10, 0, 0, 0, time.UTC)),
@@ -282,7 +283,7 @@ func TestMovement_Add(t *testing.T) {
 				testDate := time.Date(2023, 1, 1, 10, 0, 0, 0, time.UTC)
 				movement := fixture.MovementMock(
 					fixture.WithMovementDescription("Compra no cartão de crédito"),
-					fixture.AsMovementExpense(150.0),
+					fixture.AsMovementExpense(15000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementDate(testDate),
@@ -290,7 +291,7 @@ func TestMovement_Add(t *testing.T) {
 				)
 
 				invoice := fixture.InvoiceMock(
-					fixture.WithInvoiceAmount(150.0),
+					fixture.WithInvoiceAmount(15000),
 					fixture.WithInvoiceIsPaid(false),
 				)
 
@@ -318,7 +319,7 @@ func TestMovement_Add(t *testing.T) {
 				testDate := time.Date(2023, 1, 1, 10, 0, 0, 0, time.UTC)
 				movement := fixture.MovementMock(
 					fixture.WithMovementDescription("Compra no cartão de crédito"),
-					fixture.AsMovementExpense(150.0),
+					fixture.AsMovementExpense(15000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementDate(testDate),
@@ -332,7 +333,7 @@ func TestMovement_Add(t *testing.T) {
 		"should fail to add credit card movement when credit card is empty": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Compra no cartão de crédito"),
-				fixture.AsMovementExpense(150.0),
+				fixture.AsMovementExpense(15000),
 				fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 				fixture.WithMovementCreditCardID(nil),
 				fixture.WithMovementDate(time.Date(2023, 1, 1, 10, 0, 0, 0, time.UTC)),
@@ -362,7 +363,7 @@ func TestMovement_Add(t *testing.T) {
 		"should fail to add credit card movement when FindOrCreateInvoiceForMovement fails": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Compra no cartão de crédito"),
-				fixture.AsMovementExpense(150.0),
+				fixture.AsMovementExpense(15000),
 				fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 				fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 				fixture.WithMovementDate(time.Date(2023, 1, 1, 10, 0, 0, 0, time.UTC)),
@@ -395,7 +396,7 @@ func TestMovement_Add(t *testing.T) {
 		"should fail to add credit card movement when invoiceRepo.AddAmount fails": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Compra no cartão de crédito"),
-				fixture.AsMovementExpense(150.0),
+				fixture.AsMovementExpense(15000),
 				fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 				fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 				fixture.WithMovementDate(time.Date(2023, 1, 1, 10, 0, 0, 0, time.UTC)),
@@ -414,7 +415,7 @@ func TestMovement_Add(t *testing.T) {
 				mockCreditCardRepo.On("FindByID", fixture.CreditCardID).Return(creditCard, nil)
 
 				invoice := fixture.InvoiceMock(
-					fixture.WithInvoiceAmount(150.0),
+					fixture.WithInvoiceAmount(15000),
 					fixture.WithInvoiceIsPaid(false),
 				)
 
@@ -438,7 +439,7 @@ func TestMovement_Add(t *testing.T) {
 		"should fail to add credit card movement when CreditCardInfo is nil": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Compra no cartão sem informações"),
-				fixture.AsMovementExpense(150.0),
+				fixture.AsMovementExpense(15000),
 				fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 				fixture.WithMovementDate(time.Date(2023, 1, 1, 10, 0, 0, 0, time.UTC)),
 			),
@@ -464,7 +465,7 @@ func TestMovement_Add(t *testing.T) {
 		"should fail to add credit card movement when repository Add fails": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Compra no cartão com erro no repositório"),
-				fixture.AsMovementExpense(200.0),
+				fixture.AsMovementExpense(20000),
 				fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 				fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 				fixture.WithMovementDate(time.Date(2023, 1, 1, 10, 0, 0, 0, time.UTC)),
@@ -520,7 +521,7 @@ func TestMovement_Add(t *testing.T) {
 		"should add credit card installment movement (5 installments) with success": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Compra parcelada em 5x"),
-				fixture.WithMovementAmount(-100.0),
+				fixture.WithMovementAmount(-10000),
 				fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 				fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 				fixture.WithMovementInstallment(1, 5),
@@ -552,7 +553,7 @@ func TestMovement_Add(t *testing.T) {
 				)
 
 				baseDate := time.Date(2023, 1, 1, 10, 0, 0, 0, time.UTC)
-				installmentAmount := -100.0 // -500/5 = -100 per installment
+				installmentAmount := money.Cents(-10000) // -500/5 = -100 per installment
 
 				totalAmount := installmentAmount * 5
 				mockInvoiceRepo.On("AddAmount", mock.Anything, *baseInvoice.ID, totalAmount).Return(baseInvoice, nil)
@@ -586,7 +587,7 @@ func TestMovement_Add(t *testing.T) {
 				testDate := time.Date(2023, 1, 1, 10, 0, 0, 0, time.UTC)
 				movement := fixture.MovementMock(
 					fixture.WithMovementDescription("Compra parcelada em 5x"),
-					fixture.WithMovementAmount(-100.0),
+					fixture.WithMovementAmount(-10000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementInstallment(1, 5),
@@ -650,7 +651,7 @@ func TestMovement_Add_CreditCard_InsufficientLimit(t *testing.T) {
 		"should fail when credit limit is insufficient for single movement": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Compra acima do limite"),
-				fixture.AsMovementExpense(6000.0),
+				fixture.AsMovementExpense(600000),
 				fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 				fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 				fixture.WithMovementDate(time.Date(2023, 1, 1, 10, 0, 0, 0, time.UTC)),
@@ -672,7 +673,7 @@ func TestMovement_Add_CreditCard_InsufficientLimit(t *testing.T) {
 					}).Return(domain.ErrCreditLimitInsufficient)
 
 				creditCard := fixture.CreditCardMock(
-					fixture.WithCreditCardLimit(5000.0),
+					fixture.WithCreditCardLimit(500000),
 				)
 				mockCreditCardRepo.On("FindByID", fixture.CreditCardID).Return(creditCard, nil)
 			},
@@ -681,7 +682,7 @@ func TestMovement_Add_CreditCard_InsufficientLimit(t *testing.T) {
 		"should fail when credit limit is insufficient for installment total": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Compra parcelada acima do limite"),
-				fixture.WithMovementAmount(-2000.0),
+				fixture.WithMovementAmount(-200000),
 				fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 				fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 				fixture.WithMovementInstallment(1, 5),
@@ -704,7 +705,7 @@ func TestMovement_Add_CreditCard_InsufficientLimit(t *testing.T) {
 					}).Return(domain.ErrCreditLimitInsufficient)
 
 				creditCard := fixture.CreditCardMock(
-					fixture.WithCreditCardLimit(5000.0),
+					fixture.WithCreditCardLimit(500000),
 				)
 				mockCreditCardRepo.On("FindByID", fixture.CreditCardID).Return(creditCard, nil)
 			},
@@ -713,7 +714,7 @@ func TestMovement_Add_CreditCard_InsufficientLimit(t *testing.T) {
 		"should succeed when credit limit is exactly sufficient": {
 			movementInput: fixture.MovementMock(
 				fixture.WithMovementDescription("Compra usando limite exato"),
-				fixture.AsMovementExpense(5000.0),
+				fixture.AsMovementExpense(500000),
 				fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 				fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 				fixture.WithMovementDate(time.Date(2023, 1, 1, 10, 0, 0, 0, time.UTC)),
@@ -731,7 +732,7 @@ func TestMovement_Add_CreditCard_InsufficientLimit(t *testing.T) {
 				testDate := time.Date(2023, 1, 1, 10, 0, 0, 0, time.UTC)
 				movement := fixture.MovementMock(
 					fixture.WithMovementDescription("Compra usando limite exato"),
-					fixture.AsMovementExpense(5000.0),
+					fixture.AsMovementExpense(500000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementDate(testDate),
@@ -750,7 +751,7 @@ func TestMovement_Add_CreditCard_InsufficientLimit(t *testing.T) {
 					}).Return(nil)
 
 				creditCard := fixture.CreditCardMock(
-					fixture.WithCreditCardLimit(5000.0),
+					fixture.WithCreditCardLimit(500000),
 				)
 				mockCreditCardRepo.On("FindByID", fixture.CreditCardID).Return(creditCard, nil)
 
@@ -1054,7 +1055,7 @@ func TestMovement_Pay(t *testing.T) {
 				movementPaid := movement
 				movementPaid.IsPaid = true
 				mockMovRepo.On("UpdateIsPaid", mock.Anything, fixture.MovementID, movementPaid).Return(movementPaid, nil)
-				mockWalletRepo.On("FindByID", movement.WalletID).Return(domain.Wallet{ID: movement.WalletID, Balance: 1000.0}, nil)
+				mockWalletRepo.On("FindByID", movement.WalletID).Return(domain.Wallet{ID: movement.WalletID, Balance: 100000}, nil)
 				mockWalletRepo.On("AddBalance", mock.Anything, movement.WalletID, movement.Amount).Return(nil)
 			},
 			expectedMovement: func() domain.Movement {
@@ -1083,7 +1084,7 @@ func TestMovement_Pay(t *testing.T) {
 				mov.IsPaid = true
 
 				mockMovRepo.On("Add", mock.Anything, mov).Return(mov, nil)
-				mockWalletRepo.On("FindByID", mov.WalletID).Return(domain.Wallet{ID: mov.WalletID, Balance: 1000.0}, nil)
+				mockWalletRepo.On("FindByID", mov.WalletID).Return(domain.Wallet{ID: mov.WalletID, Balance: 100000}, nil)
 				mockWalletRepo.On("AddBalance", mock.Anything, mov.WalletID, mov.Amount).Return(nil)
 			},
 			expectedMovement: func() domain.Movement {
@@ -1112,7 +1113,7 @@ func TestMovement_Pay(t *testing.T) {
 				mov := domain.FromRecurrentMovement(recurrent, time.Now())
 				mov.IsPaid = true
 				mockMovRepo.On("Add", mock.Anything, mov).Return(mov, nil)
-				mockWalletRepo.On("FindByID", mov.WalletID).Return(domain.Wallet{ID: mov.WalletID, Balance: 10.0}, nil)
+				mockWalletRepo.On("FindByID", mov.WalletID).Return(domain.Wallet{ID: mov.WalletID, Balance: 1000}, nil)
 			},
 			expectedMovement: domain.Movement{},
 			expectedError:    fmt.Errorf("error updating wallet: %w", ErrInsufficientBalance),
@@ -1305,8 +1306,8 @@ func TestMovement_RevertPay(t *testing.T) {
 				movementUnpaid := movement
 				movementUnpaid.IsPaid = false
 				mockMovRepo.On("UpdateIsPaid", mock.Anything, fixture.MovementID, movementUnpaid).Return(movementUnpaid, nil)
-				mockWalletRepo.On("FindByID", movement.WalletID).Return(domain.Wallet{ID: movement.WalletID, Balance: 1000.0}, nil)
-				mockWalletRepo.On("AddBalance", mock.Anything, movement.WalletID, float64(100)).Return(nil)
+				mockWalletRepo.On("FindByID", movement.WalletID).Return(domain.Wallet{ID: movement.WalletID, Balance: 100000}, nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, movement.WalletID, money.Cents(10000)).Return(nil)
 			},
 			expectedMovement: func() domain.Movement {
 				m := fixture.MovementMock(
@@ -1400,8 +1401,8 @@ func TestMovement_RevertPay(t *testing.T) {
 				movementUnpaid := movement
 				movementUnpaid.IsPaid = false
 				mockMovRepo.On("UpdateIsPaid", mock.Anything, fixture.MovementID, movementUnpaid).Return(movementUnpaid, nil)
-				mockWalletRepo.On("FindByID", movement.WalletID).Return(domain.Wallet{ID: movement.WalletID, Balance: 1000.0}, nil)
-				mockWalletRepo.On("AddBalance", mock.Anything, movement.WalletID, float64(100)).Return(assert.AnError)
+				mockWalletRepo.On("FindByID", movement.WalletID).Return(domain.Wallet{ID: movement.WalletID, Balance: 100000}, nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, movement.WalletID, money.Cents(10000)).Return(assert.AnError)
 			},
 			expectedMovement: domain.Movement{},
 			expectedError:    fmt.Errorf("error updating wallet: %w", assert.AnError),
@@ -1411,7 +1412,7 @@ func TestMovement_RevertPay(t *testing.T) {
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockRecRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository, mockTxManager *MockTransactionManager) {
 				movement := fixture.MovementMock(
 					fixture.WithMovementIsPaid(true),
-					fixture.AsMovementIncome(5000.0),
+					fixture.AsMovementIncome(500000),
 				)
 
 				mockTxManager.On("WithTransaction", mock.Anything).
@@ -1424,7 +1425,7 @@ func TestMovement_RevertPay(t *testing.T) {
 				movementUnpaid := movement
 				movementUnpaid.IsPaid = false
 				mockMovRepo.On("UpdateIsPaid", mock.Anything, fixture.MovementID, movementUnpaid).Return(movementUnpaid, nil)
-				mockWalletRepo.On("FindByID", movement.WalletID).Return(domain.Wallet{ID: movement.WalletID, Balance: 1000.0}, nil)
+				mockWalletRepo.On("FindByID", movement.WalletID).Return(domain.Wallet{ID: movement.WalletID, Balance: 100000}, nil)
 			},
 			expectedMovement: domain.Movement{},
 			expectedError:    fmt.Errorf("error updating wallet: %w", ErrInsufficientBalance),
@@ -1480,19 +1481,19 @@ func TestMovement_UpdateOne(t *testing.T) {
 			id: fixture.MovementID,
 			newMovement: fixture.MovementMock(
 				fixture.WithMovementDescription("Movimento atualizado"),
-				fixture.WithMovementAmount(-200.0),
+				fixture.WithMovementAmount(-20000),
 				fixture.WithMovementIsPaid(false),
 			),
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockRecRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository, mockSubCat *MockSubCategory, mockTxManager *MockTransactionManager) {
 				existingMovement := fixture.MovementMock(
 					fixture.WithMovementDescription("Movimento original"),
-					fixture.WithMovementAmount(-100.0),
+					fixture.WithMovementAmount(-10000),
 					fixture.WithMovementIsPaid(false),
 				)
 
 				updatedMovement := fixture.MovementMock(
 					fixture.WithMovementDescription("Movimento atualizado"),
-					fixture.WithMovementAmount(-200.0),
+					fixture.WithMovementAmount(-20000),
 					fixture.WithMovementIsPaid(false),
 				)
 
@@ -1508,7 +1509,7 @@ func TestMovement_UpdateOne(t *testing.T) {
 			},
 			expectedMovement: fixture.MovementMock(
 				fixture.WithMovementDescription("Movimento atualizado"),
-				fixture.WithMovementAmount(-200.0),
+				fixture.WithMovementAmount(-20000),
 				fixture.WithMovementIsPaid(false),
 			),
 			expectedError: nil,
@@ -1517,19 +1518,19 @@ func TestMovement_UpdateOne(t *testing.T) {
 			id: fixture.MovementID,
 			newMovement: fixture.MovementMock(
 				fixture.WithMovementDescription("Movimento atualizado"),
-				fixture.WithMovementAmount(-200.0),
+				fixture.WithMovementAmount(-20000),
 				fixture.WithMovementIsPaid(true),
 			),
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockRecRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository, mockSubCat *MockSubCategory, mockTxManager *MockTransactionManager) {
 				existingMovement := fixture.MovementMock(
 					fixture.WithMovementDescription("Movimento original"),
-					fixture.WithMovementAmount(-100.0),
+					fixture.WithMovementAmount(-10000),
 					fixture.WithMovementIsPaid(true),
 				)
 
 				updatedMovement := fixture.MovementMock(
 					fixture.WithMovementDescription("Movimento atualizado"),
-					fixture.WithMovementAmount(-200.0),
+					fixture.WithMovementAmount(-20000),
 					fixture.WithMovementIsPaid(true),
 				)
 
@@ -1545,13 +1546,13 @@ func TestMovement_UpdateOne(t *testing.T) {
 
 				mockWalletRepo.On("FindByID", existingMovement.WalletID).Return(domain.Wallet{
 					ID:      existingMovement.WalletID,
-					Balance: 1000.0,
+					Balance: 100000,
 				}, nil)
-				mockWalletRepo.On("AddBalance", mock.Anything, existingMovement.WalletID, -100.0).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, existingMovement.WalletID, money.Cents(-10000)).Return(nil)
 			},
 			expectedMovement: fixture.MovementMock(
 				fixture.WithMovementDescription("Movimento atualizado"),
-				fixture.WithMovementAmount(-200.0),
+				fixture.WithMovementAmount(-20000),
 				fixture.WithMovementIsPaid(true),
 			),
 			expectedError: nil,
@@ -1560,20 +1561,20 @@ func TestMovement_UpdateOne(t *testing.T) {
 			id: fixture.MovementID,
 			newMovement: fixture.MovementMock(
 				fixture.WithMovementDescription("Movimento transferido"),
-				fixture.WithMovementAmount(-100.0),
+				fixture.WithMovementAmount(-10000),
 				fixture.WithMovementIsPaid(true),
 				fixture.WithMovementWalletID(fixture.FixtureWalletID),
 			),
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockRecRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository, mockSubCat *MockSubCategory, mockTxManager *MockTransactionManager) {
 				existingMovement := fixture.MovementMock(
 					fixture.WithMovementDescription("Movimento original"),
-					fixture.WithMovementAmount(-100.0),
+					fixture.WithMovementAmount(-10000),
 					fixture.WithMovementIsPaid(true),
 				)
 
 				updatedMovement := fixture.MovementMock(
 					fixture.WithMovementDescription("Movimento transferido"),
-					fixture.WithMovementAmount(-100.0),
+					fixture.WithMovementAmount(-10000),
 					fixture.WithMovementIsPaid(true),
 					fixture.WithMovementWalletID(fixture.FixtureWalletID),
 				)
@@ -1590,19 +1591,19 @@ func TestMovement_UpdateOne(t *testing.T) {
 
 				mockWalletRepo.On("FindByID", existingMovement.WalletID).Return(domain.Wallet{
 					ID:      existingMovement.WalletID,
-					Balance: 1000.0,
+					Balance: 100000,
 				}, nil)
-				mockWalletRepo.On("AddBalance", mock.Anything, existingMovement.WalletID, 100.0).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, existingMovement.WalletID, money.Cents(10000)).Return(nil)
 
 				mockWalletRepo.On("FindByID", &fixture.FixtureWalletID).Return(domain.Wallet{
 					ID:      &fixture.FixtureWalletID,
-					Balance: 1000.0,
+					Balance: 100000,
 				}, nil)
-				mockWalletRepo.On("AddBalance", mock.Anything, &fixture.FixtureWalletID, -100.0).Return(nil)
+				mockWalletRepo.On("AddBalance", mock.Anything, &fixture.FixtureWalletID, money.Cents(-10000)).Return(nil)
 			},
 			expectedMovement: fixture.MovementMock(
 				fixture.WithMovementDescription("Movimento transferido"),
-				fixture.WithMovementAmount(-100.0),
+				fixture.WithMovementAmount(-10000),
 				fixture.WithMovementIsPaid(true),
 				fixture.WithMovementWalletID(fixture.FixtureWalletID),
 			),
@@ -1670,12 +1671,12 @@ func TestMovement_UpdateOne(t *testing.T) {
 			id: fixture.MovementID,
 			newMovement: fixture.MovementMock(
 				fixture.WithMovementDescription("Movimento com erro"),
-				fixture.WithMovementAmount(-200.0),
+				fixture.WithMovementAmount(-20000),
 				fixture.WithMovementIsPaid(true),
 			),
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockRecRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository, mockSubCat *MockSubCategory, mockTxManager *MockTransactionManager) {
 				existingMovement := fixture.MovementMock(
-					fixture.WithMovementAmount(-100.0),
+					fixture.WithMovementAmount(-10000),
 					fixture.WithMovementIsPaid(true),
 				)
 
@@ -1684,7 +1685,7 @@ func TestMovement_UpdateOne(t *testing.T) {
 
 				mockWalletRepo.On("FindByID", existingMovement.WalletID).Return(domain.Wallet{
 					ID:      existingMovement.WalletID,
-					Balance: 10.0,
+					Balance: 1000,
 				}, nil)
 
 				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)
@@ -1696,7 +1697,7 @@ func TestMovement_UpdateOne(t *testing.T) {
 			id: fixture.MovementID,
 			newMovement: fixture.MovementMock(
 				fixture.WithMovementDescription("Movimento de recorrente"),
-				fixture.WithMovementAmount(-150.0),
+				fixture.WithMovementAmount(-15000),
 				fixture.WithMovementIsPaid(false),
 				fixture.WithMovementIsRecurrent(true),
 				fixture.WithMovementRecurrentID(),
@@ -1706,7 +1707,7 @@ func TestMovement_UpdateOne(t *testing.T) {
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockRecRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository, mockSubCat *MockSubCategory, mockTxManager *MockTransactionManager) {
 				createdMovement := fixture.MovementMock(
 					fixture.WithMovementDescription("Movimento de recorrente"),
-					fixture.WithMovementAmount(-150.0),
+					fixture.WithMovementAmount(-15000),
 					fixture.WithMovementIsPaid(false),
 				)
 
@@ -1729,7 +1730,7 @@ func TestMovement_UpdateOne(t *testing.T) {
 			},
 			expectedMovement: fixture.MovementMock(
 				fixture.WithMovementDescription("Movimento de recorrente"),
-				fixture.WithMovementAmount(-150.0),
+				fixture.WithMovementAmount(-15000),
 				fixture.WithMovementIsPaid(false),
 			),
 			expectedError: nil,
@@ -1738,21 +1739,21 @@ func TestMovement_UpdateOne(t *testing.T) {
 			id: fixture.MovementID,
 			newMovement: fixture.MovementMock(
 				fixture.WithMovementDescription("Movimento recorrente atualizado"),
-				fixture.WithMovementAmount(-200.0),
+				fixture.WithMovementAmount(-20000),
 				fixture.WithMovementIsRecurrent(true),
 				fixture.WithMovementRecurrentID(),
 			),
 			mockSetup: func(mockMovRepo *MockMovementRepository, mockRecRepo *MockRecurrentRepository, mockWalletRepo *MockWalletRepository, mockSubCat *MockSubCategory, mockTxManager *MockTransactionManager) {
 				existingMovement := fixture.MovementMock(
 					fixture.WithMovementDescription("Movimento original"),
-					fixture.WithMovementAmount(-100.0),
+					fixture.WithMovementAmount(-10000),
 					fixture.WithMovementIsPaid(false),
 					fixture.WithMovementIsRecurrent(true),
 				)
 
 				updatedMovement := fixture.MovementMock(
 					fixture.WithMovementDescription("Movimento recorrente atualizado"),
-					fixture.WithMovementAmount(-200.0),
+					fixture.WithMovementAmount(-20000),
 					fixture.WithMovementIsRecurrent(true),
 				)
 
@@ -1775,7 +1776,7 @@ func TestMovement_UpdateOne(t *testing.T) {
 			},
 			expectedMovement: fixture.MovementMock(
 				fixture.WithMovementDescription("Movimento recorrente atualizado"),
-				fixture.WithMovementAmount(-200.0),
+				fixture.WithMovementAmount(-20000),
 				fixture.WithMovementIsRecurrent(true),
 			),
 			expectedError: nil,
@@ -1841,7 +1842,7 @@ func TestMovement_UpdateOne_CreditCard(t *testing.T) {
 			newMovement: func() domain.Movement {
 				m := fixture.MovementMock(
 					fixture.WithMovementDescription("Compra no cartão de crédito atualizada"),
-					fixture.AsMovementExpense(150.0),
+					fixture.AsMovementExpense(15000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementIsPaid(false),
@@ -1859,7 +1860,7 @@ func TestMovement_UpdateOne_CreditCard(t *testing.T) {
 			) {
 				existing := fixture.MovementMock(
 					fixture.WithMovementDescription("Compra no cartão de crédito"),
-					fixture.AsMovementExpense(100.0),
+					fixture.AsMovementExpense(10000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementIsPaid(false),
@@ -1868,10 +1869,10 @@ func TestMovement_UpdateOne_CreditCard(t *testing.T) {
 
 				updated := existing
 				updated.Description = "Compra no cartão de crédito atualizada"
-				updated.Amount = -150.0
+				updated.Amount = -15000
 
 				invoice := fixture.InvoiceMock(
-					fixture.WithInvoiceAmount(-1000.0),
+					fixture.WithInvoiceAmount(-100000),
 					fixture.WithInvoiceIsPaid(false),
 				)
 
@@ -1891,19 +1892,19 @@ func TestMovement_UpdateOne_CreditCard(t *testing.T) {
 				mockCreditCardRepo.On("FindByID", fixture.CreditCardID).Return(creditCard, nil)
 
 				// diff = -150 - (-100) = -50 => new invoice amount = -1050
-				newAmount := invoice.Amount + (-50.0)
+				newAmount := invoice.Amount + (-5000)
 				updatedInvoice := invoice
 				updatedInvoice.Amount = newAmount
-				mockInvoiceRepo.On("AddAmount", mock.Anything, *invoice.ID, -50.0).Return(updatedInvoice, nil)
+				mockInvoiceRepo.On("AddAmount", mock.Anything, *invoice.ID, money.Cents(-5000)).Return(updatedInvoice, nil)
 
-				mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, -50.0).Return(creditCard, nil)
+				mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, money.Cents(-5000)).Return(creditCard, nil)
 
 				mockMovRepo.On("Update", mock.Anything, fixture.MovementID, mock.Anything).Return(updated, nil)
 			},
 			expectedMovement: func() domain.Movement {
 				m := fixture.MovementMock(
 					fixture.WithMovementDescription("Compra no cartão de crédito atualizada"),
-					fixture.AsMovementExpense(150.0),
+					fixture.AsMovementExpense(15000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementIsPaid(false),
@@ -1918,7 +1919,7 @@ func TestMovement_UpdateOne_CreditCard(t *testing.T) {
 			newMovement: func() domain.Movement {
 				m := fixture.MovementMock(
 					fixture.WithMovementIsPaid(true),
-					fixture.AsMovementExpense(150.0),
+					fixture.AsMovementExpense(15000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 				)
@@ -1935,7 +1936,7 @@ func TestMovement_UpdateOne_CreditCard(t *testing.T) {
 			) {
 				existing := fixture.MovementMock(
 					fixture.WithMovementDescription("Compra no cartão de crédito"),
-					fixture.AsMovementExpense(100.0),
+					fixture.AsMovementExpense(10000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementIsPaid(false),
@@ -1957,7 +1958,7 @@ func TestMovement_UpdateOne_CreditCard(t *testing.T) {
 			id: fixture.MovementID,
 			newMovement: func() domain.Movement {
 				m := fixture.MovementMock(
-					fixture.AsMovementExpense(120.0),
+					fixture.AsMovementExpense(12000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementIsPaid(false),
@@ -1974,7 +1975,7 @@ func TestMovement_UpdateOne_CreditCard(t *testing.T) {
 				mockCreditCardRepo *MockCreditCardRepository,
 			) {
 				existing := fixture.MovementMock(
-					fixture.AsMovementExpense(100.0),
+					fixture.AsMovementExpense(10000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementIsPaid(false),
@@ -1982,7 +1983,7 @@ func TestMovement_UpdateOne_CreditCard(t *testing.T) {
 				existing.CreditCardInfo.InvoiceID = &fixture.InvoiceID
 
 				invoice := fixture.InvoiceMock(
-					fixture.WithInvoiceAmount(-1000.0),
+					fixture.WithInvoiceAmount(-100000),
 					fixture.WithInvoiceIsPaid(true),
 				)
 
@@ -2002,7 +2003,7 @@ func TestMovement_UpdateOne_CreditCard(t *testing.T) {
 			id: fixture.MovementID,
 			newMovement: func() domain.Movement {
 				m := fixture.MovementMock(
-					fixture.AsMovementExpense(120.0),
+					fixture.AsMovementExpense(12000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementIsPaid(false),
@@ -2019,7 +2020,7 @@ func TestMovement_UpdateOne_CreditCard(t *testing.T) {
 				mockCreditCardRepo *MockCreditCardRepository,
 			) {
 				existing := fixture.MovementMock(
-					fixture.AsMovementExpense(100.0),
+					fixture.AsMovementExpense(10000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementIsPaid(false),
@@ -2042,7 +2043,7 @@ func TestMovement_UpdateOne_CreditCard(t *testing.T) {
 			id: fixture.MovementID,
 			newMovement: func() domain.Movement {
 				m := fixture.MovementMock(
-					fixture.AsMovementExpense(150.0),
+					fixture.AsMovementExpense(15000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementIsPaid(false),
@@ -2059,7 +2060,7 @@ func TestMovement_UpdateOne_CreditCard(t *testing.T) {
 				mockCreditCardRepo *MockCreditCardRepository,
 			) {
 				existing := fixture.MovementMock(
-					fixture.AsMovementExpense(100.0),
+					fixture.AsMovementExpense(10000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementIsPaid(false),
@@ -2067,7 +2068,7 @@ func TestMovement_UpdateOne_CreditCard(t *testing.T) {
 				existing.CreditCardInfo.InvoiceID = &fixture.InvoiceID
 
 				invoice := fixture.InvoiceMock(
-					fixture.WithInvoiceAmount(-1000.0),
+					fixture.WithInvoiceAmount(-100000),
 					fixture.WithInvoiceIsPaid(false),
 				)
 
@@ -2086,7 +2087,7 @@ func TestMovement_UpdateOne_CreditCard(t *testing.T) {
 				mockCreditCardRepo.On("FindByID", fixture.CreditCardID).Return(creditCard, nil)
 
 				// diff = -150 - (-100) = -50 => new invoice amount = -1050
-				mockInvoiceRepo.On("AddAmount", mock.Anything, *invoice.ID, -50.0).Return(domain.Invoice{}, assert.AnError)
+				mockInvoiceRepo.On("AddAmount", mock.Anything, *invoice.ID, money.Cents(-5000)).Return(domain.Invoice{}, assert.AnError)
 
 				// Note: UpdateLimitDelta won't be called because AddAmount fails first
 			},
@@ -2146,7 +2147,7 @@ func TestMovement_UpdateOne_CreditCard_InsufficientLimit(t *testing.T) {
 		"should fail when updating movement amount exceeds credit limit": {
 			id: fixture.MovementID,
 			newMovement: fixture.MovementMock(
-				fixture.AsMovementExpense(6000.0),
+				fixture.AsMovementExpense(600000),
 				fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 				fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 				fixture.WithMovementIsPaid(false),
@@ -2161,7 +2162,7 @@ func TestMovement_UpdateOne_CreditCard_InsufficientLimit(t *testing.T) {
 				mockCreditCardRepo *MockCreditCardRepository,
 			) {
 				existing := fixture.MovementMock(
-					fixture.AsMovementExpense(1000.0),
+					fixture.AsMovementExpense(100000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementIsPaid(false),
@@ -2169,7 +2170,7 @@ func TestMovement_UpdateOne_CreditCard_InsufficientLimit(t *testing.T) {
 				existing.CreditCardInfo.InvoiceID = &fixture.InvoiceID
 
 				invoice := fixture.InvoiceMock(
-					fixture.WithInvoiceAmount(-1000.0),
+					fixture.WithInvoiceAmount(-100000),
 					fixture.WithInvoiceIsPaid(false),
 				)
 
@@ -2187,7 +2188,7 @@ func TestMovement_UpdateOne_CreditCard_InsufficientLimit(t *testing.T) {
 				// Delta = -6000 - (-1000) = -5000
 				// CreditCard com limite de 4000, tentando aumentar gasto em 5000
 				creditCard := fixture.CreditCardMock(
-					fixture.WithCreditCardLimit(4000.0),
+					fixture.WithCreditCardLimit(400000),
 				)
 				mockCreditCardRepo.On("FindByID", fixture.CreditCardID).Return(creditCard, nil)
 			},
@@ -2196,7 +2197,7 @@ func TestMovement_UpdateOne_CreditCard_InsufficientLimit(t *testing.T) {
 		"should succeed when updating movement with sufficient credit limit": {
 			id: fixture.MovementID,
 			newMovement: fixture.MovementMock(
-				fixture.AsMovementExpense(2000.0),
+				fixture.AsMovementExpense(200000),
 				fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 				fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 				fixture.WithMovementIsPaid(false),
@@ -2211,7 +2212,7 @@ func TestMovement_UpdateOne_CreditCard_InsufficientLimit(t *testing.T) {
 				mockCreditCardRepo *MockCreditCardRepository,
 			) {
 				existing := fixture.MovementMock(
-					fixture.AsMovementExpense(1000.0),
+					fixture.AsMovementExpense(100000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementIsPaid(false),
@@ -2219,12 +2220,12 @@ func TestMovement_UpdateOne_CreditCard_InsufficientLimit(t *testing.T) {
 				existing.CreditCardInfo.InvoiceID = &fixture.InvoiceID
 
 				invoice := fixture.InvoiceMock(
-					fixture.WithInvoiceAmount(-1000.0),
+					fixture.WithInvoiceAmount(-100000),
 					fixture.WithInvoiceIsPaid(false),
 				)
 
 				updated := fixture.MovementMock(
-					fixture.AsMovementExpense(2000.0),
+					fixture.AsMovementExpense(200000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementIsPaid(false),
@@ -2244,16 +2245,16 @@ func TestMovement_UpdateOne_CreditCard_InsufficientLimit(t *testing.T) {
 				// Delta = -2000 - (-1000) = -1000
 				// CreditCard com limite de 3000, reduzindo em 1000
 				creditCard := fixture.CreditCardMock(
-					fixture.WithCreditCardLimit(3000.0),
+					fixture.WithCreditCardLimit(300000),
 				)
 				mockCreditCardRepo.On("FindByID", fixture.CreditCardID).Return(creditCard, nil)
 
-				newAmount := invoice.Amount + (-1000.0)
+				newAmount := invoice.Amount + (-100000)
 				updatedInvoice := invoice
 				updatedInvoice.Amount = newAmount
-				mockInvoiceRepo.On("AddAmount", mock.Anything, *invoice.ID, -1000.0).Return(updatedInvoice, nil)
+				mockInvoiceRepo.On("AddAmount", mock.Anything, *invoice.ID, money.Cents(-100000)).Return(updatedInvoice, nil)
 
-				mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, -1000.0).Return(creditCard, nil)
+				mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, money.Cents(-100000)).Return(creditCard, nil)
 
 				mockMovRepo.On("Update", mock.Anything, fixture.MovementID, mock.Anything).Return(updated, nil)
 			},
@@ -2262,7 +2263,7 @@ func TestMovement_UpdateOne_CreditCard_InsufficientLimit(t *testing.T) {
 		"should succeed when reducing movement amount (increases credit limit)": {
 			id: fixture.MovementID,
 			newMovement: fixture.MovementMock(
-				fixture.AsMovementExpense(500.0),
+				fixture.AsMovementExpense(50000),
 				fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 				fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 				fixture.WithMovementIsPaid(false),
@@ -2277,7 +2278,7 @@ func TestMovement_UpdateOne_CreditCard_InsufficientLimit(t *testing.T) {
 				mockCreditCardRepo *MockCreditCardRepository,
 			) {
 				existing := fixture.MovementMock(
-					fixture.AsMovementExpense(1000.0),
+					fixture.AsMovementExpense(100000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementIsPaid(false),
@@ -2285,12 +2286,12 @@ func TestMovement_UpdateOne_CreditCard_InsufficientLimit(t *testing.T) {
 				existing.CreditCardInfo.InvoiceID = &fixture.InvoiceID
 
 				invoice := fixture.InvoiceMock(
-					fixture.WithInvoiceAmount(-1000.0),
+					fixture.WithInvoiceAmount(-100000),
 					fixture.WithInvoiceIsPaid(false),
 				)
 
 				updated := fixture.MovementMock(
-					fixture.AsMovementExpense(500.0),
+					fixture.AsMovementExpense(50000),
 					fixture.WithMovementTypePayment(string(domain.TypePaymentCreditCard)),
 					fixture.WithMovementCreditCardID(&fixture.CreditCardID),
 					fixture.WithMovementIsPaid(false),
@@ -2309,16 +2310,16 @@ func TestMovement_UpdateOne_CreditCard_InsufficientLimit(t *testing.T) {
 
 				// Delta = -500 - (-1000) = +500 (aumenta limite disponível)
 				creditCard := fixture.CreditCardMock(
-					fixture.WithCreditCardLimit(1000.0),
+					fixture.WithCreditCardLimit(100000),
 				)
 				mockCreditCardRepo.On("FindByID", fixture.CreditCardID).Return(creditCard, nil)
 
-				newAmount := invoice.Amount + (500.0)
+				newAmount := invoice.Amount + (50000)
 				updatedInvoice := invoice
 				updatedInvoice.Amount = newAmount
-				mockInvoiceRepo.On("AddAmount", mock.Anything, *invoice.ID, 500.0).Return(updatedInvoice, nil)
+				mockInvoiceRepo.On("AddAmount", mock.Anything, *invoice.ID, money.Cents(50000)).Return(updatedInvoice, nil)
 
-				mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, 500.0).Return(creditCard, nil)
+				mockCreditCardRepo.On("UpdateLimitDelta", mock.Anything, fixture.CreditCardID, money.Cents(50000)).Return(creditCard, nil)
 
 				mockMovRepo.On("Update", mock.Anything, fixture.MovementID, mock.Anything).Return(updated, nil)
 			},
@@ -2368,18 +2369,18 @@ func TestMovement_UpdateOne_CreditCard_InsufficientLimit(t *testing.T) {
 
 func TestMovement_ValidateCreditLimit(t *testing.T) {
 	tests := map[string]struct {
-		limit         float64
-		amount        float64
+		limit         money.Cents
+		amount        money.Cents
 		expectedError error
 	}{
 		"should return domain ErrCreditLimitInsufficient when amount exceeds the available limit": {
-			limit:         5000.0,
-			amount:        -6000.0,
+			limit:         500000,
+			amount:        -600000,
 			expectedError: domain.ErrCreditLimitInsufficient,
 		},
 		"should succeed when amount exactly consumes the available limit": {
-			limit:  5000.0,
-			amount: -5000.0,
+			limit:  500000,
+			amount: -500000,
 		},
 	}
 

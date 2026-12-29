@@ -1,6 +1,7 @@
 package output
 
 import (
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -11,7 +12,8 @@ import (
 type MovementOutput struct {
 	ID             *uuid.UUID                `json:"id,omitempty"`
 	Description    string                    `json:"description,omitempty"`
-	Amount         float64                   `json:"amount"`
+	Amount         money.Reais               `json:"amount"`
+	AmountCents    money.Cents               `json:"amount_cents"`
 	Date           *time.Time                `json:"date,omitempty"`
 	IsPaid         bool                      `json:"is_paid"`
 	IsRecurrent    bool                      `json:"is_recurrent"`
@@ -31,7 +33,8 @@ func ToMovementOutput(input domain.Movement) *MovementOutput {
 	output := &MovementOutput{
 		ID:             input.ID,
 		Description:    input.Description,
-		Amount:         input.Amount,
+		Amount:         input.Amount.Reais(),
+		AmountCents:    input.Amount,
 		Date:           input.Date,
 		IsPaid:         input.IsPaid,
 		IsRecurrent:    input.IsRecurrent,

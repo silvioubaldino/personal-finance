@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
+	"personal-finance/internal/domain/money"
 	"strconv"
 	"time"
 
@@ -198,11 +198,9 @@ func idStr(id *uuid.UUID) string {
 	return id.String()
 }
 
-func money(v float64) float64 { return math.Round(v*100) / 100 }
-
 func brl(v float64) string {
 	neg := v < 0
-	cents := int64(math.Round(math.Abs(v) * 100))
+	cents := int64(money.FromFloat(v).Abs())
 	intPart := strconv.FormatInt(cents/100, 10)
 	for i := len(intPart) - 3; i > 0; i -= 3 {
 		intPart = intPart[:i] + "." + intPart[i:]

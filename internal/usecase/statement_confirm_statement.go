@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
+	"personal-finance/internal/domain/money"
 	"slices"
 	"time"
 
@@ -47,7 +47,7 @@ type statementImport struct {
 
 	inserts []*occurrence
 	links   map[uuid.UUID]domain.Movement
-	wallets map[uuid.UUID]float64
+	wallets map[uuid.UUID]money.Cents
 	result  domain.StatementConfirmResult
 }
 
@@ -85,7 +85,7 @@ func (u *StatementUseCase) Confirm(ctx context.Context, input domain.StatementCo
 func newStatementImport(userID string, input domain.StatementConfirmInput) *statementImport {
 	count := len(input.Movements)
 	dates := make([]time.Time, count)
-	amounts := make([]float64, count)
+	amounts := make([]money.Cents, count)
 	descriptions := make([]string, count)
 	valid := make([]bool, count)
 	for i, m := range input.Movements {
@@ -102,7 +102,7 @@ func newStatementImport(userID string, input domain.StatementConfirmInput) *stat
 		lines:       make([]statementLine, count),
 		occurrences: map[domain.OccurrenceKey]*occurrence{},
 		links:       map[uuid.UUID]domain.Movement{},
-		wallets:     map[uuid.UUID]float64{},
+		wallets:     map[uuid.UUID]money.Cents{},
 	}
 	for i, m := range input.Movements {
 		imp.lines[i] = statementLine{item: m, date: dates[i], hash: hashes[i]}
@@ -457,7 +457,7 @@ func (u *StatementUseCase) confirmInvoicePaymentLine(
 		return invoicePaymentRejected, "invoice is already paid", nil
 	}
 
-	amount := -math.Abs(line.item.Amount)
+	amount := -line.item.Amount.Abs()
 	date, hash := line.date, line.hash
 
 	switch link.Kind {

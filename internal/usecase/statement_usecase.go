@@ -4,9 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
+	"personal-finance/internal/domain/money"
 	"slices"
-	"strconv"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -243,7 +242,7 @@ func (u *StatementUseCase) markItemsNotBelongingToInvoice(
 	paymentIdx := markInvoicePaymentLines(ctx, result.Movements, u.previousInvoicePaidAmount(ctx, result, creditCardID))
 
 	var excluded int
-	var advanceTotal float64
+	var advanceTotal money.Cents
 	for _, i := range paymentIdx {
 		switch result.Movements[i].ExclusionReason {
 		case domain.ExclusionReasonAdvancePayment:
@@ -261,8 +260,9 @@ func (u *StatementUseCase) markItemsNotBelongingToInvoice(
 
 	if advanceTotal > 0 && !result.HasWarning(domain.WarningAdvancePaymentDetected) {
 		result.Warnings = append(result.Warnings, domain.ExtractWarning{
-			Type:     domain.WarningAdvancePaymentDetected,
-			Detected: strconv.FormatFloat(advanceTotal, 'f', 2, 64),
+			Type:          domain.WarningAdvancePaymentDetected,
+			Detected:      advanceTotal.Decimal(),
+			DetectedCents: &advanceTotal,
 		})
 	}
 
@@ -281,7 +281,7 @@ func (u *StatementUseCase) previousInvoicePaidAmount(
 	ctx context.Context,
 	result *domain.StatementExtractResult,
 	creditCardID *uuid.UUID,
-) *float64 {
+) *money.Cents {
 	if creditCardID == nil || u.creditCardRepo == nil || u.invoiceRepo == nil || !hasInvoicePaymentLine(result.Movements) {
 		return nil
 	}
@@ -322,7 +322,7 @@ func (u *StatementUseCase) previousInvoicePaidAmount(
 	log.InfoContext(ctx, "extract: valor pago da fatura anterior",
 		log.String("invoice_id", previous.ID.String()),
 		log.Bool("is_paid", previous.IsPaid),
-		log.Float64("paid_amount", paid),
+		log.Float64("paid_amount", paid.Float()),
 	)
 	return &paid
 }
@@ -339,20 +339,20 @@ func hasInvoicePaymentLine(movements []domain.ExtractedMovement) bool {
 // paidAmountOf devolve, em módulo, o valor efetivamente pago de uma fatura: a
 // quitação registrada quando ela está paga, ou o restante (total − adiantamentos)
 // quando ainda está aberta — o que o banco vai mostrar como pagamento dela.
-func (u *StatementUseCase) paidAmountOf(ctx context.Context, invoice domain.Invoice) (float64, error) {
+func (u *StatementUseCase) paidAmountOf(ctx context.Context, invoice domain.Invoice) (money.Cents, error) {
 	if invoice.IsPaid {
 		payment, err := u.movementRepo.FindInvoicePaymentByInvoiceID(ctx, *invoice.ID)
 		if err != nil {
 			return 0, fmt.Errorf("find invoice payment: %w", err)
 		}
-		return math.Abs(payment.Amount), nil
+		return payment.Amount.Abs(), nil
 	}
 
 	detailed, err := u.invoiceUseCase.FindByID(ctx, *invoice.ID)
 	if err != nil {
 		return 0, fmt.Errorf("find invoice: %w", err)
 	}
-	return math.Abs(detailed.RemainingAmount), nil
+	return detailed.RemainingAmount.Abs(), nil
 }
 
 func purchaseReferenceDates(movements []domain.ExtractedMovement) []time.Time {
@@ -373,15 +373,15 @@ func purchaseReferenceDates(movements []domain.ExtractedMovement) []time.Time {
 func markInvoicePaymentLines(
 	ctx context.Context,
 	movements []domain.ExtractedMovement,
-	previousPaid *float64,
+	previousPaid *money.Cents,
 ) []int {
 	var marked []int
-	var amounts []float64
+	var amounts []money.Cents
 	for i := range movements {
 		if !domain.IsInvoicePaymentDescription(movements[i].Description) {
 			continue
 		}
-		movements[i].Amount = math.Abs(movements[i].Amount)
+		movements[i].Amount = movements[i].Amount.Abs()
 		marked = append(marked, i)
 		amounts = append(amounts, movements[i].Amount)
 	}
@@ -392,7 +392,7 @@ func markInvoicePaymentLines(
 		movements[i].ExclusionReason = reasons[k]
 		log.InfoContext(ctx, "extract: item marcado como pagamento de fatura",
 			log.String("description", movements[i].Description),
-			log.Float64("amount", movements[i].Amount),
+			log.Float64("amount", movements[i].Amount.Float()),
 			log.String("exclusion_reason", reasons[k]),
 		)
 	}
@@ -409,7 +409,7 @@ func appendTotalMismatchWarning(ctx context.Context, result *domain.StatementExt
 		return nil
 	}
 
-	var sum float64
+	var sum money.Cents
 	for _, m := range result.Movements {
 		if m.Excluded && m.ExclusionReason != domain.ExclusionReasonAdvancePayment {
 			continue
@@ -423,20 +423,22 @@ func appendTotalMismatchWarning(ctx context.Context, result *domain.StatementExt
 	}
 
 	log.WarnContext(ctx, "extract: soma dos itens diverge do total da fatura",
-		log.Float64("declared_total", declared),
-		log.Float64("computed_sum", sum),
+		log.Float64("declared_total", declared.Float()),
+		log.Float64("computed_sum", sum.Float()),
 	)
 	result.Warnings = append(result.Warnings, domain.ExtractWarning{
-		Type:     domain.WarningTotalAmountMismatch,
-		Expected: strconv.FormatFloat(declared, 'f', 2, 64),
-		Detected: strconv.FormatFloat(sum, 'f', 2, 64),
+		Type:          domain.WarningTotalAmountMismatch,
+		Expected:      declared.Decimal(),
+		Detected:      sum.Decimal(),
+		ExpectedCents: &declared,
+		DetectedCents: &sum,
 	})
 	return &totalMismatch{sum: sum, declared: declared}
 }
 
 type totalMismatch struct {
-	sum      float64
-	declared float64
+	sum      money.Cents
+	declared money.Cents
 }
 
 func appendPossibleSignErrorWarning(result *domain.StatementExtractResult, mismatch *totalMismatch) {
@@ -450,11 +452,14 @@ func appendPossibleSignErrorWarning(result *domain.StatementExtractResult, misma
 	}
 
 	amount := result.Movements[index].Amount
+	expected := -amount
 	result.Warnings = append(result.Warnings, domain.ExtractWarning{
 		Type:          domain.WarningPossibleSignError,
 		MovementIndex: &index,
-		Expected:      strconv.FormatFloat(-amount, 'f', 2, 64),
-		Detected:      strconv.FormatFloat(amount, 'f', 2, 64),
+		Expected:      expected.Decimal(),
+		Detected:      amount.Decimal(),
+		ExpectedCents: &expected,
+		DetectedCents: &amount,
 	})
 }
 
@@ -653,7 +658,7 @@ func (u *StatementUseCase) parseAndHashMovements(
 	dates := make([]time.Time, len(movements))
 	hashes := make([]string, len(movements))
 
-	amounts := make([]float64, len(movements))
+	amounts := make([]money.Cents, len(movements))
 	descriptions := make([]string, len(movements))
 	valid := make([]bool, len(movements))
 	for i, m := range movements {
@@ -749,7 +754,7 @@ func (u *StatementUseCase) Classify(ctx context.Context, input domain.StatementC
 	return domain.StatementClassifyResult{Suggestions: suggestions}, nil
 }
 
-func allowsCategory(sourceType domain.DocumentType, amount float64, categoryID *uuid.UUID, categories []domain.Category) bool {
+func allowsCategory(sourceType domain.DocumentType, amount money.Cents, categoryID *uuid.UUID, categories []domain.Category) bool {
 	if sourceType == "" {
 		return true
 	}
@@ -781,7 +786,7 @@ func compatibleSuggestion(
 	return domain.CategorySuggestion{Description: movement.Description, Source: "ai"}
 }
 
-func hashValidLines(userID, scopeKey string, dates []time.Time, amounts []float64, descriptions []string, valid []bool) []string {
+func hashValidLines(userID, scopeKey string, dates []time.Time, amounts []money.Cents, descriptions []string, valid []bool) []string {
 	hashes := make([]string, len(dates))
 	ordinals := domain.IdenticalLineOrdinals(dates, amounts, descriptions)
 	for i := range dates {
@@ -802,7 +807,7 @@ func nonEmpty(values []string) []string {
 	return out
 }
 
-func resolveCategoryID(provided *uuid.UUID, amount float64, expenseFallbackID, incomeFallbackID uuid.UUID) uuid.UUID {
+func resolveCategoryID(provided *uuid.UUID, amount money.Cents, expenseFallbackID, incomeFallbackID uuid.UUID) uuid.UUID {
 	if provided != nil {
 		return *provided
 	}
@@ -898,9 +903,9 @@ func invoicePaymentRejectionReason(err error) (string, bool) {
 	}
 }
 
-func hasMatchingAdvancePayment(advances []domain.InvoiceAdvancePayment, amount float64, date time.Time) bool {
+func hasMatchingAdvancePayment(advances []domain.InvoiceAdvancePayment, amount money.Cents, date time.Time) bool {
 	for _, advance := range advances {
-		if math.Abs(advance.Amount-amount) > domain.InvoiceTotalTolerance {
+		if (advance.Amount - amount).Abs() > domain.InvoiceTotalTolerance {
 			continue
 		}
 		diff := advance.PaymentDate.Sub(date)

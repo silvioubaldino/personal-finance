@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"personal-finance/internal/domain/money"
 	"testing"
 	"time"
 
@@ -13,33 +14,33 @@ func TestInvoice_WithAdvancePayments(t *testing.T) {
 	date := time.Date(2026, 1, 11, 0, 0, 0, 0, time.UTC)
 
 	tests := map[string]struct {
-		amount            float64
+		amount            money.Cents
 		payments          []InvoiceAdvancePayment
-		expectedAdvance   float64
-		expectedRemaining float64
+		expectedAdvance   money.Cents
+		expectedRemaining money.Cents
 	}{
 		"no advance keeps remaining equal to amount": {
-			amount:            -1503.90,
+			amount:            -150390,
 			expectedAdvance:   0,
-			expectedRemaining: -1503.90,
+			expectedRemaining: -150390,
 		},
 		"sums advances and subtracts from amount (Mercado Pago case)": {
-			amount: -1503.90,
+			amount: -150390,
 			payments: []InvoiceAdvancePayment{
-				{ID: id1, PaymentDate: date, Amount: -150},
-				{ID: id2, PaymentDate: date.AddDate(0, 0, 5), Amount: -49},
+				{ID: id1, PaymentDate: date, Amount: -15000},
+				{ID: id2, PaymentDate: date.AddDate(0, 0, 5), Amount: -4900},
 			},
-			expectedAdvance:   -199,
-			expectedRemaining: -1304.90,
+			expectedAdvance:   -19900,
+			expectedRemaining: -130490,
 		},
 		"rounds floating point noise to cents": {
-			amount: -0.3,
+			amount: -30,
 			payments: []InvoiceAdvancePayment{
-				{ID: id1, Amount: -0.1},
-				{ID: id2, Amount: -0.1},
+				{ID: id1, Amount: -10},
+				{ID: id2, Amount: -10},
 			},
-			expectedAdvance:   -0.2,
-			expectedRemaining: -0.1,
+			expectedAdvance:   -20,
+			expectedRemaining: -10,
 		},
 	}
 
@@ -63,14 +64,14 @@ func TestNewInvoiceAdvancePayments(t *testing.T) {
 	date := time.Date(2026, 1, 11, 0, 0, 0, 0, time.UTC)
 
 	movements := MovementList{
-		{ID: &id, Amount: -150, Date: &date, WalletID: &walletID, Description: "Adiantamento", TypePayment: TypePaymentInvoiceAdvancePayment},
-		{ID: &id, Amount: -10, TypePayment: TypePaymentInvoicePayment},
-		{Amount: -5, TypePayment: TypePaymentInvoiceAdvancePayment},
+		{ID: &id, Amount: -15000, Date: &date, WalletID: &walletID, Description: "Adiantamento", TypePayment: TypePaymentInvoiceAdvancePayment},
+		{ID: &id, Amount: -1000, TypePayment: TypePaymentInvoicePayment},
+		{Amount: -500, TypePayment: TypePaymentInvoiceAdvancePayment},
 	}
 
 	result := NewInvoiceAdvancePayments(movements)
 
 	assert.Equal(t, []InvoiceAdvancePayment{
-		{ID: id, PaymentDate: date, Amount: -150, WalletID: &walletID, Description: "Adiantamento"},
+		{ID: id, PaymentDate: date, Amount: -15000, WalletID: &walletID, Description: "Adiantamento"},
 	}, result)
 }

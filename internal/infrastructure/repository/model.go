@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -11,7 +12,7 @@ import (
 type MovementDB struct {
 	ID                 *uuid.UUID    `gorm:"primaryKey"`
 	Description        string        `gorm:"description"`
-	Amount             float64       `gorm:"amount"`
+	Amount             money.Cents   `gorm:"column:amount_cents"`
 	Date               *time.Time    `gorm:"date"`
 	UserID             string        `gorm:"user_id"`
 	IsPaid             bool          `gorm:"is_paid"`
@@ -40,25 +41,25 @@ func (MovementDB) TableName() string {
 
 func (m MovementDB) ToDomain() domain.Movement {
 	movement := domain.Movement{
-		ID:            m.ID,
-		Description:   m.Description,
-		Amount:        m.Amount,
-		Date:          m.Date,
-		UserID:        m.UserID,
-		IsPaid:        m.IsPaid,
-		IsRecurrent:   m.RecurrentID != nil,
-		RecurrentID:   m.RecurrentID,
-		PairID:        m.PairID,
-		WalletID:      m.WalletID,
-		Wallet:        m.Wallet.ToDomain(),
-		TypePayment:   domain.TypePayment(m.TypePayment),
-		CategoryID:    m.CategoryID,
-		Category:      m.Category.ToDomain(),
-		SubCategoryID: m.SubCategoryID,
-		SubCategory:   m.SubCategory.ToDomain(),
+		ID:              m.ID,
+		Description:     m.Description,
+		Amount:          m.Amount,
+		Date:            m.Date,
+		UserID:          m.UserID,
+		IsPaid:          m.IsPaid,
+		IsRecurrent:     m.RecurrentID != nil,
+		RecurrentID:     m.RecurrentID,
+		PairID:          m.PairID,
+		WalletID:        m.WalletID,
+		Wallet:          m.Wallet.ToDomain(),
+		TypePayment:     domain.TypePayment(m.TypePayment),
+		CategoryID:      m.CategoryID,
+		Category:        m.Category.ToDomain(),
+		SubCategoryID:   m.SubCategoryID,
+		SubCategory:     m.SubCategory.ToDomain(),
 		IdempotencyHash: m.IdempotencyHash,
-		DateCreate:    m.DateCreate,
-		DateUpdate:    m.DateUpdate,
+		DateCreate:      m.DateCreate,
+		DateUpdate:      m.DateUpdate,
 	}
 
 	if m.InvoiceID != nil || m.InstallmentGroupID != nil {
@@ -81,17 +82,17 @@ func (m MovementDB) ToDomain() domain.Movement {
 
 func FromMovementDomain(d domain.Movement) MovementDB {
 	movementDB := MovementDB{
-		ID:            d.ID,
-		Description:   d.Description,
-		Amount:        d.Amount,
-		Date:          d.Date,
-		UserID:        d.UserID,
-		IsPaid:        d.IsPaid,
-		RecurrentID:   d.RecurrentID,
-		PairID:        d.PairID,
-		WalletID:      d.WalletID,
-		TypePayment:   string(d.TypePayment),
-		CategoryID:    d.CategoryID,
+		ID:              d.ID,
+		Description:     d.Description,
+		Amount:          d.Amount,
+		Date:            d.Date,
+		UserID:          d.UserID,
+		IsPaid:          d.IsPaid,
+		RecurrentID:     d.RecurrentID,
+		PairID:          d.PairID,
+		WalletID:        d.WalletID,
+		TypePayment:     string(d.TypePayment),
+		CategoryID:      d.CategoryID,
 		SubCategoryID:   d.SubCategoryID,
 		IdempotencyHash: d.IdempotencyHash,
 		DateCreate:      d.DateCreate,
@@ -109,14 +110,14 @@ func FromMovementDomain(d domain.Movement) MovementDB {
 }
 
 type CategoryDB struct {
-	ID            *uuid.UUID     `gorm:"primaryKey"`
-	Description   string         `gorm:"description,omitempty"`
-	UserID        string         `gorm:"user_id"`
-	Color         string         `gorm:"color"`
-	IsIncome      bool           `gorm:"is_income"`
+	ID            *uuid.UUID      `gorm:"primaryKey"`
+	Description   string          `gorm:"description,omitempty"`
+	UserID        string          `gorm:"user_id"`
+	Color         string          `gorm:"color"`
+	IsIncome      bool            `gorm:"is_income"`
 	SubCategories []SubCategoryDB `gorm:"foreignKey:CategoryID"`
-	DateCreate    time.Time      `gorm:"date_create"`
-	DateUpdate    time.Time      `gorm:"date_update"`
+	DateCreate    time.Time       `gorm:"date_create"`
+	DateUpdate    time.Time       `gorm:"date_update"`
 }
 
 func (CategoryDB) TableName() string {
@@ -174,7 +175,7 @@ func (s SubCategoryDB) ToDomain() domain.SubCategory {
 type CreditCardDB struct {
 	ID              *uuid.UUID `gorm:"primaryKey"`
 	Name            string
-	CreditLimit     float64
+	CreditLimit     money.Cents `gorm:"column:credit_limit_cents"`
 	ClosingDay      int
 	DueDay          int
 	Color           string
@@ -228,7 +229,7 @@ type InvoiceDB struct {
 	PeriodEnd    time.Time
 	DueDate      time.Time
 	PaymentDate  *time.Time
-	Amount       float64
+	Amount       money.Cents `gorm:"column:amount_cents"`
 	IsPaid       bool
 	WalletID     *uuid.UUID
 	Wallet       WalletDB `gorm:"foreignKey:WalletID"`
@@ -297,7 +298,7 @@ func FromSubCategoryDomain(d domain.SubCategory) SubCategoryDB {
 type RecurrentMovementDB struct {
 	ID            *uuid.UUID    `gorm:"primaryKey"`
 	Description   string        `gorm:"description"`
-	Amount        float64       `gorm:"amount"`
+	Amount        money.Cents   `gorm:"column:amount_cents"`
 	InitialDate   *time.Time    `gorm:"initial_date"`
 	EndDate       *time.Time    `gorm:"end_date"`
 	UserID        string        `gorm:"user_id"`
@@ -348,14 +349,14 @@ func FromRecurrentMovementDomain(d domain.RecurrentMovement) RecurrentMovementDB
 }
 
 type WalletDB struct {
-	ID             *uuid.UUID `gorm:"primaryKey"`
-	Description    string     `gorm:"description"`
-	Balance        float64    `gorm:"balance"`
-	UserID         string     `gorm:"user_id"`
-	InitialBalance float64    `gorm:"initial_balance"`
-	InitialDate    time.Time  `gorm:"initial_date"`
-	DateCreate     time.Time  `gorm:"date_create"`
-	DateUpdate     time.Time  `gorm:"date_update"`
+	ID             *uuid.UUID  `gorm:"primaryKey"`
+	Description    string      `gorm:"description"`
+	Balance        money.Cents `gorm:"column:balance_cents"`
+	UserID         string      `gorm:"user_id"`
+	InitialBalance money.Cents `gorm:"column:initial_balance_cents"`
+	InitialDate    time.Time   `gorm:"initial_date"`
+	DateCreate     time.Time   `gorm:"date_create"`
+	DateUpdate     time.Time   `gorm:"date_update"`
 }
 
 func (WalletDB) TableName() string {
@@ -498,7 +499,7 @@ func FromDeviceDomain(d domain.Device) UserDeviceDB {
 }
 
 type SubscriptionPlanDB struct {
-	ID              string  `gorm:"primaryKey"`
+	ID              string `gorm:"primaryKey"`
 	Name            string
 	Price           float64
 	Currency        string

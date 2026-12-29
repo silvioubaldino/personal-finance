@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -12,10 +13,10 @@ type invoiceSlot struct {
 	invoice  domain.Invoice
 	isNew    bool
 	received bool
-	delta    float64
+	delta    money.Cents
 }
 
-func (s *invoiceSlot) receive(amount float64) {
+func (s *invoiceSlot) receive(amount money.Cents) {
 	s.received = true
 	s.delta += amount
 }
@@ -77,9 +78,9 @@ func (b *invoiceBook) resolve(id *uuid.UUID, date time.Time) *invoiceSlot {
 	return slot
 }
 
-func (b *invoiceBook) changes() ([]domain.Invoice, map[uuid.UUID]float64) {
+func (b *invoiceBook) changes() ([]domain.Invoice, map[uuid.UUID]money.Cents) {
 	var newInvoices []domain.Invoice
-	deltas := map[uuid.UUID]float64{}
+	deltas := map[uuid.UUID]money.Cents{}
 	for _, slot := range b.slots {
 		switch {
 		case !slot.received:

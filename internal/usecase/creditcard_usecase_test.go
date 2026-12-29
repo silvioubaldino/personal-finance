@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"personal-finance/internal/domain/money"
 	"testing"
 	"time"
 
@@ -25,12 +26,12 @@ func TestCreditCard_Add(t *testing.T) {
 		"should add credit card with success": {
 			creditCardInput: fixture.CreditCardMock(
 				fixture.WithCreditCardName("Nubank"),
-				fixture.WithCreditCardLimit(2000.0),
+				fixture.WithCreditCardLimit(200000),
 			),
 			mockSetup: func(mockRepo *MockCreditCardRepository, mockTxManager *MockTransactionManager) {
 				creditCard := fixture.CreditCardMock(
 					fixture.WithCreditCardName("Nubank"),
-					fixture.WithCreditCardLimit(2000.0),
+					fixture.WithCreditCardLimit(200000),
 				)
 
 				mockTxManager.On("WithTransaction", mock.Anything, mock.Anything).Return(nil)
@@ -39,7 +40,7 @@ func TestCreditCard_Add(t *testing.T) {
 			},
 			expectedCreditCard: fixture.CreditCardMock(
 				fixture.WithCreditCardName("Nubank"),
-				fixture.WithCreditCardLimit(2000.0),
+				fixture.WithCreditCardLimit(200000),
 			),
 			expectedError: nil,
 		},
@@ -63,7 +64,7 @@ func TestCreditCard_Add(t *testing.T) {
 		},
 		"should fail with negative credit limit": {
 			creditCardInput: fixture.CreditCardMock(
-				fixture.WithCreditCardLimit(-1000.0),
+				fixture.WithCreditCardLimit(-100000),
 			),
 			mockSetup: func(mockRepo *MockCreditCardRepository, mockTxManager *MockTransactionManager) {
 			},
@@ -82,7 +83,7 @@ func TestCreditCard_Add(t *testing.T) {
 		"should fail when repo.Add returns error": {
 			creditCardInput: fixture.CreditCardMock(
 				fixture.WithCreditCardName("Nubank"),
-				fixture.WithCreditCardLimit(2000.0),
+				fixture.WithCreditCardLimit(200000),
 			),
 			mockSetup: func(mockRepo *MockCreditCardRepository, mockTxManager *MockTransactionManager) {
 				mockRepo.On("Add", mock.Anything, mock.Anything).Return(domain.CreditCard{}, assert.AnError)
@@ -376,22 +377,22 @@ func TestCreditCard_FindWithOpenInvoices(t *testing.T) {
 
 	staleZero := fixture.InvoiceMock(fixture.WithID(staleZeroID), fixture.WithInvoiceAmount(0),
 		fixture.WithInvoiceDueDate(time.Date(2025, 11, 9, 0, 0, 0, 0, time.UTC)))
-	stale := fixture.InvoiceMock(fixture.WithID(staleID), fixture.WithInvoiceAmount(-249.57),
+	stale := fixture.InvoiceMock(fixture.WithID(staleID), fixture.WithInvoiceAmount(-24957),
 		fixture.WithInvoiceDueDate(time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC)))
-	current := fixture.InvoiceMock(fixture.WithID(currentID), fixture.WithInvoiceAmount(-438.95),
+	current := fixture.InvoiceMock(fixture.WithID(currentID), fixture.WithInvoiceAmount(-43895),
 		fixture.WithInvoiceDueDate(time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)))
-	next := fixture.InvoiceMock(fixture.WithID(nextID), fixture.WithInvoiceAmount(-55.73),
+	next := fixture.InvoiceMock(fixture.WithID(nextID), fixture.WithInvoiceAmount(-5573),
 		fixture.WithInvoiceDueDate(time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC)))
 	advanceDate := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
 	advance := domain.Movement{
-		ID: &advanceID, Amount: -100, Date: &advanceDate, TypePayment: domain.TypePaymentInvoiceAdvancePayment,
+		ID: &advanceID, Amount: -10000, Date: &advanceDate, TypePayment: domain.TypePaymentInvoiceAdvancePayment,
 		CreditCardInfo: &domain.CreditCardMovement{InvoiceID: &currentID},
 	}
 
 	type expectedInvoice struct {
 		id        uuid.UUID
-		advance   float64
-		remaining float64
+		advance   money.Cents
+		remaining money.Cents
 	}
 
 	tests := map[string]struct {
@@ -413,8 +414,8 @@ func TestCreditCard_FindWithOpenInvoices(t *testing.T) {
 			},
 			expectedCards: 1,
 			expected: []expectedInvoice{
-				{id: currentID, advance: -100, remaining: -338.95},
-				{id: nextID, advance: 0, remaining: -55.73},
+				{id: currentID, advance: -10000, remaining: -33895},
+				{id: nextID, advance: 0, remaining: -5573},
 			},
 		},
 		"should drop a stale unpaid invoice with zero amount": {
@@ -437,7 +438,7 @@ func TestCreditCard_FindWithOpenInvoices(t *testing.T) {
 					Return(domain.MovementList{}, nil)
 			},
 			expectedCards: 1,
-			expected:      []expectedInvoice{{id: currentID, advance: 0, remaining: -438.95}},
+			expected:      []expectedInvoice{{id: currentID, advance: 0, remaining: -43895}},
 		},
 		"should return empty list when no credit cards found": {
 			now: midDecember,
@@ -513,7 +514,7 @@ func TestCreditCard_FindWithOpenInvoices(t *testing.T) {
 func TestCreditCard_Update_NegativeCreditLimit(t *testing.T) {
 	type (
 		input struct {
-			limit float64
+			limit money.Cents
 		}
 		expected struct {
 			err error
@@ -529,23 +530,23 @@ func TestCreditCard_Update_NegativeCreditLimit(t *testing.T) {
 		expected expected
 	}{
 		"should accept the current negative limit": {
-			input: input{limit: -350.20},
+			input: input{limit: -35020},
 			mockSetup: func(mockRepo *MockCreditCardRepository, mockTxManager *MockTransactionManager, card domain.CreditCard) {
-				mockRepo.On("FindByID", fixture.CreditCardID).Return(fixture.CreditCardMock(fixture.WithCreditCardLimit(-350.2000001)), nil)
+				mockRepo.On("FindByID", fixture.CreditCardID).Return(fixture.CreditCardMock(fixture.WithCreditCardLimit(-35020)), nil)
 				mockRepo.On("Update", mock.Anything, fixture.CreditCardID, card).Return(card, nil)
 				mockTxManager.On("WithTransaction", mock.Anything).Return(nil)
 			},
 			expected: expected{},
 		},
 		"should reject a different negative limit": {
-			input: input{limit: -10},
+			input: input{limit: -1000},
 			mockSetup: func(mockRepo *MockCreditCardRepository, _ *MockTransactionManager, _ domain.CreditCard) {
-				mockRepo.On("FindByID", fixture.CreditCardID).Return(fixture.CreditCardMock(fixture.WithCreditCardLimit(-350.20)), nil)
+				mockRepo.On("FindByID", fixture.CreditCardID).Return(fixture.CreditCardMock(fixture.WithCreditCardLimit(-35020)), nil)
 			},
 			expected: expected{err: ErrInvalidCreditLimit},
 		},
 		"should return the error when the current card cannot be read": {
-			input: input{limit: -10},
+			input: input{limit: -1000},
 			mockSetup: func(mockRepo *MockCreditCardRepository, _ *MockTransactionManager, _ domain.CreditCard) {
 				mockRepo.On("FindByID", fixture.CreditCardID).Return(domain.CreditCard{}, assert.AnError)
 			},

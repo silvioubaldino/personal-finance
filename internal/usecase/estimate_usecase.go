@@ -3,7 +3,7 @@ package usecase
 import (
 	"context"
 	"fmt"
-	"math"
+	"personal-finance/internal/domain/money"
 	"sort"
 	"time"
 
@@ -20,8 +20,8 @@ type (
 		FindSubCategoryByID(ctx context.Context, id uuid.UUID) (domain.EstimateSubCategories, error)
 		AddEstimateCategory(ctx context.Context, category domain.EstimateCategories) (domain.EstimateCategories, error)
 		AddEstimateSubCategory(ctx context.Context, subEstimate domain.EstimateSubCategories) (domain.EstimateSubCategories, error)
-		UpdateEstimateCategoryAmount(ctx context.Context, id *uuid.UUID, amount float64) (domain.EstimateCategories, error)
-		UpdateEstimateSubCategoryAmount(ctx context.Context, id *uuid.UUID, amount float64) (domain.EstimateSubCategories, error)
+		UpdateEstimateCategoryAmount(ctx context.Context, id *uuid.UUID, amount money.Cents) (domain.EstimateCategories, error)
+		UpdateEstimateSubCategoryAmount(ctx context.Context, id *uuid.UUID, amount money.Cents) (domain.EstimateSubCategories, error)
 		DeleteEstimateCategory(ctx context.Context, id *uuid.UUID) error
 		DeleteEstimateSubCategory(ctx context.Context, id *uuid.UUID) error
 	}
@@ -47,8 +47,8 @@ type (
 		FindSummary(ctx context.Context, month int, year int) (domain.EstimateSummary, error)
 		AddEstimateCategory(ctx context.Context, category domain.EstimateCategories) (domain.EstimateCategories, error)
 		AddEstimateSubCategory(ctx context.Context, subEstimate domain.EstimateSubCategories) (domain.EstimateSubCategories, error)
-		UpdateEstimateCategoryAmount(ctx context.Context, id *uuid.UUID, amount float64) (domain.EstimateCategories, error)
-		UpdateEstimateSubCategoryAmount(ctx context.Context, id *uuid.UUID, amount float64) (domain.EstimateSubCategories, error)
+		UpdateEstimateCategoryAmount(ctx context.Context, id *uuid.UUID, amount money.Cents) (domain.EstimateCategories, error)
+		UpdateEstimateSubCategoryAmount(ctx context.Context, id *uuid.UUID, amount money.Cents) (domain.EstimateSubCategories, error)
 		DeleteEstimateCategory(ctx context.Context, id *uuid.UUID) error
 		DeleteEstimateSubCategory(ctx context.Context, id *uuid.UUID) error
 	}
@@ -179,7 +179,7 @@ func (uc estimateUseCase) AddEstimateSubCategory(ctx context.Context, subEstimat
 	return result, nil
 }
 
-func (uc estimateUseCase) UpdateEstimateCategoryAmount(ctx context.Context, id *uuid.UUID, amount float64) (domain.EstimateCategories, error) {
+func (uc estimateUseCase) UpdateEstimateCategoryAmount(ctx context.Context, id *uuid.UUID, amount money.Cents) (domain.EstimateCategories, error) {
 	existing, err := uc.repo.FindCategoryByID(ctx, *id)
 	if err != nil {
 		return domain.EstimateCategories{}, fmt.Errorf("error finding estimate category: %w", err)
@@ -200,7 +200,7 @@ func (uc estimateUseCase) UpdateEstimateCategoryAmount(ctx context.Context, id *
 	return result, nil
 }
 
-func (uc estimateUseCase) UpdateEstimateSubCategoryAmount(ctx context.Context, id *uuid.UUID, amount float64) (domain.EstimateSubCategories, error) {
+func (uc estimateUseCase) UpdateEstimateSubCategoryAmount(ctx context.Context, id *uuid.UUID, amount money.Cents) (domain.EstimateSubCategories, error) {
 	existing, err := uc.repo.FindSubCategoryByID(ctx, *id)
 	if err != nil {
 		return domain.EstimateSubCategories{}, fmt.Errorf("error finding estimate sub category: %w", err)
@@ -252,8 +252,8 @@ func (uc estimateUseCase) categoryOfSubCategory(ctx context.Context, subCat doma
 	return cat, nil
 }
 
-func normalizeEstimateSign(amount float64, isIncome bool) float64 {
-	abs := math.Abs(amount)
+func normalizeEstimateSign(amount money.Cents, isIncome bool) money.Cents {
+	abs := amount.Abs()
 	if isIncome {
 		return abs
 	}
@@ -317,15 +317,15 @@ func canonicalRealizedMovements(movements domain.MovementList, invoices []domain
 type categoryAggregate struct {
 	name         string
 	isIncome     bool
-	realized     float64
-	realizedPaid float64
+	realized     money.Cents
+	realizedPaid money.Cents
 }
 
 type subCategoryAggregate struct {
 	name         string
 	categoryID   uuid.UUID
-	realized     float64
-	realizedPaid float64
+	realized     money.Cents
+	realizedPaid money.Cents
 }
 
 func aggregateRealized(movements domain.MovementList) (map[uuid.UUID]*categoryAggregate, map[uuid.UUID]*subCategoryAggregate) {
@@ -391,7 +391,7 @@ func plannedSubCategoryRows(
 			continue
 		}
 
-		var realized, realizedPaid float64
+		var realized, realizedPaid money.Cents
 		if subEstimate.SubCategoryID != nil {
 			if agg, ok := subCategoryAggs[*subEstimate.SubCategoryID]; ok {
 				realized = agg.realized
@@ -467,7 +467,7 @@ func categoryRows(
 		estimate, isPlanned := estimateByCategoryID[categoryID]
 		agg := categoryAggs[categoryID]
 
-		var realized, realizedPaid float64
+		var realized, realizedPaid money.Cents
 		if agg != nil {
 			realized = agg.realized
 			realizedPaid = agg.realizedPaid
@@ -475,7 +475,7 @@ func categoryRows(
 
 		var (
 			estimateID *uuid.UUID
-			budgeted   float64
+			budgeted   money.Cents
 			name       string
 			isIncome   bool
 		)
@@ -514,10 +514,10 @@ func categoryRows(
 }
 
 func buildTotals(estimateCategories []domain.EstimateCategories, categoryAggs map[uuid.UUID]*categoryAggregate) domain.EstimateSummaryTotals {
-	incomeBudgetMap := make(map[uuid.UUID]float64)
-	expenseBudgetMap := make(map[uuid.UUID]float64)
+	incomeBudgetMap := make(map[uuid.UUID]money.Cents)
+	expenseBudgetMap := make(map[uuid.UUID]money.Cents)
 
-	var incomeBudgeted, expenseBudgeted float64
+	var incomeBudgeted, expenseBudgeted money.Cents
 	for _, estimateCategory := range estimateCategories {
 		if estimateCategory.CategoryID == nil {
 			continue
@@ -531,9 +531,9 @@ func buildTotals(estimateCategories []domain.EstimateCategories, categoryAggs ma
 		}
 	}
 
-	incomeRealizedMap := make(map[uuid.UUID]float64)
-	expenseRealizedMap := make(map[uuid.UUID]float64)
-	var incomeRealized, incomeRealizedPaid, expenseRealized, expenseRealizedPaid float64
+	incomeRealizedMap := make(map[uuid.UUID]money.Cents)
+	expenseRealizedMap := make(map[uuid.UUID]money.Cents)
+	var incomeRealized, incomeRealizedPaid, expenseRealized, expenseRealizedPaid money.Cents
 
 	for categoryID, agg := range categoryAggs {
 		if agg.isIncome {
@@ -585,11 +585,11 @@ func buildEstimateSummary(
 	}
 }
 
-func progressOf(realized, budgeted float64) *float64 {
+func progressOf(realized, budgeted money.Cents) *float64 {
 	if budgeted == 0 {
 		return nil
 	}
-	progress := math.Abs(realized) / math.Abs(budgeted)
+	progress := float64(realized.Abs()) / float64(budgeted.Abs())
 	return &progress
 }
 

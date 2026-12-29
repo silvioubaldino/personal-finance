@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"personal-finance/internal/domain/money"
 	"testing"
 	"time"
 
@@ -205,57 +206,57 @@ func TestInstallmentMatchConfidence(t *testing.T) {
 	}{
 		"should return high confidence when totals, amount and description root match": {
 			input: input{
-				extracted: extractedInstallment("MERCADO LIVRE PARCELA 03/12", -120.00, 3, 12),
-				candidate: registeredInstallment("Mercado Livre 03/12", -120.00, 3, 12),
+				extracted: extractedInstallment("MERCADO LIVRE PARCELA 03/12", -12000, 3, 12),
+				candidate: registeredInstallment("Mercado Livre 03/12", -12000, 3, 12),
 			},
 			expected: expected{output: domain.InstallmentMatchConfidenceHigh},
 		},
 		"should return high confidence when the amount differs within tolerance": {
 			input: input{
-				extracted: extractedInstallment("MERCADO LIVRE PARCELA 03/12", -120.00, 3, 12),
-				candidate: registeredInstallment("MERCADO LIVRE PARCELA 04/12", -119.97, 3, 12),
+				extracted: extractedInstallment("MERCADO LIVRE PARCELA 03/12", -12000, 3, 12),
+				candidate: registeredInstallment("MERCADO LIVRE PARCELA 04/12", -11997, 3, 12),
 			},
 			expected: expected{output: domain.InstallmentMatchConfidenceHigh},
 		},
 		"should return medium confidence when only the description root diverges": {
 			input: input{
-				extracted: extractedInstallment("MAGALU*MAGAZINELUIZA PARC 04/12", -119.90, 4, 12),
-				candidate: registeredInstallment("TV da sala", -119.90, 4, 12),
+				extracted: extractedInstallment("MAGALU*MAGAZINELUIZA PARC 04/12", -11990, 4, 12),
+				candidate: registeredInstallment("TV da sala", -11990, 4, 12),
 			},
 			expected: expected{output: domain.InstallmentMatchConfidenceMedium},
 		},
 		"should return no confidence when the amount is beyond tolerance": {
 			input: input{
-				extracted: extractedInstallment("MERCADO LIVRE PARCELA 03/12", -120.00, 3, 12),
-				candidate: registeredInstallment("Mercado Livre", -130.00, 3, 12),
+				extracted: extractedInstallment("MERCADO LIVRE PARCELA 03/12", -12000, 3, 12),
+				candidate: registeredInstallment("Mercado Livre", -13000, 3, 12),
 			},
 			expected: expected{output: domain.InstallmentMatchConfidenceNone},
 		},
 		"should return no confidence when the total of installments differs": {
 			input: input{
-				extracted: extractedInstallment("MERCADO LIVRE PARCELA 03/12", -120.00, 3, 12),
-				candidate: registeredInstallment("Mercado Livre", -120.00, 3, 10),
+				extracted: extractedInstallment("MERCADO LIVRE PARCELA 03/12", -12000, 3, 12),
+				candidate: registeredInstallment("Mercado Livre", -12000, 3, 10),
 			},
 			expected: expected{output: domain.InstallmentMatchConfidenceNone},
 		},
 		"should return no confidence when the installment number is from another competency": {
 			input: input{
-				extracted: extractedInstallment("MERCADO LIVRE PARCELA 03/12", -120.00, 3, 12),
-				candidate: registeredInstallment("Mercado Livre", -120.00, 5, 12),
+				extracted: extractedInstallment("MERCADO LIVRE PARCELA 03/12", -12000, 3, 12),
+				candidate: registeredInstallment("Mercado Livre", -12000, 5, 12),
 			},
 			expected: expected{output: domain.InstallmentMatchConfidenceNone},
 		},
 		"should return no confidence when the extracted item is not an installment": {
 			input: input{
-				extracted: domain.ExtractedMovement{Description: "NETFLIX", Amount: -55.90},
-				candidate: registeredInstallment("Netflix", -55.90, 1, 2),
+				extracted: domain.ExtractedMovement{Description: "NETFLIX", Amount: -5590},
+				candidate: registeredInstallment("Netflix", -5590, 1, 2),
 			},
 			expected: expected{output: domain.InstallmentMatchConfidenceNone},
 		},
 		"should return no confidence when the candidate is not an installment": {
 			input: input{
-				extracted: extractedInstallment("MERCADO LIVRE PARCELA 03/12", -120.00, 3, 12),
-				candidate: domain.Movement{Description: "Mercado Livre", Amount: -120.00},
+				extracted: extractedInstallment("MERCADO LIVRE PARCELA 03/12", -12000, 3, 12),
+				candidate: domain.Movement{Description: "Mercado Livre", Amount: -12000},
 			},
 			expected: expected{output: domain.InstallmentMatchConfidenceNone},
 		},
@@ -362,7 +363,7 @@ func date(value string) time.Time {
 	return parsed
 }
 
-func extractedInstallment(description string, amount float64, number, total int) domain.ExtractedMovement {
+func extractedInstallment(description string, amount money.Cents, number, total int) domain.ExtractedMovement {
 	return domain.ExtractedMovement{
 		Description:       description,
 		Amount:            amount,
@@ -371,7 +372,7 @@ func extractedInstallment(description string, amount float64, number, total int)
 	}
 }
 
-func registeredInstallment(description string, amount float64, number, total int) domain.Movement {
+func registeredInstallment(description string, amount money.Cents, number, total int) domain.Movement {
 	var (
 		movementID = uuid.New()
 		groupID    = uuid.New()
@@ -390,26 +391,26 @@ func registeredInstallment(description string, amount float64, number, total int
 
 func TestComputeIdempotencyHashWithOrdinal(t *testing.T) {
 	day := time.Date(2026, 7, 19, 0, 0, 0, 0, time.UTC)
-	base := domain.ComputeIdempotencyHashWithOrdinal("u", "card", day, -4.37, "MP *CONECTCAR", 1)
+	base := domain.ComputeIdempotencyHashWithOrdinal("u", "card", day, -437, "MP *CONECTCAR", 1)
 
 	tests := map[string]struct {
 		description string
 		ordinal     int
 		wantSame    bool
 	}{
-		"ordinal 1 equals the plain hash":              {description: "MP *CONECTCAR", ordinal: 1, wantSame: true},
-		"punctuation-only reading variant is the same": {description: "MP*CONECTCAR", ordinal: 1, wantSame: true},
+		"ordinal 1 equals the plain hash":               {description: "MP *CONECTCAR", ordinal: 1, wantSame: true},
+		"punctuation-only reading variant is the same":  {description: "MP*CONECTCAR", ordinal: 1, wantSame: true},
 		"the second identical line is a different hash": {description: "MP *CONECTCAR", ordinal: 2, wantSame: false},
-		"a different merchant is a different hash":     {description: "MP *SEMPARAR", ordinal: 1, wantSame: false},
+		"a different merchant is a different hash":      {description: "MP *SEMPARAR", ordinal: 1, wantSame: false},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			// Act
-			got := domain.ComputeIdempotencyHashWithOrdinal("u", "card", day, -4.37, tc.description, tc.ordinal)
+			got := domain.ComputeIdempotencyHashWithOrdinal("u", "card", day, -437, tc.description, tc.ordinal)
 
 			// Assert
 			assert.Equal(t, tc.wantSame, got == base)
-			assert.Equal(t, domain.ComputeIdempotencyHash("u", "card", day, -4.37, "MP *CONECTCAR"), base)
+			assert.Equal(t, domain.ComputeIdempotencyHash("u", "card", day, -437, "MP *CONECTCAR"), base)
 		})
 	}
 }
@@ -421,7 +422,7 @@ func TestIdenticalLineOrdinals(t *testing.T) {
 	// Act
 	got := domain.IdenticalLineOrdinals(
 		[]time.Time{d1, d1, d2, d1, d1},
-		[]float64{-4.37, -4.37, -4.37, -9.00, -4.37},
+		[]money.Cents{-437, -437, -437, -900, -437},
 		[]string{"MP *CONECTCAR", "MP*CONECTCAR", "MP *CONECTCAR", "MP *CONECTCAR", "mp conectcar"},
 	)
 
@@ -438,9 +439,9 @@ func TestShiftIntoInvoicePeriod(t *testing.T) {
 		want time.Time
 	}{
 		"installment dated by the original purchase moves into the period": {date: day(4, 17), want: day(7, 17)},
-		"first day of the period stays":                                   {date: day(7, 4), want: day(7, 4)},
-		"day right before the period moves one month":                     {date: day(7, 3), want: day(8, 3)},
-		"date after the period stays":                                     {date: day(8, 20), want: day(8, 20)},
+		"first day of the period stays":                                    {date: day(7, 4), want: day(7, 4)},
+		"day right before the period moves one month":                      {date: day(7, 3), want: day(8, 3)},
+		"date after the period stays":                                      {date: day(8, 20), want: day(8, 20)},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -459,8 +460,8 @@ func TestStripInstallmentSuffix_InterParentheses(t *testing.T) {
 		want string
 	}{
 		"parenthesized suffix leaves no empty brackets": {in: "EmilioAutoCenter (Parcela 05 de 06)", want: "EmilioAutoCenter"},
-		"bracketed suffix":                              {in: "LOJA [3/10]", want: "LOJA"},
-		"non-empty parentheses are kept":                {in: "LOJA (CENTRO) PARC 02/03", want: "LOJA (CENTRO)"},
+		"bracketed suffix":               {in: "LOJA [3/10]", want: "LOJA"},
+		"non-empty parentheses are kept": {in: "LOJA (CENTRO) PARC 02/03", want: "LOJA (CENTRO)"},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {

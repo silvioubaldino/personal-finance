@@ -130,7 +130,7 @@ func newConfirmFixture(t *testing.T, plan authentication.Plan, maxConns int) con
 	require.NoError(t, db.Exec(`INSERT INTO wallets(id, description, balance, user_id) VALUES (?, 'A', 10000, ?)`,
 		f.walletID, userID).Error)
 	card, err := registry.NewRegistry(db).GetCreditCardRepository().Add(f.ctx, nil, domain.CreditCard{
-		Name: "Card", CreditLimit: 1000000, ClosingDay: 5, DueDay: 15, DefaultWalletID: &f.walletID,
+		Name: "Card", CreditLimit: 100000000, ClosingDay: 5, DueDay: 15, DefaultWalletID: &f.walletID,
 	})
 	require.NoError(t, err)
 	f.cardID = *card.ID
@@ -160,7 +160,7 @@ func (f confirmFixture) count(t *testing.T, query string, args ...any) float64 {
 func (f confirmFixture) invoiceInput(prefix string, lines int) domain.InvoiceConfirmInput {
 	input := domain.InvoiceConfirmInput{CreditCardID: f.cardID}
 	for i := range lines {
-		m := domain.ExtractedMovement{Date: "2026-03-10", Description: fmt.Sprintf("%s %03d", prefix, i), Amount: -10}
+		m := domain.ExtractedMovement{Date: "2026-03-10", Description: fmt.Sprintf("%s %03d", prefix, i), Amount: -1000}
 		if i%5 == 0 {
 			number, total := 1, 12
 			m.InstallmentNumber, m.TotalInstallments = &number, &total
@@ -181,7 +181,7 @@ func (f confirmFixture) linkItems(t *testing.T, count int) []domain.ExtractedMov
 	for i := range groups {
 		number, total := 1, 12
 		items[i] = domain.ExtractedMovement{
-			Date: "2026-03-10", Description: fmt.Sprintf("LINK %03d", i), Amount: -11,
+			Date: "2026-03-10", Description: fmt.Sprintf("LINK %03d", i), Amount: -1100,
 			InstallmentNumber: &number, TotalInstallments: &total, InstallmentGroupID: &groups[i],
 		}
 	}
@@ -193,7 +193,7 @@ func (f confirmFixture) statementInput(t *testing.T, prefix string, lines int) d
 	input := domain.StatementConfirmInput{WalletID: f.walletID}
 	today := time.Now().UTC().Format(time.DateOnly)
 	for i := range lines {
-		m := domain.ExtractedMovement{Date: today, Description: fmt.Sprintf("%s %03d", prefix, i), Amount: -10}
+		m := domain.ExtractedMovement{Date: today, Description: fmt.Sprintf("%s %03d", prefix, i), Amount: -1000}
 		if i%5 == 0 {
 			recurrenceID := uuid.New()
 			require.NoError(t, f.db.Exec(`INSERT INTO recurrent_movements(id, description, amount, initial_date, category_id, wallet_id, user_id)
@@ -314,7 +314,7 @@ func TestConfirmWithTinyPoolDoesNotDeadlock(t *testing.T) {
 		invoiceID := ids[0]
 		input := f.statementInput(t, "POOL", 10)
 		input.Movements = append(input.Movements, domain.ExtractedMovement{
-			Date: "2026-03-01", Description: "PAGAMENTO FATURA", Amount: -20,
+			Date: "2026-03-01", Description: "PAGAMENTO FATURA", Amount: -2000,
 			InvoicePayment: &domain.InvoicePaymentLink{InvoiceID: invoiceID, Kind: domain.InvoicePaymentKindAdvance},
 		})
 		results := make([]domain.StatementConfirmResult, requests)

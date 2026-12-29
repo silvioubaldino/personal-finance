@@ -35,12 +35,12 @@ func TestMovementHandler_Add(t *testing.T) {
 		"should add movement successfully": {
 			input: fixture.MovementMock(
 				fixture.WithMovementDescription("Test movement"),
-				fixture.AsMovementExpense(100.0),
+				fixture.AsMovementExpense(10000),
 			),
 			mockSetup: func(mockMov *MockMovementUseCase) {
 				movement := fixture.MovementMock(
 					fixture.WithMovementDescription("Test movement"),
-					fixture.AsMovementExpense(100.0),
+					fixture.AsMovementExpense(10000),
 				)
 				mockMov.On("Add", mock.Anything, movement).Return(movement, nil)
 			},
@@ -49,7 +49,7 @@ func TestMovementHandler_Add(t *testing.T) {
 				a := output.ToMovementOutput(
 					fixture.MovementMock(
 						fixture.WithMovementDescription("Test movement"),
-						fixture.AsMovementExpense(100.0),
+						fixture.AsMovementExpense(10000),
 					),
 				)
 				body, err := json.Marshal(a)
@@ -116,11 +116,11 @@ func TestMovementHandler_FindByPeriod(t *testing.T) {
 				movements := domain.MovementList{
 					fixture.MovementMock(
 						fixture.WithMovementDescription("Movement 1"),
-						fixture.AsMovementExpense(100.0),
+						fixture.AsMovementExpense(10000),
 					),
 					fixture.MovementMock(
 						fixture.WithMovementDescription("Movement 2"),
-						fixture.AsMovementIncome(200.0),
+						fixture.AsMovementIncome(20000),
 					),
 				}
 				invoices := []domain.DetailedInvoice{}
@@ -135,11 +135,11 @@ func TestMovementHandler_FindByPeriod(t *testing.T) {
 				movements := []output.MovementOutput{
 					*output.ToMovementOutput(fixture.MovementMock(
 						fixture.WithMovementDescription("Movement 1"),
-						fixture.AsMovementExpense(100.0),
+						fixture.AsMovementExpense(10000),
 					)),
 					*output.ToMovementOutput(fixture.MovementMock(
 						fixture.WithMovementDescription("Movement 2"),
-						fixture.AsMovementIncome(200.0),
+						fixture.AsMovementIncome(20000),
 					)),
 				}
 				invoices := []output.DetailedInvoiceOutput{}
@@ -220,7 +220,7 @@ func TestMovementHandler_Pay(t *testing.T) {
 			mockSetup: func(mockMov *MockMovementUseCase) {
 				movement := fixture.MovementMock(
 					fixture.WithMovementDescription("Test movement"),
-					fixture.AsMovementExpense(100.0),
+					fixture.AsMovementExpense(10000),
 				)
 				mockMov.On("Pay", mock.Anything, *validID, validDate).Return(movement, nil)
 			},
@@ -228,7 +228,7 @@ func TestMovementHandler_Pay(t *testing.T) {
 			expectedBody: func() string {
 				movement := output.ToMovementOutput(fixture.MovementMock(
 					fixture.WithMovementDescription("Test movement"),
-					fixture.AsMovementExpense(100.0),
+					fixture.AsMovementExpense(10000),
 				))
 				body, err := json.Marshal(movement)
 				assert.NoError(t, err)
@@ -300,7 +300,7 @@ func TestMovementHandler_RevertPay(t *testing.T) {
 			mockSetup: func(mockMov *MockMovementUseCase) {
 				movement := fixture.MovementMock(
 					fixture.WithMovementDescription("Test movement"),
-					fixture.AsMovementExpense(100.0),
+					fixture.AsMovementExpense(10000),
 				)
 				mockMov.On("RevertPay", mock.Anything, *validID).Return(movement, nil)
 			},
@@ -308,7 +308,7 @@ func TestMovementHandler_RevertPay(t *testing.T) {
 			expectedBody: func() string {
 				movement := output.ToMovementOutput(fixture.MovementMock(
 					fixture.WithMovementDescription("Test movement"),
-					fixture.AsMovementExpense(100.0),
+					fixture.AsMovementExpense(10000),
 				))
 				body, err := json.Marshal(movement)
 				assert.NoError(t, err)

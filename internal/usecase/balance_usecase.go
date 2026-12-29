@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"personal-finance/internal/domain/money"
 
 	"personal-finance/internal/domain"
 	"personal-finance/pkg/clock"
@@ -70,8 +71,8 @@ func (uc balanceUseCase) CalculateBalance(ctx context.Context, period domain.Per
 }
 
 // getBalanceSum applies estimate as ceiling for expenses (take min) and floor for income (take max).
-func getBalanceSum(estimatesByCategoryMap, sumByCategoryMap map[uuid.UUID]float64, isIncome bool) float64 {
-	resultMap := make(map[uuid.UUID]float64, len(estimatesByCategoryMap))
+func getBalanceSum(estimatesByCategoryMap, sumByCategoryMap map[uuid.UUID]money.Cents, isIncome bool) money.Cents {
+	resultMap := make(map[uuid.UUID]money.Cents, len(estimatesByCategoryMap))
 	for id, estimate := range estimatesByCategoryMap {
 		resultMap[id] = estimate
 	}
@@ -92,7 +93,7 @@ func getBalanceSum(estimatesByCategoryMap, sumByCategoryMap map[uuid.UUID]float6
 		resultMap[id] = actual
 	}
 
-	var total float64
+	var total money.Cents
 	for _, amount := range resultMap {
 		total += amount
 	}

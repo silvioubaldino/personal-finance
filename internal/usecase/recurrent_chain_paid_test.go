@@ -35,17 +35,17 @@ func TestMovement_removeMaterializedFrom(t *testing.T) {
 	laterPaidID := uuid.New()
 	laterPendingID := uuid.New()
 
-	earlier := fixture.MovementMock(fixture.WithMovementID(earlierID), fixture.AsMovementExpense(100.0),
+	earlier := fixture.MovementMock(fixture.WithMovementID(earlierID), fixture.AsMovementExpense(10000),
 		fixture.WithMovementDate(time.Date(2026, 1, 10, 0, 0, 0, 0, time.UTC)), fixture.WithMovementIsPaid(true))
-	laterPaid := fixture.MovementMock(fixture.WithMovementID(laterPaidID), fixture.AsMovementExpense(100.0),
+	laterPaid := fixture.MovementMock(fixture.WithMovementID(laterPaidID), fixture.AsMovementExpense(10000),
 		fixture.WithMovementDate(time.Date(2026, 4, 10, 0, 0, 0, 0, time.UTC)), fixture.WithMovementIsPaid(true))
-	laterPending := fixture.MovementMock(fixture.WithMovementID(laterPendingID), fixture.AsMovementExpense(100.0),
+	laterPending := fixture.MovementMock(fixture.WithMovementID(laterPendingID), fixture.AsMovementExpense(10000),
 		fixture.WithMovementDate(time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC)), fixture.WithMovementIsPaid(false))
 
 	// Arrange
 	movRepo := new(MockMovementRepository)
 	walletRepo := new(MockWalletRepository)
-	wallet := fixture.WalletMock(fixture.WithWalletBalance(900))
+	wallet := fixture.WalletMock(fixture.WithWalletBalance(90000))
 
 	movRepo.On("FindAllByRecurrentID", recurrentID).Return(domain.MovementList{earlier, laterPaid, laterPending}, nil)
 	walletRepo.On("FindByID", laterPaid.WalletID).Return(wallet, nil)
@@ -63,7 +63,7 @@ func TestMovement_removeMaterializedFrom(t *testing.T) {
 
 	// Assert
 	assert.NoError(t, err)
-	assert.Equal(t, deltaSet{*wallet.ID: 100}, balances)
+	assert.Equal(t, deltaSet{*wallet.ID: 10000}, balances)
 	movRepo.AssertNotCalled(t, "Delete", mock.Anything, earlierID)
 	movRepo.AssertExpectations(t)
 	walletRepo.AssertExpectations(t)
@@ -76,9 +76,9 @@ func TestMovement_movePaidFollowingToChain(t *testing.T) {
 
 	paidID := uuid.New()
 	pendingID := uuid.New()
-	paid := fixture.MovementMock(fixture.WithMovementID(paidID), fixture.AsMovementExpense(100.0),
+	paid := fixture.MovementMock(fixture.WithMovementID(paidID), fixture.AsMovementExpense(10000),
 		fixture.WithMovementDate(time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC)), fixture.WithMovementIsPaid(true))
-	pending := fixture.MovementMock(fixture.WithMovementID(pendingID), fixture.AsMovementExpense(100.0),
+	pending := fixture.MovementMock(fixture.WithMovementID(pendingID), fixture.AsMovementExpense(10000),
 		fixture.WithMovementDate(time.Date(2026, 4, 10, 0, 0, 0, 0, time.UTC)), fixture.WithMovementIsPaid(false))
 
 	// Arrange

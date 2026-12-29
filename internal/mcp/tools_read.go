@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math"
+	"personal-finance/internal/domain/money"
 	"slices"
 	"sort"
 	"strings"
@@ -92,7 +92,7 @@ type MovementOut struct {
 }
 
 func (d Deps) walletOut(w domain.Wallet) WalletOut {
-	return WalletOut{ID: idStr(w.ID), Name: Sanitize(w.Description, MaxDescription), Balance: money(w.Balance), AppURL: d.appURL("/wallets")}
+	return WalletOut{ID: idStr(w.ID), Name: Sanitize(w.Description, MaxDescription), Balance: w.Balance.Float(), AppURL: d.appURL("/wallets")}
 }
 
 func movementIsIncome(m domain.Movement) bool {
@@ -106,7 +106,7 @@ func (d Deps) movementOut(m domain.Movement) MovementOut {
 	out := MovementOut{
 		ID:              idStr(m.ID),
 		Description:     Sanitize(m.Description, MaxDescription),
-		Amount:          money(math.Abs(m.Amount)),
+		Amount:          m.Amount.Abs().Float(),
 		IsIncome:        movementIsIncome(m),
 		Date:            dateStr(m.Date),
 		IsPaid:          m.IsPaid,
@@ -143,9 +143,9 @@ func (d Deps) invoiceOut(inv domain.Invoice, name string) InvoiceOut {
 		PeriodStart:       dateStr(&inv.PeriodStart),
 		PeriodEnd:         dateStr(&inv.PeriodEnd),
 		DueDate:           dateStr(&inv.DueDate),
-		Amount:            money(math.Abs(inv.Amount)),
-		AdvancePaidAmount: money(math.Abs(inv.AdvancePaidAmount)),
-		RemainingAmount:   money(math.Abs(inv.RemainingAmount)),
+		Amount:            inv.Amount.Abs().Float(),
+		AdvancePaidAmount: inv.AdvancePaidAmount.Abs().Float(),
+		RemainingAmount:   inv.RemainingAmount.Abs().Float(),
 		IsPaid:            inv.IsPaid,
 		PaymentDate:       dateStr(inv.PaymentDate),
 		AppURL:            d.appURL("/credit-cards"),
@@ -155,7 +155,7 @@ func (d Deps) invoiceOut(inv domain.Invoice, name string) InvoiceOut {
 	}
 	for _, a := range inv.AdvancePayments {
 		out.AdvancePayments = append(out.AdvancePayments, AdvanceOut{
-			ID: a.ID.String(), PaymentDate: dateStr(&a.PaymentDate), Amount: money(math.Abs(a.Amount)), WalletID: idStr(a.WalletID),
+			ID: a.ID.String(), PaymentDate: dateStr(&a.PaymentDate), Amount: a.Amount.Abs().Float(), WalletID: idStr(a.WalletID),
 		})
 	}
 	return out
@@ -269,7 +269,7 @@ func (d Deps) listCreditCards(ctx context.Context, _ *sdk.CallToolRequest, _ Emp
 	out := ListCreditCardsOut{CreditCards: make([]CreditCardOut, 0, len(cards))}
 	for _, c := range cards {
 		co := CreditCardOut{
-			ID: idStr(c.ID), Name: Sanitize(c.Name, MaxDescription), CreditLimit: money(c.CreditLimit),
+			ID: idStr(c.ID), Name: Sanitize(c.Name, MaxDescription), CreditLimit: c.CreditLimit.Float(),
 			ClosingDay: c.ClosingDay, DueDay: c.DueDay, AppURL: d.appURL("/credit-cards"),
 		}
 		if len(c.OpenInvoices) > 0 {
@@ -487,11 +487,12 @@ func (d Deps) getFinancialSummary(ctx context.Context, _ *sdk.CallToolRequest, i
 	if err != nil {
 		return nil, SummaryOut{}, mapErr(err)
 	}
-	inc, exp := money(math.Abs(sum.KPIs.TotalIncome)), money(math.Abs(sum.KPIs.TotalExpense))
-	out := SummaryOut{From: in.From, To: in.To, TotalIncome: inc, TotalExpense: exp, Net: money(inc - exp), Months: []MonthOut{}}
+	income, expense := sum.KPIs.TotalIncome.Abs(), sum.KPIs.TotalExpense.Abs()
+	inc, exp := income.Float(), expense.Float()
+	out := SummaryOut{From: in.From, To: in.To, TotalIncome: inc, TotalExpense: exp, Net: (income - expense).Float(), Months: []MonthOut{}}
 	for _, m := range sum.MonthlySeries {
-		mi, me := money(math.Abs(m.Income)), money(math.Abs(m.Expense))
-		out.Months = append(out.Months, MonthOut{Month: m.Month, Year: m.Year, Income: mi, Expense: me, Net: money(mi - me)})
+		mi, me := m.Income.Abs(), m.Expense.Abs()
+		out.Months = append(out.Months, MonthOut{Month: m.Month, Year: m.Year, Income: mi.Float(), Expense: me.Float(), Net: (mi - me).Float()})
 	}
 	msg := fmt.Sprintf("Entradas %s, saídas %s, resultado %s.", brl(inc), brl(exp), brl(out.Net))
 	return jsonResult(msg, out)
@@ -520,7 +521,7 @@ func (d Deps) getSpendingByCategory(ctx context.Context, _ *sdk.CallToolRequest,
 	}
 	out := SpendingOut{From: in.From, To: in.To, Categories: []CategorySpendOut{}}
 	for _, c := range sum.ExpenseByCategory {
-		out.Categories = append(out.Categories, CategorySpendOut{CategoryID: idStr(c.CategoryID), Name: Sanitize(c.Name, MaxDescription), Total: money(math.Abs(c.Total))})
+		out.Categories = append(out.Categories, CategorySpendOut{CategoryID: idStr(c.CategoryID), Name: Sanitize(c.Name, MaxDescription), Total: c.Total.Abs().Float()})
 	}
 	sort.SliceStable(out.Categories, func(i, j int) bool { return out.Categories[i].Total > out.Categories[j].Total })
 	return jsonResult(fmt.Sprintf("%d categoria(s) com saídas. Por subcategoria, use get_estimates do mês.", len(out.Categories)), out)
@@ -565,7 +566,7 @@ func (d Deps) getEstimates(ctx context.Context, _ *sdk.CallToolRequest, in Month
 	if err != nil {
 		return nil, EstimatesOut{}, mapErr(err)
 	}
-	abs := func(v float64) float64 { return money(math.Abs(v)) }
+	abs := func(v money.Cents) float64 { return v.Abs().Float() }
 	out := EstimatesOut{
 		Month: s.Month, Year: s.Year,
 		IncomeBudgeted: abs(s.Totals.Income.Budgeted), IncomeRealized: abs(s.Totals.Income.Realized),
@@ -576,14 +577,14 @@ func (d Deps) getEstimates(ctx context.Context, _ *sdk.CallToolRequest, in Month
 		co := EstimateCategoryOut{
 			EstimateLineOut: EstimateLineOut{
 				CategoryID: idStr(c.CategoryID), Name: Sanitize(c.CategoryName, MaxDescription), IsIncome: c.IsIncome,
-				IsPlanned: c.IsPlanned, Budgeted: abs(c.Budgeted), Realized: abs(c.Realized), Remaining: money(abs(c.Budgeted) - abs(c.Realized)),
+				IsPlanned: c.IsPlanned, Budgeted: abs(c.Budgeted), Realized: abs(c.Realized), Remaining: (c.Budgeted.Abs() - c.Realized.Abs()).Float(),
 			},
 			Subcategories: []EstimateLineOut{},
 		}
 		for _, sc := range c.SubCategories {
 			co.Subcategories = append(co.Subcategories, EstimateLineOut{
 				SubcategoryID: idStr(sc.SubCategoryID), Name: Sanitize(sc.SubCategoryName, MaxDescription), IsPlanned: sc.IsPlanned,
-				Budgeted: abs(sc.Budgeted), Realized: abs(sc.Realized), Remaining: money(abs(sc.Budgeted) - abs(sc.Realized)),
+				Budgeted: abs(sc.Budgeted), Realized: abs(sc.Realized), Remaining: (sc.Budgeted.Abs() - sc.Realized.Abs()).Float(),
 			})
 		}
 		out.Categories = append(out.Categories, co)
@@ -625,7 +626,7 @@ func (d Deps) listRecurrents(ctx context.Context, _ *sdk.CallToolRequest, _ Empt
 			isIncome = r.Amount > 0
 		}
 		out.RecurrentMovements = append(out.RecurrentMovements, RecurrentOut{
-			ID: idStr(r.ID), Description: Sanitize(r.Description, MaxDescription), Amount: money(math.Abs(r.Amount)),
+			ID: idStr(r.ID), Description: Sanitize(r.Description, MaxDescription), Amount: r.Amount.Abs().Float(),
 			IsIncome: isIncome, InitialDate: dateStr(r.InitialDate), EndDate: dateStr(r.EndDate),
 			WalletID: idStr(r.WalletID), CategoryID: idStr(r.CategoryID), SubcategoryID: idStr(r.SubCategoryID),
 			TypePayment: string(r.TypePayment),

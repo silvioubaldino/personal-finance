@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -39,20 +40,20 @@ type (
 	}
 
 	TransferRequest struct {
-		OriginWalletID      uuid.UUID `json:"origin_wallet_id" binding:"required"`
-		DestinationWalletID uuid.UUID `json:"destination_wallet_id" binding:"required"`
-		Amount              float64   `json:"amount" binding:"required,gt=0"`
-		Date                string    `json:"date" binding:"required"`
-		Description         string    `json:"description"`
-		IsPaid              bool      `json:"is_paid"`
+		OriginWalletID      uuid.UUID   `json:"origin_wallet_id" binding:"required"`
+		DestinationWalletID uuid.UUID   `json:"destination_wallet_id" binding:"required"`
+		Amount              money.Cents `json:"amount" binding:"required,gt=0"`
+		Date                string      `json:"date" binding:"required"`
+		Description         string      `json:"description"`
+		IsPaid              bool        `json:"is_paid"`
 	}
 
 	UpdateTransferRequest struct {
-		OriginWalletID      uuid.UUID `json:"origin_wallet_id" binding:"required"`
-		DestinationWalletID uuid.UUID `json:"destination_wallet_id" binding:"required"`
-		Amount              float64   `json:"amount" binding:"required,gt=0"`
-		Date                string    `json:"date" binding:"required"`
-		Description         string    `json:"description"`
+		OriginWalletID      uuid.UUID   `json:"origin_wallet_id" binding:"required"`
+		DestinationWalletID uuid.UUID   `json:"destination_wallet_id" binding:"required"`
+		Amount              money.Cents `json:"amount" binding:"required,gt=0"`
+		Date                string      `json:"date" binding:"required"`
+		Description         string      `json:"description"`
 	}
 
 	TransferResponse struct {

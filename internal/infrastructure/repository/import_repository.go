@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"personal-finance/internal/domain/money"
 	"slices"
 	"strings"
 	"time"
@@ -244,36 +245,36 @@ func (r *ImportRepository) InsertMovements(ctx context.Context, tx *gorm.DB, mov
 	return nil
 }
 
-func (r *ImportRepository) UpdateMovementAmounts(ctx context.Context, tx *gorm.DB, amounts map[uuid.UUID]float64) error {
-	values, args := valuesOf("(?::uuid, ?::double precision)", amounts)
-	query := `UPDATE movements SET amount = v.amount, date_update = ?
+func (r *ImportRepository) UpdateMovementAmounts(ctx context.Context, tx *gorm.DB, amounts map[uuid.UUID]money.Cents) error {
+	values, args := valuesOf("(?::uuid, ?::bigint)", amounts)
+	query := `UPDATE movements SET amount_cents = v.amount, date_update = ?
 		FROM (VALUES ` + values + `) AS v(id, amount)
 		WHERE movements.id = v.id AND movements.user_id = ?`
 
 	return execMany(ctx, tx, query, len(amounts), ErrMovementNotFound, args)
 }
 
-func (r *ImportRepository) AddInvoiceAmounts(ctx context.Context, tx *gorm.DB, deltas map[uuid.UUID]float64) error {
-	values, args := valuesOf("(?::uuid, ?::double precision)", deltas)
-	query := `UPDATE invoices SET amount = invoices.amount + v.delta, date_update = ?
+func (r *ImportRepository) AddInvoiceAmounts(ctx context.Context, tx *gorm.DB, deltas map[uuid.UUID]money.Cents) error {
+	values, args := valuesOf("(?::uuid, ?::bigint)", deltas)
+	query := `UPDATE invoices SET amount_cents = invoices.amount_cents + v.delta, date_update = ?
 		FROM (VALUES ` + values + `) AS v(id, delta)
 		WHERE invoices.id = v.id AND invoices.user_id = ?`
 
 	return execMany(ctx, tx, query, len(deltas), ErrInvoiceNotFound, args)
 }
 
-func (r *ImportRepository) AddWalletBalances(ctx context.Context, tx *gorm.DB, deltas map[uuid.UUID]float64) error {
-	values, args := valuesOf("(?::uuid, ?::double precision)", deltas)
-	query := `UPDATE wallets SET balance = COALESCE(wallets.balance, 0) + v.delta, date_update = ?
+func (r *ImportRepository) AddWalletBalances(ctx context.Context, tx *gorm.DB, deltas map[uuid.UUID]money.Cents) error {
+	values, args := valuesOf("(?::uuid, ?::bigint)", deltas)
+	query := `UPDATE wallets SET balance_cents = COALESCE(wallets.balance_cents, 0) + v.delta, date_update = ?
 		FROM (VALUES ` + values + `) AS v(id, delta)
 		WHERE wallets.id = v.id AND wallets.user_id = ?`
 
 	return execMany(ctx, tx, query, len(deltas), ErrWalletNotFound, args)
 }
 
-func (r *ImportRepository) AddCreditLimit(ctx context.Context, tx *gorm.DB, creditCardID uuid.UUID, delta float64) (float64, error) {
-	query := "UPDATE credit_cards SET credit_limit = COALESCE(credit_limit, 0) + ?, date_update = ? WHERE id = ? AND user_id = ? RETURNING credit_limit"
-	var limit float64
+func (r *ImportRepository) AddCreditLimit(ctx context.Context, tx *gorm.DB, creditCardID uuid.UUID, delta money.Cents) (money.Cents, error) {
+	query := "UPDATE credit_cards SET credit_limit_cents = COALESCE(credit_limit_cents, 0) + ?, date_update = ? WHERE id = ? AND user_id = ? RETURNING credit_limit_cents"
+	var limit money.Cents
 	err := unprepared(ctx, tx).Raw(query, delta, time.Now(), creditCardID, authentication.UserIDFromContext(ctx)).Row().Scan(&limit)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, fmt.Errorf("error updating credit card limit: %w", ErrCreditCardNotFound)
@@ -288,11 +289,11 @@ func (r *ImportRepository) UpdateStatementLinks(ctx context.Context, tx *gorm.DB
 	rows := make([]string, len(movements))
 	args := []any{time.Now()}
 	for i, m := range movements {
-		rows[i] = "(?::uuid, ?::text, ?::double precision, ?::date, ?::uuid, ?::text)"
+		rows[i] = "(?::uuid, ?::text, ?::bigint, ?::date, ?::uuid, ?::text)"
 		args = append(args, m.ID, m.Description, m.Amount, m.Date, m.WalletID, m.IdempotencyHash)
 	}
 
-	query := `UPDATE movements SET description = v.description, amount = v.amount, date = v.date,
+	query := `UPDATE movements SET description = v.description, amount_cents = v.amount, date = v.date,
 			wallet_id = v.wallet_id, is_paid = true, date_update = ?,
 			idempotency_hash = COALESCE(v.hash, movements.idempotency_hash)
 		FROM (VALUES ` + strings.Join(rows, ", ") + `) AS v(id, description, amount, date, wallet_id, hash)
@@ -301,7 +302,7 @@ func (r *ImportRepository) UpdateStatementLinks(ctx context.Context, tx *gorm.DB
 	return execMany(ctx, tx, query, len(movements), ErrMovementNotFound, args)
 }
 
-func valuesOf(row string, values map[uuid.UUID]float64) (string, []any) {
+func valuesOf(row string, values map[uuid.UUID]money.Cents) (string, []any) {
 	ids := make([]uuid.UUID, 0, len(values))
 	for id := range values {
 		ids = append(ids, id)

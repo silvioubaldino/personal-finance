@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -25,7 +26,7 @@ type InvoiceRepository interface {
 	FindByMonthAndCreditCard(ctx context.Context, date time.Time, creditCardID uuid.UUID) (domain.Invoice, error)
 	FindOpenByCreditCard(ctx context.Context, creditCardID uuid.UUID) ([]domain.Invoice, error)
 	FindByIDForUpdate(ctx context.Context, tx *gorm.DB, id uuid.UUID) (domain.Invoice, error)
-	AddAmount(ctx context.Context, tx *gorm.DB, id uuid.UUID, delta float64) (domain.Invoice, error)
+	AddAmount(ctx context.Context, tx *gorm.DB, id uuid.UUID, delta money.Cents) (domain.Invoice, error)
 	UpdateStatus(ctx context.Context, tx *gorm.DB, id uuid.UUID, isPaid bool, paymentDate *time.Time, walletID *uuid.UUID) (domain.Invoice, error)
 	FindUnpaid(ctx context.Context) ([]domain.Invoice, error)
 }
@@ -196,7 +197,7 @@ func (uc Invoice) FindUnpaid(ctx context.Context) ([]domain.Invoice, error) {
 	return uc.withAdvancePayments(ctx, invoices)
 }
 
-func (uc Invoice) UpdateAmount(ctx context.Context, id uuid.UUID, amount float64) (domain.Invoice, error) {
+func (uc Invoice) UpdateAmount(ctx context.Context, id uuid.UUID, amount money.Cents) (domain.Invoice, error) {
 	invoice, err := uc.repo.FindByID(ctx, id)
 	if err != nil {
 		return domain.Invoice{}, fmt.Errorf("error finding invoice: %w", err)
@@ -233,12 +234,12 @@ func (uc Invoice) UpdateAmount(ctx context.Context, id uuid.UUID, amount float64
 type PayInvoiceInput struct {
 	WalletID             uuid.UUID
 	PaymentDate          *time.Time
-	Amount               *float64
+	Amount               *money.Cents
 	IdempotencyHash      *string
 	AllowNegativeBalance bool
 }
 
-func (uc Invoice) Pay(ctx context.Context, id uuid.UUID, walletID uuid.UUID, paymentDate *time.Time, amount *float64) (domain.Invoice, error) {
+func (uc Invoice) Pay(ctx context.Context, id uuid.UUID, walletID uuid.UUID, paymentDate *time.Time, amount *money.Cents) (domain.Invoice, error) {
 	return uc.PayInvoice(ctx, id, PayInvoiceInput{WalletID: walletID, PaymentDate: paymentDate, Amount: amount})
 }
 
@@ -279,7 +280,7 @@ func (uc Invoice) PayInvoice(ctx context.Context, id uuid.UUID, input PayInvoice
 		if err != nil {
 			return err
 		}
-		remaining := domain.RoundCents(invoice.Amount - advancePaid)
+		remaining := invoice.Amount - advancePaid
 
 		paidAmount := remaining
 		if amount != nil {
@@ -360,8 +361,8 @@ func (uc Invoice) lockInvoiceAndNext(ctx context.Context, tx *gorm.DB, invoice d
 	return ledger.locked[*invoice.ID], nil
 }
 
-func (uc Invoice) handleRemainder(ctx context.Context, tx *gorm.DB, invoice domain.Invoice, remaining, paidAmount float64) error {
-	remainder := domain.RoundCents(remaining - paidAmount)
+func (uc Invoice) handleRemainder(ctx context.Context, tx *gorm.DB, invoice domain.Invoice, remaining, paidAmount money.Cents) error {
+	remainder := remaining - paidAmount
 	if remainder == 0 {
 		return nil
 	}
@@ -417,7 +418,7 @@ func (uc Invoice) RevertPayment(ctx context.Context, id uuid.UUID) (domain.Invoi
 		if err != nil {
 			return err
 		}
-		remaining := domain.RoundCents(invoice.Amount - advancePaid)
+		remaining := invoice.Amount - advancePaid
 
 		wallet, err := uc.walletRepo.FindByID(ctx, invoice.WalletID)
 		if err != nil {
@@ -443,7 +444,7 @@ func (uc Invoice) RevertPayment(ctx context.Context, id uuid.UUID) (domain.Invoi
 			return fmt.Errorf("error reverting movements pay status: %w", err)
 		}
 
-		remainder := domain.RoundCents(remaining - paidAmount)
+		remainder := remaining - paidAmount
 		if remainder != 0 {
 			nextDate := invoice.DueDate.AddDate(0, 0, 1)
 			nextInvoice, err := uc.FindOrCreateInvoiceForMovement(ctx, nil, invoice.CreditCardID, nextDate)
@@ -516,7 +517,7 @@ func buildMovement(invoice domain.Invoice) domain.Movement {
 	}
 }
 
-func buildMovementWithAmount(invoice domain.Invoice, amount float64) domain.Movement {
+func buildMovementWithAmount(invoice domain.Invoice, amount money.Cents) domain.Movement {
 	defaultCreditCardCategoryID := uuid.MustParse("d47cc960-f08d-480e-bf01-f4ec5ddfcb8b")
 	date := invoice.DueDate
 	if invoice.PaymentDate != nil {
@@ -540,7 +541,7 @@ func buildMovementWithAmount(invoice domain.Invoice, amount float64) domain.Move
 	}
 }
 
-func buildRemainderMovement(originalInvoice domain.Invoice, nextInvoice domain.Invoice, remainder float64, date time.Time) domain.Movement {
+func buildRemainderMovement(originalInvoice domain.Invoice, nextInvoice domain.Invoice, remainder money.Cents, date time.Time) domain.Movement {
 	defaultCreditCardCategoryID := uuid.MustParse("d47cc960-f08d-480e-bf01-f4ec5ddfcb8b")
 	defaultCreditCardRemainderSubCategoryID := uuid.MustParse("3ef4b1a5-6e5d-4f4d-9f0b-2f7a941c4f62")
 
@@ -586,7 +587,7 @@ func (uc Invoice) RecalculateInvoice(ctx context.Context, invoiceID uuid.UUID) (
 			return fmt.Errorf("error finding movements by invoice: %w", err)
 		}
 
-		var expectedAmount float64
+		var expectedAmount money.Cents
 		for _, mov := range movements {
 			expectedAmount += mov.Amount
 		}

@@ -3,7 +3,7 @@ package usecase
 import (
 	"context"
 	"fmt"
-	"math"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -60,8 +60,8 @@ type invoiceImport struct {
 	book         *invoiceBook
 
 	movements  domain.MovementList
-	amounts    map[uuid.UUID]float64
-	limit      float64
+	amounts    map[uuid.UUID]money.Cents
+	limit      money.Cents
 	limitMoved bool
 	result     domain.StatementConfirmResult
 }
@@ -116,7 +116,7 @@ func (u *StatementUseCase) confirmInvoiceInTx(
 		input:   input,
 		card:    card,
 		userID:  userID,
-		amounts: map[uuid.UUID]float64{},
+		amounts: map[uuid.UUID]money.Cents{},
 	}
 	imp.periodEnd, imp.hasPeriodEnd = domain.ResolveTargetInvoicePeriodEnd(card, invoiceReferenceDates(input.Movements))
 	imp.plan()
@@ -156,7 +156,7 @@ func (imp *invoiceImport) purchaseDate(line invoiceLine) time.Time {
 func (imp *invoiceImport) plan() {
 	count := len(imp.input.Movements)
 	dates := make([]time.Time, count)
-	amounts := make([]float64, count)
+	amounts := make([]money.Cents, count)
 	descriptions := make([]string, count)
 	valid := make([]bool, count)
 	for i, m := range imp.input.Movements {
@@ -411,18 +411,19 @@ func (imp *invoiceImport) rejectPaidTarget() error {
 	return nil
 }
 
-func (imp *invoiceImport) consumeLimit(amount float64) {
+func (imp *invoiceImport) consumeLimit(amount money.Cents) {
 	imp.limit += amount
 	imp.limitMoved = true
 }
 
-func (imp *invoiceImport) warnExceededLimit(limit float64) {
-	if math.Round(imp.limit*100) >= 0 || math.Round(limit*100) >= 0 {
+func (imp *invoiceImport) warnExceededLimit(limit money.Cents) {
+	if imp.limit >= 0 || limit >= 0 {
 		return
 	}
 	imp.result.Warnings = append(imp.result.Warnings, domain.ExtractWarning{
-		Type:     domain.WarningCreditLimitExceeded,
-		Detected: fmt.Sprintf("%.2f", limit),
+		Type:          domain.WarningCreditLimitExceeded,
+		Detected:      limit.Decimal(),
+		DetectedCents: &limit,
 	})
 }
 
@@ -493,7 +494,7 @@ func (imp *invoiceImport) addSeries(line invoiceLine) error {
 	var (
 		items []domain.Movement
 		slots []*invoiceSlot
-		total float64
+		total money.Cents
 	)
 	for _, installment := range line.series {
 		if imp.existing[*installment.IdempotencyHash] {

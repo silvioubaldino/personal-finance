@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"personal-finance/internal/domain/money"
 
 	"personal-finance/internal/infrastructure/repository/transaction"
 
@@ -73,10 +74,10 @@ func (u *PayTransfer) settle(
 		// Paying applies the movements to the balances; reverting undoes them. The wallet being
 		// debited is the origin when paying and the destination when reverting — that is the one
 		// that can end up negative.
-		sign := 1.0
+		sign := money.Cents(1)
 		debitedWalletID := origin.WalletID
 		if !isPaid {
-			sign = -1.0
+			sign = -1
 			debitedWalletID = destination.WalletID
 		}
 

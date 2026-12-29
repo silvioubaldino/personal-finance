@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"personal-finance/internal/domain/money"
 
 	"personal-finance/internal/domain/estimate"
 	"personal-finance/internal/domain/subcategory/repository"
@@ -20,8 +21,8 @@ type Repository interface {
 	AddSubEstimate(ctx context.Context, subCategory model.EstimateSubCategories) (model.EstimateSubCategories, error)
 	FindCategoriesByMonth(ctx context.Context, month int, year int) (model.EstimateCategoriesList, error)
 	FindSubcategoriesByMonth(ctx context.Context, month int, year int) ([]model.EstimateSubCategories, error)
-	UpdateEstimateAmount(ctx context.Context, id *uuid.UUID, amount float64) (model.EstimateCategories, error)
-	UpdateSubEstimateAmount(ctx context.Context, id *uuid.UUID, amount float64) (model.EstimateSubCategories, error)
+	UpdateEstimateAmount(ctx context.Context, id *uuid.UUID, amount money.Cents) (model.EstimateCategories, error)
+	UpdateSubEstimateAmount(ctx context.Context, id *uuid.UUID, amount money.Cents) (model.EstimateSubCategories, error)
 }
 
 type PgRepository struct {
@@ -80,7 +81,7 @@ func (p PgRepository) AddEstimate(
 			"category_id",
 			"month",
 			"year",
-			"amount",
+			"amount_cents",
 			"user_id",
 		}).
 		Create(&category)
@@ -148,12 +149,12 @@ func (p PgRepository) FindSubEstimateBySubCategoryByMonth(
 func (p PgRepository) getSubEstimatesSumByEstimate(
 	ctx context.Context,
 	estimateID *uuid.UUID,
-) (float64, error) {
+) (money.Cents, error) {
 	userID := ctx.Value(authentication.UserID).(string)
-	var sum float64
+	var sum money.Cents
 	err := p.gorm.
 		Model(&model.EstimateSubCategories{}).
-		Select("COALESCE(sum(amount), 0)").
+		Select("CAST(COALESCE(sum(amount_cents), 0) AS BIGINT)").
 		Where("estimate_sub_categories.user_id = ?", userID).
 		Where("estimate_sub_categories.estimate_category_id = ?", estimateID).
 		Row().
@@ -168,7 +169,7 @@ func (p PgRepository) ShouldUpdateParentEstimate(
 	ctx context.Context,
 	subEstimate model.EstimateSubCategories,
 	estimate model.EstimateCategories,
-) (bool, float64, error) {
+) (bool, money.Cents, error) {
 	subEstimatesSumByEstimate, err := p.getSubEstimatesSumByEstimate(ctx, subEstimate.EstimateCategoryID)
 	if err != nil {
 		return false, 0, err
@@ -204,7 +205,7 @@ func (p PgRepository) AddSubEstimateConsistent(
 			"sub_category_id",
 			"month",
 			"year",
-			"amount",
+			"amount_cents",
 			"user_id",
 			"estimate_category_id",
 		}).
@@ -320,7 +321,7 @@ func (p PgRepository) FindSubcategoriesByMonth(
 
 func (p PgRepository) UpdateEstimateAmount(ctx context.Context,
 	id *uuid.UUID,
-	amount float64,
+	amount money.Cents,
 ) (model.EstimateCategories, error) {
 	userID := ctx.Value(authentication.UserID).(string)
 	estimateCat, err := p.FindEstimateByID(id)
@@ -347,7 +348,7 @@ func (p PgRepository) UpdateEstimateAmount(ctx context.Context,
 	result := p.gorm.
 		Model(&estimateCat).
 		Where("user_id = ?", userID).
-		Update("amount", amount)
+		Update("amount_cents", amount)
 	if err := result.Error; err != nil {
 		return model.EstimateCategories{}, err
 	}
@@ -369,7 +370,7 @@ func (p PgRepository) FindSubEstimateByID(subEstimateID *uuid.UUID) (model.Estim
 func (p PgRepository) UpdateSubEstimateAmount(
 	ctx context.Context,
 	id *uuid.UUID,
-	amount float64,
+	amount money.Cents,
 ) (model.EstimateSubCategories, error) {
 	userID := ctx.Value(authentication.UserID).(string)
 	subEstimate, err := p.FindSubEstimateByID(id)
@@ -404,7 +405,7 @@ func (p PgRepository) UpdateSubEstimateAmount(
 		p.gorm.
 			Model(&subEstimate).
 			Where("user_id = ?", userID).
-			Update("amount", amount)
+			Update("amount_cents", amount)
 
 		return nil
 	})

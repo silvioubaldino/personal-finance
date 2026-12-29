@@ -3,6 +3,7 @@ package usecase_test
 import (
 	"context"
 	"os"
+	"personal-finance/internal/domain/money"
 	"sync"
 	"testing"
 	"time"
@@ -71,7 +72,7 @@ func newBalanceFixture(t *testing.T) balanceFixture {
 	require.NoError(t, db.Exec(`INSERT INTO wallets(id, description, balance, user_id) VALUES (?, 'A', 10000, ?), (?, 'B', 10000, ?)`,
 		f.walletID, userID, f.otherID, userID).Error)
 	card, err := f.reg.GetCreditCardRepository().Add(f.ctx, nil, domain.CreditCard{
-		Name: "Card", CreditLimit: 100000, ClosingDay: 5, DueDay: 15,
+		Name: "Card", CreditLimit: 10000000, ClosingDay: 5, DueDay: 15,
 		DefaultWalletID: &f.walletID,
 	})
 	require.NoError(t, err)
@@ -88,7 +89,7 @@ func newBalanceFixture(t *testing.T) balanceFixture {
 	return f
 }
 
-func (f balanceFixture) purchase(amount float64) domain.Movement {
+func (f balanceFixture) purchase(amount money.Cents) domain.Movement {
 	return domain.Movement{
 		Description:    "purchase",
 		Amount:         amount,
@@ -99,7 +100,7 @@ func (f balanceFixture) purchase(amount float64) domain.Movement {
 	}
 }
 
-func (f balanceFixture) expense(amount float64, paid bool) domain.Movement {
+func (f balanceFixture) expense(amount money.Cents, paid bool) domain.Movement {
 	return domain.Movement{
 		Description: "expense",
 		Amount:      amount,
@@ -160,12 +161,12 @@ func successes(errs []error) int {
 func TestIntegration_Balance_ParallelCardPurchases(t *testing.T) {
 	// Arrange
 	f := newBalanceFixture(t)
-	first, err := f.movements.Add(f.ctx, f.purchase(-10))
+	first, err := f.movements.Add(f.ctx, f.purchase(-1000))
 	require.NoError(t, err)
 
 	// Act
 	errs := parallel(parallelWrites, func(int) error {
-		_, err := f.movements.Add(f.ctx, f.purchase(-10))
+		_, err := f.movements.Add(f.ctx, f.purchase(-1000))
 		return err
 	})
 
@@ -183,7 +184,7 @@ func TestIntegration_Balance_ParallelWalletMovements(t *testing.T) {
 
 	// Act
 	errs := parallel(parallelWrites, func(int) error {
-		_, err := f.movements.Add(f.ctx, f.expense(-10, true))
+		_, err := f.movements.Add(f.ctx, f.expense(-1000, true))
 		return err
 	})
 
@@ -199,10 +200,10 @@ func TestIntegration_Balance_OppositeTransfersDoNotDeadlock(t *testing.T) {
 	// Act
 	errs := parallel(parallelWrites, func(i int) error {
 		input := usecase.TransferInput{
-			OriginWalletID: f.walletID, DestinationWalletID: f.otherID, Amount: 10, Date: f.date, IsPaid: true,
+			OriginWalletID: f.walletID, DestinationWalletID: f.otherID, Amount: 1000, Date: f.date, IsPaid: true,
 		}
 		if i%2 == 1 {
-			input.OriginWalletID, input.DestinationWalletID, input.Amount = f.otherID, f.walletID, 4
+			input.OriginWalletID, input.DestinationWalletID, input.Amount = f.otherID, f.walletID, 400
 		}
 		_, err := f.transfers.Execute(f.ctx, input)
 		return err
@@ -217,11 +218,11 @@ func TestIntegration_Balance_OppositeTransfersDoNotDeadlock(t *testing.T) {
 func TestIntegration_Balance_ParallelDeletesApplyOnce(t *testing.T) {
 	// Arrange
 	f := newBalanceFixture(t)
-	paid, err := f.movements.Add(f.ctx, f.expense(-100, true))
+	paid, err := f.movements.Add(f.ctx, f.expense(-10000, true))
 	require.NoError(t, err)
-	purchase, err := f.movements.Add(f.ctx, f.purchase(-30))
+	purchase, err := f.movements.Add(f.ctx, f.purchase(-3000))
 	require.NoError(t, err)
-	_, err = f.movements.Add(f.ctx, f.purchase(-20))
+	_, err = f.movements.Add(f.ctx, f.purchase(-2000))
 	require.NoError(t, err)
 
 	// Act
@@ -243,9 +244,9 @@ func TestIntegration_Balance_ParallelDeletesApplyOnce(t *testing.T) {
 func TestIntegration_Balance_ParallelPaymentsApplyOnce(t *testing.T) {
 	// Arrange
 	f := newBalanceFixture(t)
-	purchase, err := f.movements.Add(f.ctx, f.purchase(-300))
+	purchase, err := f.movements.Add(f.ctx, f.purchase(-30000))
 	require.NoError(t, err)
-	pending, err := f.movements.Add(f.ctx, f.expense(-50, false))
+	pending, err := f.movements.Add(f.ctx, f.expense(-5000, false))
 	require.NoError(t, err)
 
 	// Act
@@ -268,16 +269,16 @@ func TestIntegration_Balance_ParallelPaymentsApplyOnce(t *testing.T) {
 func TestIntegration_Balance_ParallelEditsKeepInvoiceEqualToItems(t *testing.T) {
 	// Arrange
 	f := newBalanceFixture(t)
-	purchase, err := f.movements.Add(f.ctx, f.purchase(-100))
+	purchase, err := f.movements.Add(f.ctx, f.purchase(-10000))
 	require.NoError(t, err)
 
 	// Act
 	errs := parallel(parallelWrites, func(i int) error {
 		if i%2 == 0 {
-			_, err := f.movements.Add(f.ctx, f.purchase(-10))
+			_, err := f.movements.Add(f.ctx, f.purchase(-1000))
 			return err
 		}
-		edit := f.purchase(float64(-100 - i))
+		edit := f.purchase(money.Cents((-100 - i) * 100))
 		edit.WalletID = &f.walletID
 		_, err := f.movements.UpdateOne(f.ctx, *purchase.ID, edit)
 		return err
@@ -293,7 +294,7 @@ func TestIntegration_Balance_ParallelEditsKeepInvoiceEqualToItems(t *testing.T) 
 func TestIntegration_Balance_LegacyParallelDeletesApplyOnce(t *testing.T) {
 	// Arrange
 	f := newBalanceFixture(t)
-	paid, err := f.movements.Add(f.ctx, f.expense(-100, true))
+	paid, err := f.movements.Add(f.ctx, f.expense(-10000, true))
 	require.NoError(t, err)
 	legacy := legacymovement.NewPgRepository(f.db, legacywallet.NewPgRepository(f.db), legacyrecurrent.NewRecurrentRepository(f.db))
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -250,7 +251,7 @@ func (u *Movement) updateFollowingCreditCardMovementsInChain(
 	ledger *cardLedger,
 	following domain.MovementList,
 	newRecurrentID uuid.UUID,
-	newAmount float64,
+	newAmount money.Cents,
 ) error {
 	for i := range following {
 		m := &following[i]

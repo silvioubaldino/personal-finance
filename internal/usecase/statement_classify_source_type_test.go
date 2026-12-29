@@ -20,9 +20,9 @@ func TestStatementUseCase_Classify_SourceType(t *testing.T) {
 		income     = domain.Category{ID: &incomeID, Description: "Salário", IsIncome: true}
 		categories = []domain.Category{expense, income}
 
-		refund = domain.ExtractedMovement{Description: "ESTORNO", Amount: 30, Date: "2024-01-15"}
-		entry  = domain.ExtractedMovement{Description: "PIX RECEBIDO", Amount: 50, Date: "2024-01-15"}
-		outlay = domain.ExtractedMovement{Description: "MERCADO", Amount: -20, Date: "2024-01-15"}
+		refund = domain.ExtractedMovement{Description: "ESTORNO", Amount: 3000, Date: "2024-01-15"}
+		entry  = domain.ExtractedMovement{Description: "PIX RECEBIDO", Amount: 5000, Date: "2024-01-15"}
+		outlay = domain.ExtractedMovement{Description: "MERCADO", Amount: -2000, Date: "2024-01-15"}
 	)
 
 	history := func(movement domain.ExtractedMovement, categoryID uuid.UUID) domain.CategorySuggestion {

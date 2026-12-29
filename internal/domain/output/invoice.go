@@ -1,6 +1,7 @@
 package output
 
 import (
+	"personal-finance/internal/domain/money"
 	"time"
 
 	"personal-finance/internal/domain"
@@ -16,21 +17,25 @@ type InvoiceOutput struct {
 	PeriodEnd   time.Time           `json:"period_end"`
 	DueDate     time.Time           `json:"due_date"`
 	PaymentDate *time.Time          `json:"payment_date,omitempty"`
-	Amount      float64             `json:"amount"`
+	Amount      money.Reais         `json:"amount"`
+	AmountCents money.Cents         `json:"amount_cents"`
 	IsPaid      bool                `json:"is_paid"`
 	Wallet      WalletOutputDTO     `json:"wallet,omitempty"`
 	DateUpdate  time.Time           `json:"date_update"`
 
-	AdvancePaidAmount float64 `json:"advance_paid_amount"`
-	RemainingAmount   float64 `json:"remaining_amount"`
+	AdvancePaidAmount      money.Reais `json:"advance_paid_amount"`
+	AdvancePaidAmountCents money.Cents `json:"advance_paid_amount_cents"`
+	RemainingAmount        money.Reais `json:"remaining_amount"`
+	RemainingAmountCents   money.Cents `json:"remaining_amount_cents"`
 }
 
 type AdvancePaymentOutput struct {
-	ID          uuid.UUID  `json:"id"`
-	PaymentDate string     `json:"payment_date"`
-	Amount      float64    `json:"amount"`
-	WalletID    *uuid.UUID `json:"wallet_id,omitempty"`
-	Description string     `json:"description"`
+	ID          uuid.UUID   `json:"id"`
+	PaymentDate string      `json:"payment_date"`
+	Amount      money.Reais `json:"amount"`
+	AmountCents money.Cents `json:"amount_cents"`
+	WalletID    *uuid.UUID  `json:"wallet_id,omitempty"`
+	Description string      `json:"description"`
 }
 
 func ToAdvancePaymentsOutput(payments []domain.InvoiceAdvancePayment) []AdvancePaymentOutput {
@@ -39,7 +44,8 @@ func ToAdvancePaymentsOutput(payments []domain.InvoiceAdvancePayment) []AdvanceP
 		result[i] = AdvancePaymentOutput{
 			ID:          payment.ID,
 			PaymentDate: payment.PaymentDate.Format("2006-01-02"),
-			Amount:      payment.Amount,
+			Amount:      payment.Amount.Reais(),
+			AmountCents: payment.Amount,
 			WalletID:    payment.WalletID,
 			Description: payment.Description,
 		}
@@ -68,13 +74,16 @@ func ToInvoiceOutput(input domain.Invoice) InvoiceOutput {
 		PeriodEnd:   input.PeriodEnd,
 		DueDate:     input.DueDate,
 		PaymentDate: input.PaymentDate,
-		Amount:      input.Amount,
+		Amount:      input.Amount.Reais(),
+		AmountCents: input.Amount,
 		IsPaid:      input.IsPaid,
 		Wallet:      ToWalletOutputDTO(input.Wallet),
 		DateUpdate:  input.DateUpdate,
 
-		AdvancePaidAmount: input.AdvancePaidAmount,
-		RemainingAmount:   input.RemainingAmount,
+		AdvancePaidAmount:      input.AdvancePaidAmount.Reais(),
+		AdvancePaidAmountCents: input.AdvancePaidAmount,
+		RemainingAmount:        input.RemainingAmount.Reais(),
+		RemainingAmountCents:   input.RemainingAmount,
 	}
 }
 

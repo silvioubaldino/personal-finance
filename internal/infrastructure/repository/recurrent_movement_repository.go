@@ -159,7 +159,7 @@ func (r *RecurrentMovementRepository) appendPreloads(query *gorm.DB) *gorm.DB {
 			fmt.Sprintf("%s.*", recurrentMovementTable),
 			`w.id as "Wallet__id"`,
 			`w.description as "Wallet__description"`,
-			`w.balance as "Wallet__balance"`,
+			`w.balance_cents as "Wallet__balance_cents"`,
 			`c.id as "Category__id"`,
 			`c.description as "Category__description"`,
 			`c.is_income as "Category__is_income"`,

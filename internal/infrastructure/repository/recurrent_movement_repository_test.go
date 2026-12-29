@@ -77,14 +77,14 @@ func TestRecurrentMovementRepository_Add(t *testing.T) {
 			},
 			input: fixture.RecurrentMovementMock(
 				fixture.WithRecurrentMovementDescription("Test recurrent movement with external transaction"),
-				fixture.AsRecurrentMovementIncome(200.00),
+				fixture.AsRecurrentMovementIncome(20000),
 			),
 			inputTx: func(repository *RecurrentMovementRepository) *gorm.DB {
 				return nil
 			},
 			expectedMovement: fixture.RecurrentMovementMock(
 				fixture.WithRecurrentMovementDescription("Test recurrent movement with external transaction"),
-				fixture.AsRecurrentMovementIncome(200.00),
+				fixture.AsRecurrentMovementIncome(20000),
 			),
 			expectedErr: nil,
 		},
@@ -126,7 +126,7 @@ func TestRecurrentMovementRepository_FindByID(t *testing.T) {
 				recurrentMovement := fixture.RecurrentMovementMock(
 					fixture.WithRecurrentMovementID(id),
 					fixture.WithRecurrentMovementDescription("Test recurrent movement"),
-					fixture.AsRecurrentMovementIncome(150.00),
+					fixture.AsRecurrentMovementIncome(15000),
 					fixture.WithRecurrentMovementUserID("user-test-id"),
 				)
 
@@ -137,7 +137,7 @@ func TestRecurrentMovementRepository_FindByID(t *testing.T) {
 			},
 			expectedMovement: fixture.RecurrentMovementMock(
 				fixture.WithRecurrentMovementDescription("Test recurrent movement"),
-				fixture.AsRecurrentMovementIncome(150.00),
+				fixture.AsRecurrentMovementIncome(15000),
 				fixture.WithRecurrentMovementUserID("user-test-id"),
 			),
 			expectedErr: nil,
@@ -208,7 +208,7 @@ func TestRecurrentMovementRepository_FindByMonth(t *testing.T) {
 				recurrent1 := fixture.RecurrentMovementMock(
 					fixture.WithRecurrentMovementID(id1),
 					fixture.WithRecurrentMovementDescription("Test recurrent movement 1"),
-					fixture.AsRecurrentMovementIncome(150.00),
+					fixture.AsRecurrentMovementIncome(15000),
 					fixture.WithRecurrentMovementInitialDate(initialDate),
 					fixture.WithRecurrentMovementEndDate(endDate),
 					fixture.WithRecurrentMovementUserID("user-test-id"),
@@ -221,7 +221,7 @@ func TestRecurrentMovementRepository_FindByMonth(t *testing.T) {
 				recurrent2 := fixture.RecurrentMovementMock(
 					fixture.WithRecurrentMovementID(id2),
 					fixture.WithRecurrentMovementDescription("Test recurrent movement 2"),
-					fixture.AsRecurrentMovementIncome(200.00),
+					fixture.AsRecurrentMovementIncome(20000),
 					fixture.WithRecurrentMovementInitialDate(pastDate),
 					fixture.WithRecurrentMovementEndDate(endDate2),
 					fixture.WithRecurrentMovementUserID("user-test-id"),
@@ -234,7 +234,7 @@ func TestRecurrentMovementRepository_FindByMonth(t *testing.T) {
 				recurrent3 := fixture.RecurrentMovementMock(
 					fixture.WithRecurrentMovementID(id3),
 					fixture.WithRecurrentMovementDescription("Should not appear"),
-					fixture.AsRecurrentMovementIncome(100.00),
+					fixture.AsRecurrentMovementIncome(10000),
 					fixture.WithRecurrentMovementInitialDate(futureDatePlus),
 					fixture.WithRecurrentMovementUserID("user-test-id"),
 				)
@@ -259,7 +259,7 @@ func TestRecurrentMovementRepository_FindByMonth(t *testing.T) {
 				recurrent := fixture.RecurrentMovementMock(
 					fixture.WithRecurrentMovementID(id),
 					fixture.WithRecurrentMovementDescription("Should not appear"),
-					fixture.AsRecurrentMovementIncome(100.00),
+					fixture.AsRecurrentMovementIncome(10000),
 					fixture.WithRecurrentMovementInitialDate(futureDatePlus),
 					fixture.WithRecurrentMovementEndDate(endDate),
 					fixture.WithRecurrentMovementUserID("user-test-id"),

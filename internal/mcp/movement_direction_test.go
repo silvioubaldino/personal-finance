@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"personal-finance/internal/domain"
+	"personal-finance/internal/domain/money"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -12,7 +13,7 @@ import (
 func directionMovement(typePayment domain.TypePayment, amount float64, categoryID *uuid.UUID, categoryIsIncome bool) domain.Movement {
 	return domain.Movement{
 		TypePayment: typePayment,
-		Amount:      amount,
+		Amount:      money.FromFloat(amount),
 		CategoryID:  categoryID,
 		Category:    domain.Category{ID: categoryID, IsIncome: categoryIsIncome},
 	}

@@ -85,7 +85,7 @@ em horário de pouco uso: a api anterior pode falhar em consultas já preparadas
 - [x] Fase 1: migration 032 e teste de integração da trigger
 - [x] Fase 1: suíte de aceite da api atual sobre o schema novo
 - [ ] Fase 1: contagem em produção
-- [ ] Fase 2: cálculo e gravação em centavos
-- [ ] Fase 2: par `_cents` em respostas e requisições
-- [ ] Fase 2: MCP e `Agent` em reais na borda; hash do import inalterado
-- [ ] Fase 2: `swagger.yaml`
+- [x] Fase 2: cálculo e gravação em centavos
+- [x] Fase 2: par `_cents` em respostas e requisições
+- [x] Fase 2: MCP e `Agent` em reais na borda; hash do import inalterado
+- [x] Fase 2: `swagger.yaml`
