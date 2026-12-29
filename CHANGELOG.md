@@ -13,6 +13,8 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+- Fixed known vulnerabilities by upgrading the API to Go 1.26 and updating outdated dependencies [PR#288](https://github.com/silvioubaldino/personal-finance/pull/288)
+
 ## Release - v1.33.0 - 29-12-2026
 
 - Removed 19 legacy (unversioned) routes with no traffic in the last 30 days: planning, subcategories and part of movements, wallets and categories; use the `/v2` equivalents [PR#284](https://github.com/silvioubaldino/personal-finance/pull/284)
