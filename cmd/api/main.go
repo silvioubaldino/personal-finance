@@ -61,7 +61,7 @@ func run() error {
 	logger := configureLogger()
 
 	ctx := context.Background()
-	shutdownMetrics, err := metrics.InitMeterProvider(ctx)
+	shutdownMetrics, err := metrics.InitMeterProvider(ctx, serviceName())
 	if err != nil {
 		log.Error("error initializing meter provider", log.Err(err))
 	} else {
@@ -100,6 +100,13 @@ func run() error {
 }
 
 func isMCPMode() bool { return os.Getenv("MODE") == "mcp" }
+
+func serviceName() string {
+	if isMCPMode() {
+		return "personal-finance-mcp"
+	}
+	return "personal-finance"
+}
 
 func runMCP(logger log.Logger) error {
 	for k, v := range map[string]string{"DB_MAX_OPEN_CONNS": "10", "DB_CONN_MAX_IDLE_TIME": "2m"} {

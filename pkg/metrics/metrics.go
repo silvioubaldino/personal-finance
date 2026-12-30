@@ -23,7 +23,6 @@ import (
 )
 
 const (
-	serviceName           = "personal-finance"
 	defaultOTLPEndpoint   = "http://localhost:4318"
 	defaultExportInterval = 60 * time.Second
 )
@@ -37,9 +36,12 @@ const (
 //   - SERVICE_VERSION / K_REVISION provide service.version.
 //   - ENVIRONMENT provides deployment.environment.
 //
+// serviceName becomes service.name, which keeps the series of each Cloud Run
+// service apart in the backends.
+//
 // The returned shutdown func flushes and stops the exporter and must be
 // deferred by the caller.
-func InitMeterProvider(ctx context.Context) (func(context.Context) error, error) {
+func InitMeterProvider(ctx context.Context, serviceName string) (func(context.Context) error, error) {
 	if os.Getenv("OTEL_SDK_DISABLED") == "true" {
 		// No-op provider: instruments still work, they just record nothing.
 		otel.SetMeterProvider(noopmetric.NewMeterProvider())
@@ -58,7 +60,7 @@ func InitMeterProvider(ctx context.Context) (func(context.Context) error, error)
 		return nil, err
 	}
 
-	res, err := buildResource(ctx)
+	res, err := buildResource(ctx, serviceName)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +78,7 @@ func InitMeterProvider(ctx context.Context) (func(context.Context) error, error)
 	return provider.Shutdown, nil
 }
 
-func buildResource(ctx context.Context) (*resource.Resource, error) {
+func buildResource(ctx context.Context, serviceName string) (*resource.Resource, error) {
 	version := os.Getenv("SERVICE_VERSION")
 	if version == "" {
 		version = os.Getenv("K_REVISION")

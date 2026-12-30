@@ -36,6 +36,30 @@ Splitting is done with the `filter` processor using a regex on the metric name
 4. Google Cloud Monitoring export uses the Cloud Run service account; the GCP
    project is auto-detected via the `resourcedetection` processor.
 
+## Services that need the sidecar
+
+Every Cloud Run service built from this image exports metrics, so both `api`
+(`service.name=personal-finance`) and `api-mcp` (`MODE=mcp`,
+`service.name=personal-finance-mcp`) need the collector container. Without it the
+logs show `failed to upload metrics: ... localhost:4318: connection refused`
+every minute.
+
+To add it to `api-mcp`:
+
+1. Export both services: `gcloud run services describe <service> --region <region> --format export > <service>.yaml`.
+2. Copy the collector entry under `spec.template.spec.containers` (image, env,
+   secrets, resources) from the `api` file into the `api-mcp` file, plus any
+   related `volumes` and `container-dependencies` annotation. Only one container
+   (the app) may declare `ports`, and each container needs a `name`. Remove
+   `spec.template.metadata.name` so Cloud Run generates a new revision name.
+3. Make sure the `api-mcp` service account can read both Grafana secrets
+   (`roles/secretmanager.secretAccessor`) and write metrics
+   (`roles/monitoring.metricWriter`).
+4. Apply: `gcloud run services replace api-mcp.yaml --region <region>`.
+5. If the `api-mcp` deploy step runs `gcloud run ... --image`, add
+   `--container <app container name>` before `--image`: it is required once the
+   service has more than one container.
+
 ## Environment variables
 
 | Variable                | Source         | Purpose                                 |
