@@ -4,7 +4,7 @@ type: spec
 title: Sentido do movimento de cartão no MCP (parte da api)
 status: draft
 created: 2026-12-29
-updated: 2026-12-29
+updated: 2026-12-30
 owner: Silvio Ubaldino
 parents: [AYD-008@context]
 children: []
@@ -101,15 +101,32 @@ valores desse mesmo passo.
 
 ## A validar
 
-- **Total da fatura em módulo:** `get_invoice`, `list_invoices`, `list_credit_cards` e os efeitos da
-  prévia não distinguem fatura a pagar de fatura com crédito. Uma troca de −40 para +40 não aparece
-  nos efeitos.
-- **Gasto em módulo:** `get_financial_summary`, `get_spending_by_category` e `get_estimates` mostram
-  como gasto positivo a categoria ou o período em que os estornos passam das compras.
-- **`prepare_movements` no cartão com categoria de receita:** ainda é aceito e cria um crédito, o que
-  destoa do `AYD-013` (Decisão 6).
-- **Aviso de possível duplicata:** compara o valor em módulo, então uma compra igual a um estorno
-  recente do mesmo cartão gera o aviso.
-- **`list_movements` com período curto:** só traz itens de cartão de faturas que vencem no período,
-  mesmo que a data do item esteja nele.
-- **Estornos já invertidos** por edições anteriores pelo MCP: não levantados em produção.
+Analisado na U-136. Os itens 1 a 5 foram reproduzidos em Postgres real por
+`internal/bootstrap/mcp/card_pending_integration_test.go`, que registra o comportamento atual: quem
+corrigir um item inverte a asserção. As decisões abaixo são recomendação, ainda sem aceite.
+
+| # | Pendência | Resultado | Recomendação | Contrato (`AYD-008`) |
+|---|---|---|---|---|
+| 1 | `list_movements` com período curto omite item de cartão cuja fatura vence fora dele | Confirmado | Corrigir primeiro | Não muda |
+| 2 | Fatura com crédito aparece igual a fatura a pagar; −40 → +40 some dos efeitos | Confirmado | Corrigir | Muda |
+| 3 | Estorno líquido aparece como gasto positivo em resumo, categorias e estimates | Confirmado | Corrigir, baixa prioridade | Muda |
+| 4 | `prepare_movements` no cartão aceita categoria de receita e cria crédito | Confirmado | Recusar; estorno avulso já entra por `prepare_invoice_import` com `is_income` | A conferir |
+| 5 | Compra igual a um estorno recente gera aviso de duplicata | Confirmado | Corrigir comparando o sinal no cartão | Não muda |
+| 6 | Estornos já invertidos em produção | Não levantado: sem acesso ao banco | Rodar a consulta abaixo | Não muda |
+
+Sobre o item 1: `get_financial_summary` e `get_spending_by_category` contam o item de cartão no mês de
+vencimento da fatura e só quando pago. Isso é o recorte do app e não faz parte da pendência.
+
+Consulta do item 6 (`mcp_writes` guarda um ano de histórico):
+
+```sql
+SELECT w.user_id, w.entity_ids[1] AS movement_id, w.committed_at,
+       w.before->>'amount' AS before, w.after->>'amount' AS after,
+       m.amount_cents / 100.0 AS atual, m.invoice_id
+FROM mcp_writes w
+LEFT JOIN movements m ON m.id = w.entity_ids[1] AND m.user_id = w.user_id
+WHERE w.tool = 'prepare_movement_update' AND w.status = 'committed'
+  AND COALESCE(w.before->>'invoice_id', '') <> ''
+  AND (w.before->>'amount')::numeric > 0 AND (w.after->>'amount')::numeric < 0
+ORDER BY w.committed_at;
+```
