@@ -92,38 +92,58 @@ func rpc(t *testing.T, h http.Handler, token, method string, params any) (*httpt
 }
 
 func TestHandler_HTTPGuards(t *testing.T) {
-	h := newTestHandler(&fakeWallets{})
+	const challenge = `Bearer resource_metadata="https://mcp.test/.well-known/oauth-protected-resource", scope="finance:read finance:write"`
 
-	tests := []struct {
-		name    string
-		method  string
-		origin  string
-		token   string
-		status  int
-		wwwAuth string
+	type (
+		input struct {
+			method        string
+			origin        string
+			authorization string
+		}
+		expected struct {
+			status  int
+			wwwAuth string
+		}
+	)
+
+	tests := map[string]struct {
+		input    input
+		expected expected
 	}{
-		{"sem token → 401 com resource_metadata", http.MethodPost, "", "", http.StatusUnauthorized, `resource_metadata="https://mcp.test/.well-known/oauth-protected-resource"`},
-		{"token inválido → 401 invalid_token", http.MethodPost, "", "nope", http.StatusUnauthorized, `error="invalid_token"`},
-		{"GET → 405", http.MethodGet, "", tokRead, http.StatusMethodNotAllowed, ""},
-		{"Origin desconhecida → 403", http.MethodPost, "https://evil.example", tokRead, http.StatusForbidden, ""},
+		"should return 401 asking for read and write scopes when there is no token": {
+			input:    input{method: http.MethodPost},
+			expected: expected{status: http.StatusUnauthorized, wwwAuth: challenge},
+		},
+		"should return 401 invalid_token asking for read and write scopes when the token is invalid": {
+			input:    input{method: http.MethodPost, authorization: "Bearer nope"},
+			expected: expected{status: http.StatusUnauthorized, wwwAuth: challenge + `, error="invalid_token"`},
+		},
+		"should return 405 when the method is GET": {
+			input:    input{method: http.MethodGet, authorization: "Bearer " + tokRead},
+			expected: expected{status: http.StatusMethodNotAllowed},
+		},
+		"should return 403 when the origin is unknown": {
+			input:    input{method: http.MethodPost, origin: "https://evil.example", authorization: "Bearer " + tokRead},
+			expected: expected{status: http.StatusForbidden},
+		},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest(tt.method, "/mcp", strings.NewReader(`{}`))
-			if tt.origin != "" {
-				req.Header.Set("Origin", tt.origin)
-			}
-			if tt.token != "" {
-				req.Header.Set("Authorization", "Bearer "+tt.token)
-			}
-			rec := httptest.NewRecorder()
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			var (
+				h   = newTestHandler(&fakeWallets{})
+				req = httptest.NewRequest(tc.input.method, "/mcp", strings.NewReader(`{}`))
+				rec = httptest.NewRecorder()
+			)
+			req.Header.Set("Origin", tc.input.origin)
+			req.Header.Set("Authorization", tc.input.authorization)
 
+			// Act
 			h.ServeHTTP(rec, req)
 
-			assert.Equal(t, tt.status, rec.Code)
-			if tt.wwwAuth != "" {
-				assert.Contains(t, rec.Header().Get("WWW-Authenticate"), tt.wwwAuth)
-			}
+			// Assert
+			assert.Equal(t, tc.expected.status, rec.Code)
+			assert.Equal(t, tc.expected.wwwAuth, rec.Header().Get("WWW-Authenticate"))
 		})
 	}
 }

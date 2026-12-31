@@ -242,7 +242,7 @@ func bearerToken(r *http.Request) (string, bool) {
 }
 
 func (h *handler) unauthorized(w http.ResponseWriter, invalid bool) {
-	v := `Bearer resource_metadata="` + h.cfg.ResourceMetadataURL() + `", scope="` + oauth.ScopeRead + `"`
+	v := `Bearer resource_metadata="` + h.cfg.ResourceMetadataURL() + `", scope="` + oauth.ScopeRead + ` ` + oauth.ScopeWrite + `"`
 	if invalid {
 		v += `, error="invalid_token"`
 	}
