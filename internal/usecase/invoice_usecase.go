@@ -554,7 +554,7 @@ func (uc Invoice) RecalculateInvoice(ctx context.Context, invoiceID uuid.UUID) (
 	}
 
 	if current.IsPaid {
-		return domain.Invoice{}, ErrInvoiceCannotModify
+		return domain.Invoice{}, domain.WrapConflict(ErrInvoiceCannotModify, "recalculate invoice")
 	}
 
 	var result domain.Invoice
@@ -564,7 +564,7 @@ func (uc Invoice) RecalculateInvoice(ctx context.Context, invoiceID uuid.UUID) (
 			return fmt.Errorf("error finding invoice: %w", err)
 		}
 		if invoice.IsPaid {
-			return ErrInvoiceCannotModify
+			return domain.WrapConflict(ErrInvoiceCannotModify, "recalculate invoice")
 		}
 
 		movements, err := uc.movementRepo.FindByInvoiceID(ctx, invoiceID)

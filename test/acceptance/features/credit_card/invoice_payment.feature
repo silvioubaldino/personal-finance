@@ -66,6 +66,14 @@ Feature: Pay an invoice
     And the invoice of card "Nubank" due in "2026-03" has amount -600.00
     And the available limit of card "Nubank" is 4400.00
 
+  Scenario: Recalculating a paid invoice is rejected
+    Given I paid the invoice of card "Nubank" due in "2026-03" from wallet "Checking"
+    When I recalculate the invoice of card "Nubank" due in "2026-03"
+    Then the operation is rejected as "conflict"
+    And the invoice of card "Nubank" due in "2026-03" is paid
+    And the invoice of card "Nubank" due in "2026-03" has amount -600.00
+    And the available limit of card "Nubank" is 5000.00
+
   Scenario: Paying an invoice that is already paid is rejected
     Given I paid the invoice of card "Nubank" due in "2026-03" from wallet "Checking"
     When I pay the invoice of card "Nubank" due in "2026-03" from wallet "Checking"

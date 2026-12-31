@@ -13,6 +13,12 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+## Release - v1.34.0 - 31-12-2026
+
+- Fixed the MCP connector in Claude not offering the write permission on the consent screen [PR#289](https://github.com/silvioubaldino/personal-finance/pull/289)
+- Fixed known vulnerabilities by upgrading the API to Go 1.26 and updating outdated dependencies [PR#288](https://github.com/silvioubaldino/personal-finance/pull/288)
+- Fixed the assistant failing to read the budget, and recalculating a paid invoice answering 500 instead of 409 [PR#287](https://github.com/silvioubaldino/personal-finance/pull/287)
+
 ## Release - v1.33.0 - 29-12-2026
 
 - Removed 19 legacy (unversioned) routes with no traffic in the last 30 days: planning, subcategories and part of movements, wallets and categories; use the `/v2` equivalents [PR#284](https://github.com/silvioubaldino/personal-finance/pull/284)
