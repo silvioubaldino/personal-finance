@@ -157,7 +157,7 @@ func TestHandler_ToolsListFilteredByScope(t *testing.T) {
 	_, withFull := rpc(t, h, tokFull, "tools/list", map[string]any{})
 
 	assert.Len(t, withRead["result"].(map[string]any)["tools"], 12)
-	assert.Len(t, withFull["result"].(map[string]any)["tools"], 19)
+	assert.Len(t, withFull["result"].(map[string]any)["tools"], 20)
 	assert.Empty(t, withoutRead["result"].(map[string]any)["tools"])
 }
 
@@ -317,6 +317,7 @@ func TestHandler_ToolsDeclareExplicitHints(t *testing.T) {
 		"list_recurrent_movements": {expected: read},
 		"list_wallets":             {expected: read},
 		toolPrepareEstimate:        {expected: read},
+		toolPrepareRecurrent:       {expected: expected{readOnly: true, mentionsOnlyRecords: true}},
 		toolPrepareMovementUpdate:  {expected: read},
 		toolPrepareMovements:       {expected: expected{readOnly: true, mentionsOnlyRecords: true}},
 		toolPrepareTransfer:        {expected: expected{readOnly: true, mentionsOnlyRecords: true}},
@@ -333,8 +334,8 @@ func TestHandler_ToolsDeclareExplicitHints(t *testing.T) {
 		tool := raw.(map[string]any)
 		byName[tool["name"].(string)] = tool
 	}
-	require.Len(t, tools, 19)
-	require.Len(t, tests, 19)
+	require.Len(t, tools, 20)
+	require.Len(t, tests, 20)
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {

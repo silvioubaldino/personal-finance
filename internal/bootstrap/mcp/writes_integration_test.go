@@ -84,6 +84,7 @@ func (f *wfix) seed() {
 	f.exec(`TRUNCATE oauth_clients, oauth_connections, oauth_authorization_requests, oauth_tokens CASCADE`)
 	users := []any{wUser, wSolo, wFoe}
 	f.exec(`DELETE FROM movements WHERE user_id IN ?`, users)
+	f.exec(`DELETE FROM recurrent_movements WHERE user_id IN ?`, users)
 	f.exec(`DELETE FROM estimate_sub_categories WHERE user_id IN ?`, users)
 	f.exec(`DELETE FROM estimate_categories WHERE user_id IN ?`, users)
 	f.exec(`DELETE FROM invoices WHERE user_id IN ?`, users)
@@ -739,7 +740,7 @@ func TestIntegration_Writes_ScopeAndToolList(t *testing.T) {
 	recRead := do(f.engine, rpcReq(readOnly, "tools/call", map[string]any{"name": "get_context", "arguments": map[string]any{}}))
 
 	assert.Len(t, listRead["tools"], 12)
-	assert.Len(t, listFull["tools"], 19)
+	assert.Len(t, listFull["tools"], 20)
 	for _, rr := range []*httptest.ResponseRecorder{rec, recConfirm} {
 		assert.Equal(t, http.StatusForbidden, rr.Code)
 		assert.Equal(t, `Bearer error="insufficient_scope", scope="finance:read finance:write", resource_metadata="`+eBase+`/.well-known/oauth-protected-resource"`,
@@ -831,4 +832,50 @@ func TestIntegration_Writes_ExpiredConfirmationIsMarkedExpired(t *testing.T) {
 	assert.Equal(t, "confirmation_not_found", second.Code)
 	assert.Equal(t, int64(1), f.count(`SELECT COUNT(*) FROM mcp_writes WHERE id = ? AND status = 'expired'`, prep.Out["confirmation_id"]))
 	assert.Equal(t, int64(0), f.movements(wUser))
+}
+
+func TestIntegration_Writes_RecurrentMovement(t *testing.T) {
+	f := newWFix(t)
+	token := f.connect(wUser, "finance:read", "finance:write")
+	args := map[string]any{
+		"description": "Aluguel", "amount": 100, "start_date": f.today, "type_payment": "pix",
+		"category_id": f.catFood.String(), "wallet_id": f.w1.String(),
+	}
+	recurrents := func() int64 {
+		return f.count(`SELECT COUNT(*) FROM recurrent_movements WHERE user_id = ?`, wUser)
+	}
+
+	prep := f.mustTool(token, "prepare_recurrent_movement", args)
+	second := f.mustTool(token, "prepare_recurrent_movement", args)
+	assert.Equal(t, int64(0), recurrents())
+	assert.Equal(t, int64(0), f.movements(wUser))
+
+	confirmed := f.confirm(token, prep)
+	require.False(t, confirmed.IsError, confirmed.Raw)
+	assert.Equal(t, int64(1), recurrents())
+	assert.Equal(t, int64(1), f.count(`SELECT COUNT(*) FROM movements WHERE user_id = ? AND recurrent_id IS NOT NULL AND amount_cents = -10000`, wUser))
+	assert.Equal(t, 900.0, f.balance(f.w1))
+	list := f.mustTool(token, "list_recurrent_movements", map[string]any{})
+	assert.Len(t, list.Out["recurrent_movements"], 1)
+
+	assert.True(t, f.confirm(token, second).IsError, "uma prévia antiga não pode duplicar a recorrência")
+	dup := f.tool(token, "prepare_recurrent_movement", withField(args, "description", "ALUGUEL"))
+	assert.Equal(t, "invalid_input", dup.Code)
+	forced := f.mustTool(token, "prepare_recurrent_movement", withField(args, "allow_duplicate", true))
+	assert.Contains(t, fmt.Sprint(forced.Out["warnings"]), "recorrência parecida")
+	card := f.tool(token, "prepare_recurrent_movement", withField(args, "type_payment", "credit_card"))
+	assert.Equal(t, "invalid_input", card.Code)
+	assert.Equal(t, int64(1), recurrents())
+}
+
+func TestIntegration_Writes_RecurrentMovementWarnsLooseMovements(t *testing.T) {
+	f := newWFix(t)
+	token := f.connect(wUser, "finance:read", "finance:write")
+	require.False(t, f.confirm(token, f.prepareLunch(token, 50)).IsError)
+
+	prep := f.mustTool(token, "prepare_recurrent_movement", map[string]any{
+		"description": "Almoço", "amount": 50, "start_date": f.today, "category_id": f.catFood.String(), "wallet_id": f.w1.String(),
+	})
+
+	assert.Contains(t, fmt.Sprint(prep.Out["warnings"]), "1 lançamento(s) avulso(s)")
 }
