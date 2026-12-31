@@ -13,6 +13,8 @@ automatically by `CLAUDE.md`. Read it before adding a line.
 
 ## Unreleased
 
+- Added monthly recurring movements creation by the assistant (MCP), with preview, confirmation and duplicate protection [PR#291](https://github.com/silvioubaldino/personal-finance/pull/291)
+
 ## Release - v1.34.0 - 31-12-2026
 
 - Fixed the MCP connector in Claude not offering the write permission on the consent screen [PR#289](https://github.com/silvioubaldino/personal-finance/pull/289)

@@ -42,6 +42,8 @@ MONTANDO UMA MOVIMENTAÇÃO
 - Débito/Pix/dinheiro → wallet_id; cartão → credit_card_id; nunca os dois.
 - Sem carteira informada: use a padrão e diga qual.
 - Escolha a categoria mais provável entre as existentes; havendo dúvida real, pergunte.
+- Conta fixa mensal (aluguel, assinatura, salário) → prepare_recurrent_movement, só em carteira;
+  não lance vários avulsos. Antes, veja list_recurrent_movements.
 - "Parcelei em 3x": installments=3, amount = total, no cartão. Data futura nasce pendente.
 
 IMPORTAR EXTRATO OU FATURA (arquivo que o usuário anexou)
@@ -56,7 +58,7 @@ IMPORTAR EXTRATO OU FATURA (arquivo que o usuário anexou)
   ignorada pelo app, então reenviar é seguro.
 
 NÃO DISPONÍVEL AQUI
-- Excluir, recorrência, editar transferência, pagar fatura, criar categoria/carteira/cartão,
+- Excluir, editar ou encerrar recorrência, recorrência no cartão, editar transferência, pagar fatura, criar categoria/carteira/cartão,
   assinatura. Oriente a fazer no app.
 - limit_reached: explique o limite do plano atual. Não ofereça upgrade nem links de plano.
 

@@ -22,6 +22,7 @@ const (
 	toolPrepareTransfer       = "prepare_internal_transfer"
 	toolPrepareEstimate       = "prepare_estimate"
 	toolConfirmWrite          = "confirm_write"
+	toolPrepareRecurrent      = "prepare_recurrent_movement"
 )
 
 const importRules = `Leia o arquivo e mande cada linha de lançamento como está, com valor positivo e is_income para crédito; não invente, não junte nem resuma linhas, e ignore saldos, totais e limites. ` +
@@ -110,6 +111,10 @@ func registerWriteTools(s *sdk.Server, scopes toolScope, guard *callGuard, d Dep
 	addWrite(s, scopes, guard, toolPrepareEstimate, "Prévia de planejamento do mês",
 		"Prévia para criar ou atualizar o valor orçado (Estimate) de uma categoria ou subcategoria em um mês. "+prepareRules,
 		prepareAnnotations, true, d.prepareEstimate)
+	addWrite(s, scopes, guard, toolPrepareRecurrent, "Prévia de movimentação recorrente",
+		"Prévia de uma movimentação recorrente mensal (RecurrentMovement) numa carteira, sem data final. Cartão de crédito não tem recorrência. "+
+			"Use para conta fixa em vez de vários lançamentos avulsos. Recusa recorrência igual já existente (mesma descrição e valor). "+onlyRecords+prepareRules,
+		prepareAnnotations, true, d.prepareRecurrentMovement)
 	addWrite(s, scopes, guard, toolPrepareStatementImport, "Prévia de import de extrato",
 		"Prévia do import de 1 a 100 linhas de um extrato bancário que o usuário anexou, numa carteira. Aplica as regras do import do app: linha já importada é ignorada, "+
 			"categoria pelo histórico do usuário, pagamento de fatura fica fora. Extrato maior vai em partes, por período. Tudo ou nada. "+importRules+onlyRecords+prepareRules,
@@ -256,6 +261,17 @@ func (d Deps) prepareMovements(ctx context.Context, _ *sdk.CallToolRequest, in P
 	})
 }
 
+func (d Deps) prepareRecurrentMovement(ctx context.Context, _ *sdk.CallToolRequest, in PrepareRecurrentMovementIn) (*sdk.CallToolResult, PrepareOut, error) {
+	return d.runPrepare(ctx, toolPrepareRecurrent, func(ctx context.Context, e *writeEnv) (any, *outcome, error) {
+		a, err := e.normalizeRecurrent(ctx, in)
+		if err != nil {
+			return nil, nil, err
+		}
+		o, err := e.runRecurrent(ctx, a)
+		return a, o, err
+	})
+}
+
 func (d Deps) prepareMovementUpdate(ctx context.Context, _ *sdk.CallToolRequest, in PrepareMovementUpdateIn) (*sdk.CallToolResult, PrepareOut, error) {
 	return d.runPrepare(ctx, toolPrepareMovementUpdate, func(ctx context.Context, e *writeEnv) (any, *outcome, error) {
 		a, err := e.normalizeUpdate(ctx, in)
@@ -322,6 +338,12 @@ func (e *writeEnv) rerun(ctx context.Context, row *writeRow) (*outcome, error) {
 			return nil, corrupt(err)
 		}
 		return e.runCreate(ctx, a)
+	case toolPrepareRecurrent:
+		var a recurrentArg
+		if err := json.Unmarshal([]byte(row.Args), &a); err != nil {
+			return nil, corrupt(err)
+		}
+		return e.runRecurrent(ctx, a)
 	case toolPrepareMovementUpdate:
 		var a updateArgs
 		if err := json.Unmarshal([]byte(row.Args), &a); err != nil {

@@ -2695,7 +2695,7 @@ paths:
                           description: WriteConfirmation
                         tool:
                           type: string
-                          enum: [prepare_movements, prepare_movement_update, prepare_internal_transfer, prepare_estimate]
+                          enum: [prepare_movements, prepare_movement_update, prepare_internal_transfer, prepare_estimate, prepare_statement_import, prepare_invoice_import, prepare_recurrent_movement]
                         summary:
                           type: string
                         changes:
